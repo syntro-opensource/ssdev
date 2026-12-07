@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const commands = require('./commands');
 
-const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:7.4-apache-buster';
+const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.5-apache-buster';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
 
 require('yargs') // eslint-disable-line
