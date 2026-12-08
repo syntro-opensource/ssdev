@@ -68,15 +68,17 @@ parser
   .command(
     'up',
     'start the devenv',
-    (yargs) => {}, // eslint-disable-line no-unused-vars
+    (yargs) => yargs.option('agent', { type: 'boolean', default: false, description: 'Isolate this worktree with dynamic loopback ports' }),
     (argv) => commands.serve(argv),
   )
   .command(
     'serve',
     'start the devenv (same as up)',
-    (yargs) => {}, // eslint-disable-line no-unused-vars
+    (yargs) => yargs.option('agent', { type: 'boolean', default: false, description: 'Isolate this worktree with dynamic loopback ports' }),
     (argv) => commands.serve(argv),
   )
+  .command('url', 'print the running web server URL', (yargs) => {}, (argv) => commands.url(argv)) // eslint-disable-line no-unused-vars
+  .command('ports', 'show the running web server and database port bindings', (yargs) => {}, (argv) => commands.ports(argv)) // eslint-disable-line no-unused-vars
 // stop the devenv
   .command(
     'down',

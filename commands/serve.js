@@ -1,6 +1,8 @@
 const compose = require('docker-compose');
 const withComposeConfig = require('../docker/withComposeConfig');
 const provisionModule = require('./moduleProvisioning');
+const { requireInstance, bindings, webUrl } = require('../docker/instance');
+const withInstanceLock = require('../docker/withInstanceLock');
 
 /**
  * serve - serves the current directory
@@ -9,9 +11,14 @@ const provisionModule = require('./moduleProvisioning');
  * @return {void}
  */
 async function serve(args) {
-  return withComposeConfig(args, async (config) => {
+  return withInstanceLock(() => withComposeConfig({ ...args, starting: true }, async (config) => {
     await provisionModule(args, config, 'ensure');
-    return compose.upOne('host', config);
-  });
+    const result = await compose.upOne('host', config);
+    const instance = await requireInstance(args);
+    const addresses = await bindings(instance, 'host');
+    const hasWebPort = addresses.some(({ protocol }) => protocol === 'tcp');
+    console.log(hasWebPort ? webUrl(addresses) : 'Web service has no published TCP port; no direct URL is available.'); // eslint-disable-line no-console
+    return result;
+  }));
 }
 module.exports = serve;

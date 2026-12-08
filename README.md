@@ -66,6 +66,35 @@ ssdev down
 ```
 There is more to ssdev, but we go over all of it in the [docs](#-docs).
 
+### Parallel worktrees and agents
+
+Use agent mode when running multiple worktrees on the same machine. It works in
+both project and module modes, assigns the web server and database available
+ports on `127.0.0.1`, and uses a stable, separate Compose project and volumes
+for each working directory. Fixed `ports-host` and `ports-db` settings and
+service port overrides are replaced in agent mode. Agent mode requires Docker
+Compose 2.24.4 or newer for the `!override` merge tag.
+
+```sh
+ssdev up --agent
+BASE_URL=$(ssdev url)
+ssdev ports
+ssdev down
+```
+
+`ssdev up` also prints the web URL in regular mode. `ssdev url` prints only
+the URL, and `ssdev ports` shows the actual published web and database
+addresses in either mode. Subsequent commands such as `ssdev exec` and
+`ssdev down` automatically select the running instance for the current
+directory. Stop an instance with `ssdev down` before switching modes. Volumes
+are retained across restarts unless you explicitly use `ssdev down --volumes`.
+Regular mode keeps its existing project name, configured ports, and volumes.
+When multiple TCP ports are published for the web service, the URL uses
+container port 80 if available, otherwise the lowest published TCP target port.
+Services without published ports are shown as `not published` by `ssdev ports`.
+If the web service has no published TCP port, startup still succeeds, but
+`ssdev url` cannot provide a direct URL.
+
 ## 📖 Docs
 ssdev is a powerful tool and can be customized in various ways. Read here how
 you can achieve any setup, mimicking a production environment as closely as possible.

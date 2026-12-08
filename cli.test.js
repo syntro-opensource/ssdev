@@ -80,6 +80,7 @@ test('passes module-deps package names intact and reports Docker failures', () =
   }));
   fs.writeFileSync(path.join(binDirectory, 'docker'), [
     '#!/usr/bin/env node',
+    "if (process.argv[2] === 'ps') process.exit(0);",
     "require('fs').writeFileSync(process.env.SSDEV_DOCKER_ARGS, JSON.stringify(process.argv.slice(2)));",
     'process.exit(Number(process.env.SSDEV_DOCKER_EXIT || 0));',
   ].join('\n'), { mode: 0o755 });

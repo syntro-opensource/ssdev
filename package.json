@@ -20,6 +20,7 @@
   "license": "BSD-3-Clause",
   "dependencies": {
     "docker-compose": "^1.5.0",
+    "proper-lockfile": "^4.1.2",
     "tmp": "^0.2.1",
     "yaml": "^2.1.0",
     "yargs": "^18.2.0"
