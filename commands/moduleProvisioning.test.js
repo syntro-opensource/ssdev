@@ -9,6 +9,7 @@ const execComposeWithTTY = require('../docker/execComposeWithTTY');
 const provisionModule = require('./moduleProvisioning');
 
 const phpAvailable = spawnSync('php', ['-v'], { stdio: 'ignore' }).status === 0;
+const composerAvailable = spawnSync('composer', ['--version'], { stdio: 'ignore' }).status === 0;
 const posixAvailable = phpAvailable && spawnSync('php', [
   '-r',
   'exit(function_exists("posix_getpwnam") && function_exists("posix_geteuid") ? 0 : 1);',
@@ -459,5 +460,88 @@ describe('module provisioning helpers', () => {
       Buffer.from(JSON.stringify({ ...payload, moduleDeps: {} })).toString('base64'),
     ], { encoding: 'utf8' });
     expect(JSON.parse(withoutTools)['require-dev']).toEqual(base['require-dev']);
+  });
+
+  (phpAvailable ? test : test.skip)('preserves recipe requirements for the local module', () => {
+    [
+      { section: 'require', constraint: '~6.0.0@stable' },
+      { section: 'require', constraint: '6.x-dev' },
+      { section: 'require-dev', constraint: '^6' },
+    ].forEach(({ section, constraint }) => {
+      const base = {
+        require: { php: '^8.3' },
+        'require-dev': {},
+        repositories: [{ type: 'composer', url: 'https://packages.example.test' }],
+      };
+      base[section]['silverstripe/login-forms'] = constraint;
+      const payload = {
+        action: 'build-config',
+        base,
+        moduleName: 'silverstripe/login-forms',
+        moduleDeps: {},
+      };
+      const output = execFileSync('php', [
+        '-r',
+        provisionModule.phpScript,
+        Buffer.from(JSON.stringify(payload)).toString('base64'),
+      ], { encoding: 'utf8' });
+      const generated = JSON.parse(output);
+
+      expect(generated[section]['silverstripe/login-forms']).toBe(constraint);
+      if (section === 'require-dev') {
+        expect(generated.require['silverstripe/login-forms']).toBeUndefined();
+      }
+      expect(generated.repositories[0]).toEqual({
+        type: 'path',
+        url: '/workspace/module',
+        options: { symlink: true, reference: 'config' },
+      });
+      expect(generated.repositories[1]).toEqual(base.repositories[0]);
+    });
+  });
+
+  (phpAvailable && composerAvailable ? test : test.skip)('Composer enforces recipe constraints on the local path package', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-composer-recipe-'));
+    const project = path.join(directory, 'project');
+    const moduleDirectory = path.join(directory, 'module');
+    fs.mkdirSync(project);
+    fs.mkdirSync(moduleDirectory);
+    const moduleName = 'syntro/example-module';
+    const moduleManifest = path.join(moduleDirectory, 'composer.json');
+    const generated = JSON.parse(execFileSync('php', [
+      '-r',
+      provisionModule.phpScript,
+      Buffer.from(JSON.stringify({
+        action: 'build-config',
+        base: { require: { [moduleName]: '~6.0.0@stable' } },
+        moduleName,
+        moduleDeps: {},
+      })).toString('base64'),
+    ], { encoding: 'utf8' }));
+    generated.repositories[0].url = moduleDirectory;
+    generated.repositories.push({ packagist: false });
+    fs.writeFileSync(path.join(project, 'composer.json'), JSON.stringify(generated));
+    const runComposer = () => spawnSync('composer', ['update', '--no-interaction', '--no-plugins', '--no-scripts'], {
+      cwd: project,
+      encoding: 'utf8',
+      env: { ...process.env, COMPOSER_HOME: path.join(directory, 'composer-home') },
+    });
+
+    try {
+      fs.writeFileSync(moduleManifest, JSON.stringify({ name: moduleName, version: '6.0.3' }));
+      const compatible = runComposer();
+      expect({ status: compatible.status, stderr: compatible.stderr }).toEqual({
+        status: 0,
+        stderr: expect.any(String),
+      });
+      expect(fs.lstatSync(path.join(project, 'vendor', moduleName)).isSymbolicLink()).toBe(true);
+
+      fs.writeFileSync(moduleManifest, JSON.stringify({ name: moduleName, version: '7.0.0' }));
+      const incompatible = runComposer();
+      expect(incompatible.status).not.toBe(0);
+      expect(incompatible.stderr).toContain('~6.0.0@stable');
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

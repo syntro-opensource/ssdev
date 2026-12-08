@@ -117,23 +117,6 @@ directory, and retain the parent `_manifest_exclude` in the installed module. Yo
 may optionally add `/development export-ignore` to `.gitattributes` to omit these
 files from Git distribution archives.
 
-### Manual verification
-
-Use a disposable module checkout and database. Create the layout above, with a
-demo page class, a YAML setting in `_config/development.yml`, and a distinctive
-template. Set `module-app`, run `ssdev up`, and visit `/dev/build?flush=1`.
-Check the page class, setting, and template in the browser; edit each source file
-and flush again to confirm live changes. Check that the original module files and
-its Composer files have not changed.
-
-Add a recognizable database record, then change `module-app` to another valid
-directory, run `ssdev up`, and flush/build again. Remove the option and repeat;
-verify the link and development-only behavior disappear, while the database
-record, generated instance, recipe `app/`, and assets remain. To check isolation,
-install the module in a separate conventional Silverstripe project without the
-top-level development-app link and flush: the development classes, YAML setting,
-and template should not be discovered. With the link present, verify each is
-discovered once rather than through both the installed module and `dev-app`.
 
 ## Dependencies
 
@@ -159,6 +142,14 @@ from that base, the current module package name, and the current `module-deps`.
 This applies additions, removals, and constraint changes, as well as changes to
 regular module requirements, autoloading, and resource exposure. Recipe dependencies,
 scripts, repositories, plugin permissions, and other configuration are preserved.
+
+If the recipe already requires the local module, ssdev preserves that requirement
+and lets Composer infer the local package version from its checkout or Composer
+metadata. The checkout must satisfy the recipe's version and stability constraints;
+for example, a development branch may not satisfy a requirement marked `@stable`.
+Composer reports incompatible constraints rather than replacing the local module
+with a remote package. Modules not required by the recipe use the internal
+`dev-ssdev` version.
 
 The module's own `require-dev`, `autoload-dev`, Composer scripts, repositories,
 and other root-only Composer configuration are not inherited. Use

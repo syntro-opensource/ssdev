@@ -40,9 +40,11 @@ $run = static function (array $command, ?string $workingDirectory = null): void 
 /**
  * Build the managed root Composer configuration from the original recipe.
  *
- * The local module is registered as a symlinked path repository. Additional
- * development requirements are combined with, rather than replacing, recipe
- * requirements so Composer can resolve any conflicts.
+ * The local module is registered as a symlinked path repository. When the recipe
+ * already requires it, Composer infers its version from the checkout and checks
+ * it against the preserved recipe constraint. Otherwise the local package uses
+ * the internal dev-ssdev version. Additional development requirements are
+ * combined with recipe requirements so Composer can resolve any conflicts.
  *
  * @param array $base Original recipe Composer configuration.
  * @param string $moduleName Composer package name of the local module.
@@ -55,23 +57,26 @@ $makeRootComposer = static function (array $base, string $moduleName, array $mod
     if (!is_array($repositories)) {
         throw new RuntimeException('The recipe repositories setting must be an array.');
     }
+    $base['require'] = $base['require'] ?? [];
+    $base['require-dev'] = $base['require-dev'] ?? [];
+    $recipeRequirement = $base['require'][$moduleName] ?? $base['require-dev'][$moduleName] ?? null;
+    $pathOptions = [
+        'symlink' => true,
+        'reference' => 'config',
+    ];
+    if ($recipeRequirement === null) {
+        $pathOptions['versions'] = [$moduleName => 'dev-ssdev'];
+    }
     $base['repositories'] = array_merge([[
         'type' => 'path',
         'url' => '/workspace/module',
-        'options' => [
-            'symlink' => true,
-            'reference' => 'config',
-            'versions' => [$moduleName => 'dev-ssdev'],
-        ],
+        'options' => $pathOptions,
     ]], $repositories);
 
-    $base['require'] = $base['require'] ?? [];
-    if (isset($base['require'][$moduleName]) && $base['require'][$moduleName] !== 'dev-ssdev') {
-        throw new RuntimeException('The recipe already requires ' . $moduleName . ' with a different version constraint.');
+    if ($recipeRequirement === null) {
+        $base['require'][$moduleName] = 'dev-ssdev';
     }
-    $base['require'][$moduleName] = 'dev-ssdev';
 
-    $base['require-dev'] = $base['require-dev'] ?? [];
     foreach ($moduleDeps as $name => $constraint) {
         if (isset($base['require-dev'][$name]) && $base['require-dev'][$name] !== $constraint) {
             $base['require-dev'][$name] .= ', ' . $constraint;
