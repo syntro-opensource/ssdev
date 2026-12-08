@@ -89,6 +89,8 @@ addresses in either mode. Subsequent commands such as `ssdev exec` and
 directory. Stop an instance with `ssdev down` before switching modes. Volumes
 are retained across restarts unless you explicitly use `ssdev down --volumes`.
 Regular mode keeps its existing project name, configured ports, and volumes.
+When multiple TCP ports are published for the web service, the URL uses
+container port 80 if available, otherwise the lowest published TCP target port.
 
 ## 📖 Docs
 ssdev is a powerful tool and can be customized in various ways. Read here how

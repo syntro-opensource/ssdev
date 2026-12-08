@@ -5,6 +5,7 @@ const path = require('path');
 const net = require('net');
 const { spawnSync, execFile } = require('child_process');
 const { promisify } = require('util');
+const YAML = require('yaml');
 const agentProjectName = require('./agentProjectName');
 
 const cli = path.join(__dirname, '..', 'cli.js');
@@ -163,6 +164,97 @@ integration('real Docker selects an existing agent instance in module mode', asy
   } finally {
     run(process.execPath, [cli, 'down', '--volumes'], directory);
     run('docker', ['volume', 'rm', volume], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 300000);
+
+integration('down ignores an unrelated Compose database in the same directory', async () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-unrelated-')));
+  const name = `${agentProjectName(directory)}-unrelated`;
+  try {
+    const start = run('docker', ['run', '-d', '--name', name,
+      '--label', 'com.docker.compose.project=tools', '--label', 'com.docker.compose.service=database',
+      '--label', 'com.docker.compose.oneoff=False', '--label', `com.docker.compose.project.working_dir=${directory}`,
+      '--entrypoint', 'tail', 'syntrocontainer/silverstripe-dev:8.4-apache', '-f', '/dev/null'], directory);
+    expect(start.status).toBe(0);
+    const down = run(process.execPath, [cli, 'down'], directory);
+    expect(down.status).not.toBe(0);
+    expect(down.stderr).toContain('No ssdev instance');
+    expect(run('docker', ['inspect', '--format', '{{.State.Running}}', name], directory).stdout.trim()).toBe('true');
+  } finally {
+    run('docker', ['rm', '-f', name], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 300000);
+
+integration('simultaneous user and agent starts leave one manageable instance', async () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-race-')));
+  const [webPort, dbPort] = await availablePorts();
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    ssdev: { 'ports-host': [`${webPort}:80`], 'ports-db': [`${dbPort}:3306`] },
+  }));
+  try {
+    const results = await Promise.allSettled([
+      execFileAsync(process.execPath, [cli, 'up'], { cwd: directory, timeout: 180000 }),
+      execFileAsync(process.execPath, [cli, 'up', '--agent'], { cwd: directory, timeout: 180000 }),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    const failure = results.find((result) => result.status === 'rejected');
+    expect(failure.reason.stderr).toContain('ssdev down');
+    expect(ssdev(directory, 'url')).toMatch(/^http:\/\//);
+    ssdev(directory, 'down', '--volumes');
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 300000);
+
+integration.each(['agent', 'user'])('down removes stopped %s containers and volumes', async (mode) => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `ssdev-stopped-${mode}-`)));
+  const [webPort, dbPort] = await availablePorts();
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    ssdev: { 'ports-host': [`${webPort}:80`], 'ports-db': [`${dbPort}:3306`] },
+  }));
+  try {
+    if (mode === 'agent') {
+      ssdev(directory, 'up', '--agent');
+    } else {
+      const legacy = YAML.parse(ssdev(directory, 'print'));
+      delete legacy.services.host.labels['com.syntro.ssdev.instance'];
+      delete legacy.services.database.labels['com.syntro.ssdev.instance'];
+      const composeFile = path.join(directory, 'legacy.yml');
+      fs.writeFileSync(composeFile, YAML.stringify(legacy));
+      const start = run('docker', ['compose', '--project-directory', directory, '-f', composeFile, 'up', '-d', 'host'], directory);
+      expect(start.status).toBe(0);
+    }
+    const ids = run('docker', ['ps', '--filter', `label=com.docker.compose.project.working_dir=${directory}`,
+      '--format', '{{.ID}}'], directory).stdout.trim().split('\n');
+    const volume = run('docker', ['inspect', '--format', '{{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Name}}{{end}}{{end}}', databaseId(directory)], directory).stdout.trim();
+    expect(run('docker', ['stop', ...ids], directory).status).toBe(0);
+    expect(run(process.execPath, [cli, 'url'], directory).status).not.toBe(0);
+    ssdev(directory, 'down', '--volumes');
+    expect(run('docker', ['volume', 'inspect', volume], directory).status).not.toBe(0);
+    expect(run('docker', ['inspect', ids[0]], directory).status).not.toBe(0);
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 300000);
+
+integration('reports user-mode nonstandard container targets', async () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-targets-')));
+  const [webPort, dbPort] = await availablePorts();
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    ssdev: { 'ports-host': [`${webPort}:8080`], 'ports-db': [`${dbPort}:3307`] },
+  }));
+  try {
+    expect(ssdev(directory, 'up')).toContain(`http://localhost:${webPort}`);
+    expect(ssdev(directory, 'url')).toBe(`http://localhost:${webPort}`);
+    const ports = ssdev(directory, 'ports');
+    expect(ports).toContain(`0.0.0.0:${webPort} -> 8080/tcp`);
+    expect(ports).toContain(`0.0.0.0:${dbPort} -> 3307/tcp`);
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }, 300000);

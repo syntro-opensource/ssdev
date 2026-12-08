@@ -2,6 +2,7 @@ const volumeDefinition = require('./volumeDefinition');
 const hostVolumes = require('./hostVolumes');
 // const hostUser = require('./hostUser');
 const hostEnv = require('./hostEnv');
+const agentProjectName = require('../agentProjectName');
 
 /**
  * This is the default definition of the compose file generated for hosting
@@ -12,6 +13,7 @@ module.exports = (args) => ({
   services: {
     host: {
       image: args['image-host'],
+      labels: { 'com.syntro.ssdev.instance': agentProjectName(process.cwd()) },
       ...hostEnv(args),
       // ...hostUser(args),
       ...hostVolumes(args),
@@ -22,6 +24,7 @@ module.exports = (args) => ({
     },
     database: {
       image: args['image-db'],
+      labels: { 'com.syntro.ssdev.instance': agentProjectName(process.cwd()) },
       environment: {
         MYSQL_ROOT_PASSWORD: 'silverstripe',
         MYSQL_DATABASE: 'ss_default',

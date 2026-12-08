@@ -1,8 +1,9 @@
 const { requireInstance, bindings, formatAddress } = require('../docker/instance');
 
-module.exports = async () => {
-  const instance = await requireInstance();
-  const host = await bindings(instance, 'host', 80);
-  const database = await bindings(instance, 'database', 3306);
-  console.log(`host: ${host.map(formatAddress).join(', ')}\ndatabase: ${database.map(formatAddress).join(', ')}`); // eslint-disable-line no-console
+module.exports = async (args) => {
+  const instance = await requireInstance(args);
+  const host = await bindings(instance, 'host');
+  const database = await bindings(instance, 'database');
+  const describe = (address) => `${formatAddress(address)} -> ${address.target}/${address.protocol}`;
+  console.log(`host: ${host.map(describe).join(', ')}\ndatabase: ${database.map(describe).join(', ')}`); // eslint-disable-line no-console
 };

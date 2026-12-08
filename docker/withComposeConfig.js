@@ -25,9 +25,10 @@ const agentProjectName = require('./agentProjectName');
  * @param  {commandCallback} callback the function executed with the generated config
  */
 async function withComposeConfig(args, callback) {
-  const instance = await findInstance();
-  if (args.requireRunning && !instance) {
-    throw new Error('No running ssdev instance found in this directory. Run ssdev up first.');
+  let instance = await findInstance(process.cwd(), args);
+  if (!instance && args.allowStopped) instance = await findInstance(process.cwd(), args, true);
+  if ((args.requireRunning || args.allowStopped) && !instance) {
+    throw new Error(`No ${args.allowStopped ? '' : 'running '}ssdev instance found in this directory. Run ssdev up first.`);
   }
   if (args.starting && instance && instance.agent !== !!args.agent) {
     throw new Error('An instance is already running in the other mode. Run ssdev down before switching modes.');

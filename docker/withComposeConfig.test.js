@@ -65,3 +65,12 @@ test('requires a current-directory instance when requested', async () => {
   await expect(withComposeConfig({ ...args, requireRunning: true }, callback)).rejects.toThrow('No running ssdev instance');
   expect(callback).not.toHaveBeenCalled();
 });
+
+test('selects stopped instances for cleanup when none are running', async () => {
+  findInstance.mockReset();
+  findInstance.mockResolvedValueOnce(null).mockResolvedValueOnce({ project: 'legacy', agent: false });
+  await withComposeConfig({ ...args, allowStopped: true }, (config) => {
+    expect(config.composeOptions).toContainEqual(['--project-name', 'legacy']);
+  });
+  expect(findInstance).toHaveBeenLastCalledWith(process.cwd(), expect.any(Object), true);
+});
