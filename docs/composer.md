@@ -41,4 +41,5 @@ constraints. Normal startup does not update dependencies.
 
 The module's `require-dev`, `autoload-dev`, root `scripts`, and other root-only
 Composer settings are not copied into the generated instance. See
-[module development](modules.md) for configuration and workflow details.
+[module development](modules.md#dependencies) for configuration, restrictions
+on runtime requirement overlaps, and local package version limitations.

@@ -27,7 +27,9 @@ after you run `ssdev up`, an adminer service will be exposed on http://localhost
 You can also add services like redis like this.
 
 Custom services and overrides work in both project and module modes. In module
-mode, the `host` service's `/var/www/html` path belongs to the generated instance,
-and `/workspace/module` is the live source mount. Keep those mounts and the
-`module_data` named volume when overriding the host service; see
-[module development](modules.md) for details.
+mode, `/var/www/html` is exclusively managed by ssdev: do not override its
+`module_data` mount or add bind mounts or other volumes anywhere beneath that
+path. Initialization or recovery may recursively remove their contents. Keep
+the module source mount at `/workspace/module` separate and intact. Additional
+services and mounts outside the managed runtime remain supported; see
+[module development](modules.md) for the other requirements.

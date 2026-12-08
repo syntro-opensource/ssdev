@@ -64,8 +64,9 @@ $intersectConstraints = static function (string $left, string $right): string {
  * The local module is registered as a symlinked path repository. When the recipe
  * already requires it, Composer infers its version from the checkout and checks
  * it against the preserved recipe constraint. Otherwise the local package uses
- * the internal dev-ssdev version. Additional development requirements are
- * combined with recipe requirements so Composer can resolve any conflicts.
+ * the internal dev-ssdev version. Additional development requirements must not
+ * overlap runtime requirements; overlaps with recipe development requirements
+ * are combined so Composer can resolve any conflicts.
  *
  * @param stdClass $base Original recipe Composer configuration.
  * @param string $moduleName Composer package name of the local module.
@@ -109,6 +110,12 @@ $makeRootComposer = static function (stdClass $base, string $moduleName, array $
         $base->require->$moduleName = 'dev-ssdev';
     }
 
+    foreach ($moduleDeps as $name => $constraint) {
+        if (property_exists($base->require, $name)) {
+            throw new RuntimeException('Package ' . $name . ' is already a runtime requirement and cannot be specified in ssdev.module-deps.');
+        }
+    }
+
     if ($moduleDeps !== [] && !isset($base->{'require-dev'})) {
         $base->{'require-dev'} = new stdClass();
     }
@@ -142,8 +149,8 @@ if ($appPath !== null) {
     if ($realModuleRoot === false || $realApp === false || !is_dir($realApp)) {
         throw new RuntimeException('ssdev.module-app must point to an existing directory inside the module repository.');
     }
-    if ($realApp !== $realModuleRoot && !str_starts_with($realApp, $realModuleRoot . '/')) {
-        throw new RuntimeException('ssdev.module-app resolves outside the module repository.');
+    if (!str_starts_with($realApp, $realModuleRoot . '/')) {
+        throw new RuntimeException('ssdev.module-app must resolve to a subdirectory of the module repository.');
     }
     $appTarget = $moduleRoot . substr($realApp, strlen($realModuleRoot));
 }
@@ -314,7 +321,6 @@ if (!is_string($moduleName) || !preg_match('/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i', $m
 }
 
 if ($isInstalled && $action === 'ensure') {
-    $prepareAssets();
     $syncApp();
     exit(0);
 }
@@ -382,7 +388,9 @@ if (is_file($candidateLock) && !rename($candidateLock, $root . '/composer.lock')
     throw new RuntimeException('Unable to activate the generated composer.lock.');
 }
 $run(['composer', 'vendor-expose', 'symlink'], $root);
-$prepareAssets();
+if (!$isInstalled) {
+    $prepareAssets();
+}
 if (file_put_contents($marker, "initialized\n", LOCK_EX) === false) {
     throw new RuntimeException('Unable to write the initialization marker.');
 }

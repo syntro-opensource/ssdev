@@ -16,10 +16,18 @@ the webserver from discovering the development app. Existing managed links are
 repaired on the next module-mode start; the module source is not changed.
 See [module development](modules.md) for the full volume layout and requirements.
 
+> **Module-mode mount restriction:** `/var/www/html` must remain the exclusively
+> ssdev-managed `module_data` volume. Do not override that mount or add custom
+> bind mounts or volumes anywhere beneath `/var/www/html`: initialization and
+> incomplete-installation recovery can recursively remove their contents. Keep
+> `/workspace/module` as the separate, intact module source mount. Other mounts
+> outside the managed runtime and additional services remain supported.
+
 The default Apache image runs Composer as root and serves requests as `www-data`.
 In module mode, ssdev makes the managed instance's `public/assets` tree owned
-and writable by that webserver user during provisioning, including for existing
-instances. Symlinks in the asset tree are not followed. Custom images must ensure
+and writable by that webserver user during initial provisioning. Normal startup
+and dependency updates do not recursively repair existing asset permissions.
+Symlinks in the asset tree are not followed. Custom images must ensure
 their webserver can write to `public/assets` and the Silverstripe temporary
 directory; Apache images using a different worker can set `APACHE_RUN_USER` in
 the host service environment. Automatic ownership repair requires PHP's POSIX
@@ -75,5 +83,5 @@ ssdev build
 ```
 
 Custom Compose overrides continue to merge over ssdev's generated configuration in
-both modes. In module mode, preserve the `/workspace/module` bind mount and the
-`/var/www/html` named-volume mount when overriding the host service.
+both modes. In module mode, follow the mount restriction above when overriding
+the host service.

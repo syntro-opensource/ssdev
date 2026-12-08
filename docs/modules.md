@@ -49,6 +49,14 @@ repository. Composer's autoloader and Silverstripe's module discovery use that
 installed package link. The Vendor Plugin exposes the module's frontend resources
 using symlinks.
 
+> **Important: `/var/www/html` is exclusively managed by ssdev in module mode.**
+> Do not override its `module_data` mount or add bind mounts or other volumes
+> anywhere beneath `/var/www/html`. Initial provisioning and recovery from an
+> incomplete initialization can recursively remove its contents, including files
+> exposed by custom mounts. Keep the module source mount at `/workspace/module`
+> separate and intact. Additional services and mounts outside `/var/www/html`
+> remain supported, subject to the other module-mode requirements.
+
 The module repository does not need ssdev-specific files beyond the optional
 `package.json` configuration, and ssdev does not modify the module's Composer
 files. Within the container, refer to module files through `/workspace/module`.
@@ -94,7 +102,8 @@ Set the path in `package.json`:
 ```
 
 The path may use another directory name, but must be a non-empty relative path
-to an existing directory whose resolved location is inside the module repository.
+to an existing **strict subdirectory** of the module repository. The repository
+root itself, including paths or symlinks resolving to it, is not allowed.
 ssdev validates it inside the host container, including any symlinks. Absolute
 paths and symlinks escaping the mounted repository are rejected.
 
@@ -136,6 +145,12 @@ generated Silverstripe instance. For example, PHPStan can be added there:
 }
 ```
 
+An entry in `module-deps` must not duplicate a package in the generated root
+`require` section, including the local module itself when it is a runtime
+requirement. ssdev reports the conflicting package before running Composer.
+Packages already in the recipe's `require-dev` may still be specified, and their
+constraints are combined.
+
 The generated project starts from a saved copy of the recipe's original Composer
 configuration. Each `ssdev update-module-deps` regenerates its root configuration
 from that base, the current module package name, and the current `module-deps`.
@@ -143,13 +158,19 @@ This applies additions, removals, and constraint changes, as well as changes to
 regular module requirements, autoloading, and resource exposure. Recipe dependencies,
 scripts, repositories, plugin permissions, and other configuration are preserved.
 
-If the recipe already requires the local module, ssdev preserves that requirement
-and lets Composer infer the local package version from its checkout or Composer
-metadata. The checkout must satisfy the recipe's version and stability constraints;
+If the base recipe directly requires the local module, ssdev preserves that
+requirement and lets Composer infer the local package version from its checkout
+or Composer metadata. The checkout must satisfy the recipe's version and stability constraints;
 for example, a development branch may not satisfy a requirement marked `@stable`.
 Composer reports incompatible constraints rather than replacing the local module
-with a remote package. Modules not required by the recipe use the internal
-`dev-ssdev` version.
+with a remote package. A local module not directly required by the base recipe
+is assigned the synthetic `dev-ssdev` version.
+
+This version can conflict with a constraint imposed by a transitive dependency
+of the recipe or another installed package, even if the checkout itself would
+otherwise be compatible. In that case Composer may fail to resolve the local
+module. This is particularly relevant when developing Silverstripe core modules.
+ssdev does not automatically infer a version for transitively required modules.
 
 The module's own `require-dev`, `autoload-dev`, Composer scripts, repositories,
 and other root-only Composer configuration are not inherited. Use
@@ -213,8 +234,10 @@ new dependency set.
 - Module mode supports one local module per ssdev environment.
 - The selected host image must support the configured recipe, Composer, the
   `/var/www/html/public` document root, and symlinks.
-- A custom Compose override can change mounts or working directories; preserve the
-  module source and `module_data` mounts for module mode.
+- Do not override `module_data` at `/var/www/html` or add mounts beneath it;
+  preserve the separate module source mount at `/workspace/module`.
+- A transitive dependency may require a local module version incompatible with
+  the synthetic `dev-ssdev` version, particularly for Silverstripe core modules.
 - Updating dependencies can update any package within its allowed constraints.
 - The module's development-only Composer settings are not imported into the
   generated project.

@@ -106,20 +106,24 @@ describe('module provisioning helpers', () => {
     expect(execComposeWithTTY).not.toHaveBeenCalled();
   });
 
-  (posixAvailable ? test : test.skip)('repairs existing asset permissions without following symlinks or changing contents', () => {
+  (posixAvailable ? test : test.skip)('prepares initial assets without following symlinks or changing contents', () => {
     const { directory, root, run } = appFixture();
     const assets = path.join(root, 'public', 'assets');
     const nested = path.join(assets, 'existing');
     const outside = path.join(directory, 'outside.txt');
     try {
-      fs.mkdirSync(nested, { recursive: true });
-      fs.writeFileSync(path.join(nested, 'upload.txt'), 'keep upload');
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
       fs.writeFileSync(outside, 'outside');
-      fs.symlinkSync(outside, path.join(assets, 'external'));
-      fs.chmodSync(path.join(nested, 'upload.txt'), 0o400);
-      fs.chmodSync(nested, 0o500);
-      fs.chmodSync(assets, 0o500);
       fs.chmodSync(outside, 0o400);
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        'case "$1" in',
+        `  create-project) mkdir -p public/assets/existing; printf 'keep upload' > public/assets/existing/upload.txt; ln -s '${outside}' public/assets/external; chmod 400 public/assets/existing/upload.txt; chmod 500 public/assets/existing public/assets; echo '{}' > composer.json ;;`,
+        '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
+        '  vendor-expose) : ;;',
+        '  *) exit 82 ;;',
+        'esac',
+      ].join('\n'), { mode: 0o755 });
       const result = run(undefined, { APACHE_RUN_USER: os.userInfo().username });
       expect(result.stderr).toBe('');
       expect(result.status).toBe(0);
@@ -134,19 +138,67 @@ describe('module provisioning helpers', () => {
     }
   });
 
-  (posixAvailable ? test : test.skip)('rejects a symlinked assets directory without touching its target', () => {
+  (posixAvailable ? test : test.skip)('rejects a symlinked assets directory during initialization', () => {
     const { directory, root, run } = appFixture();
-    const publicDir = path.join(root, 'public');
     const outside = path.join(directory, 'external-assets');
     try {
-      fs.mkdirSync(publicDir);
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
       fs.mkdirSync(outside);
-      fs.symlinkSync(outside, path.join(publicDir, 'assets'));
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        'case "$1" in',
+        `  create-project) mkdir public; ln -s '${outside}' public/assets; echo '{}' > composer.json ;;`,
+        '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
+        '  vendor-expose) : ;;',
+        '  *) exit 82 ;;',
+        'esac',
+      ].join('\n'), { mode: 0o755 });
       const result = run(undefined, { APACHE_RUN_USER: os.userInfo().username });
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain('public/assets is a symlink');
       expect(fs.readdirSync(outside)).toEqual([]);
+      expect(fs.existsSync(path.join(root, '.ssdev-initialized'))).toBe(false);
     } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (posixAvailable ? test : test.skip)('does not repair existing assets on startup or dependency updates', () => {
+    const {
+      directory, root, moduleRoot, run,
+    } = appFixture();
+    const assets = path.join(root, 'public', 'assets');
+    const upload = path.join(assets, 'existing', 'upload.txt');
+    try {
+      fs.mkdirSync(path.dirname(upload), { recursive: true });
+      fs.writeFileSync(upload, 'keep upload');
+      fs.chmodSync(upload, 0o400);
+      fs.chmodSync(path.dirname(upload), 0o500);
+      fs.chmodSync(assets, 0o500);
+      fs.writeFileSync(path.join(root, '.ssdev-base-composer.json'), '{}');
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const env = {
+        ...process.env,
+        PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH}`,
+        APACHE_RUN_USER: os.userInfo().username,
+      };
+      const before = [assets, path.dirname(upload), upload].map((file) => fs.statSync(file).mode);
+      expect(run('development/app', { APACHE_RUN_USER: os.userInfo().username }).status).toBe(0);
+      expect(fs.readlinkSync(path.join(root, 'dev-app'))).toBe(path.join(moduleRoot, 'development', 'app'));
+      const update = spawnSync('php', ['-r', provisionModule.phpScript, Buffer.from(JSON.stringify({
+        action: 'update',
+        root,
+        moduleManifest: path.join(moduleRoot, 'composer.json'),
+        moduleDeps: {},
+        moduleApp: 'development/app',
+      })).toString('base64')], { encoding: 'utf8', env });
+      expect({ status: update.status, stderr: update.stderr }).toEqual({ status: 0, stderr: '' });
+      const after = [assets, path.dirname(upload), upload].map((file) => fs.statSync(file).mode);
+      expect(after).toEqual(before);
+      expect(fs.readFileSync(upload, 'utf8')).toBe('keep upload');
+    } finally {
+      fs.chmodSync(assets, 0o700);
+      fs.chmodSync(path.dirname(upload), 0o700);
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -323,12 +375,57 @@ describe('module provisioning helpers', () => {
     try {
       fs.writeFileSync(path.join(moduleRoot, 'file'), 'not a directory');
       fs.symlinkSync(directory, path.join(moduleRoot, 'escape'));
-      ['', '/tmp', 'C:\\outside', '../', 'missing', 'file', 'escape'].forEach((appPath) => {
+      fs.symlinkSync(moduleRoot, path.join(moduleRoot, 'root-link'));
+      ['', '/tmp', 'C:\\outside', '../', 'missing', 'file', 'escape', '.', 'development/..', 'root-link'].forEach((appPath) => {
         const result = run(appPath);
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain('ssdev.module-app');
         expect(fs.existsSync(link)).toBe(false);
       });
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('rejects module-deps that duplicate runtime requirements before updating Composer', () => {
+    const { directory, root, moduleRoot } = appFixture();
+    const base = { require: { 'silverstripe/framework': '^6' } };
+    const original = '{"name":"working/project","extra":{"keep":true}}';
+    const marker = path.join(directory, 'composer-invoked');
+    const composerPath = path.join(directory, 'bin', 'composer');
+    fs.writeFileSync(path.join(root, '.ssdev-base-composer.json'), JSON.stringify(base));
+    fs.writeFileSync(path.join(root, 'composer.json'), original);
+    fs.writeFileSync(composerPath, `#!/bin/sh\ntouch '${marker}'\nexit 0\n`, { mode: 0o755 });
+    const update = (moduleDeps) => spawnSync('php', [
+      '-r', provisionModule.phpScript,
+      Buffer.from(JSON.stringify({
+        action: 'update', root, moduleManifest: path.join(moduleRoot, 'composer.json'), moduleDeps,
+      })).toString('base64'),
+    ], { encoding: 'utf8', env: { ...process.env, PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH}` } });
+
+    try {
+      [
+        { 'silverstripe/framework': '^6' },
+        { 'silverstripe/framework': '^7' },
+        { 'syntro/test-module': 'dev-ssdev' },
+      ].forEach((dependencies) => {
+        const result = update(dependencies);
+        const name = Object.keys(dependencies)[0];
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(name);
+        expect(result.stderr).toContain('already a runtime requirement');
+        expect(result.stderr).toContain('cannot be specified in ssdev.module-deps');
+        expect(fs.readFileSync(path.join(root, 'composer.json'), 'utf8')).toBe(original);
+        expect(JSON.parse(fs.readFileSync(path.join(root, '.ssdev-base-composer.json'), 'utf8'))).toEqual(base);
+        expect(fs.existsSync(marker)).toBe(false);
+        expect(fs.existsSync(path.join(root, '.ssdev-composer-candidate.json'))).toBe(false);
+      });
+      const success = update({ 'phpunit/phpunit': '^11' });
+      expect({ status: success.status, stderr: success.stderr }).toEqual({ status: 0, stderr: '' });
+      const generated = JSON.parse(fs.readFileSync(path.join(root, 'composer.json'), 'utf8'));
+      expect(generated.require['silverstripe/framework']).toBe('^6');
+      expect(generated['require-dev']['phpunit/phpunit']).toBe('^11');
+      expect(fs.existsSync(marker)).toBe(true);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }
