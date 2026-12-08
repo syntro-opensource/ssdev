@@ -1,7 +1,14 @@
 # Managing the Host Container
 
-by default, ssdev uses the [syntrocontainer/silverstripe-dev:7.4-apache-buster](https://hub.docker.com/r/syntrocontainer/silverstripe-dev/tags)
+By default, ssdev uses the [syntrocontainer/silverstripe-dev:8.4-apache](https://hub.docker.com/r/syntrocontainer/silverstripe-dev/tags)
 container to serve your project.
+
+In project mode, the repository is mounted at `/var/www/html`. In module mode,
+the generated Silverstripe instance is mounted there and the module repository is
+mounted at `/workspace/module`. The host service works from `/var/www/html` in
+module mode. Its image must include PHP and Composer, serve `/var/www/html/public`,
+and support the symlinks used by Composer and the Silverstripe Vendor Plugin.
+See [module development](modules.md) for the full volume layout and requirements.
 
 If you have different requirements, you can influence the way your application
 is served in two ways:
@@ -21,7 +28,7 @@ file:
   }
 }
 ```
-You can add a `package.json` file even if you do not use any node stuff in your project 😉
+You can add a `package.json` file even if you do not use any Node.js tooling in your project.
 > The same works with the `image-db` option for the database, allowing you to use
 > a postgres db for example.
 
@@ -51,3 +58,7 @@ If you have made changes to your `Dockerfile`, you can rebuild it using:
 ```
 ssdev build
 ```
+
+Custom Compose overrides continue to merge over ssdev's generated configuration in
+both modes. In module mode, preserve the `/workspace/module` bind mount and the
+`/var/www/html` named-volume mount when overriding the host service.

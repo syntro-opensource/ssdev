@@ -18,3 +18,8 @@ by typing `code .` in the respective directory.
 > problem remounting these mounts after a restart of your computer. The quickfix is rather simple: delete the 
 > `<project>_host_data` volume using the GUI or the docker command in WSL. After that, `ssdev up` will work correctly
 > again.
+
+In module mode, the module source is bind-mounted at `/workspace/module` and the
+generated Silverstripe instance is stored in the `module_data` volume. Use
+`ssdev down -v` to remove that instance and its database; details are in the
+[module development guide](../modules.md).

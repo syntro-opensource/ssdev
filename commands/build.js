@@ -8,6 +8,6 @@ const withComposeConfig = require('../docker/withComposeConfig');
  * @return {void}
  */
 function build(args) {
-  withComposeConfig(args, (config) => compose.buildAll(config));
+  return withComposeConfig(args, (config) => compose.buildAll(config));
 }
 module.exports = build;

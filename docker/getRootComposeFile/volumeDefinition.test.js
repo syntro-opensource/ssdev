@@ -19,6 +19,14 @@ test('contains a default volumes definition', () => {
   // expect('host_data' in definition).toBeTruthy();
 });
 
+test('adds the module data volume only in module mode', () => {
+  expect(volumeDefinition({ mode: 'module' }).volumes).toEqual({
+    db_data: null,
+    module_data: null,
+  });
+  expect(volumeDefinition({ mode: 'project' }).volumes).toEqual({ db_data: null });
+});
+
 // test('contains a default mount for all systems by default', () => {
 //   os.platform.mockReturnValue('linux');
 //   const linuxDefinition = volumeDefinition(args).volumes.host_data;

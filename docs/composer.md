@@ -19,3 +19,26 @@ ssdev exec -- composer require syntro/silvershare
 ```
 
 You can use composer as if it were natively on your system.
+
+## Module mode
+
+In module mode, Composer commands run from the generated Silverstripe instance
+at `/var/www/html`, not from the module repository. Regular dependencies declared
+in the module's `require` are resolved when the module is installed through its
+local Composer path repository. Changes to regular module dependencies, autoloading,
+or exposed resources are applied with:
+
+```
+ssdev update-module-deps
+```
+
+Additional environment-only tools and compatibility dependencies belong in
+`ssdev.module-deps` in the module repository's `package.json`. They are generated
+as `require-dev` dependencies of the managed instance. Additions, removals, and
+constraint changes are synchronized by `update-module-deps`, which performs a
+full `composer update` and may update other packages within their allowed
+constraints. Normal startup does not update dependencies.
+
+The module's `require-dev`, `autoload-dev`, root `scripts`, and other root-only
+Composer settings are not copied into the generated instance. See
+[module development](modules.md) for configuration and workflow details.

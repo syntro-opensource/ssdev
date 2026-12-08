@@ -45,7 +45,9 @@ function execComposeWithTTY(command, args, options) {
       if (exitCode === 0) {
         resolve(exitCode);
       } else {
-        reject(exitCode);
+        const error = new Error(`Docker Compose ${command} failed with exit code ${exitCode}`);
+        error.exitCode = exitCode;
+        reject(error);
       }
     });
   });

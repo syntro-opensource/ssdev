@@ -8,7 +8,7 @@ const withComposeConfig = require('../docker/withComposeConfig');
  * @return {void}
  */
 function down(args) {
-  withComposeConfig(args, (config) => {
+  return withComposeConfig(args, (config) => {
     if (args.volumes) {
       return compose.down({
         ...config,

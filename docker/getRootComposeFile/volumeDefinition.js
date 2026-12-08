@@ -13,6 +13,9 @@ function getVolumeDefinition(args) { // eslint-disable-line no-unused-vars
   const definition = {
     db_data: null,
   };
+  if (args.mode === 'module') {
+    definition.module_data = null;
+  }
   return { volumes: definition };
 }
 
