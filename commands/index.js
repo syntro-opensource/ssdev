@@ -6,6 +6,7 @@ const build = require('./build');
 const run = require('./run');
 const exec = require('./exec');
 const print = require('./print');
+const updateModuleDeps = require('./updateModuleDeps');
 
 module.exports = {
   serve,
@@ -16,4 +17,5 @@ module.exports = {
   exec,
   print,
   init,
+  updateModuleDeps,
 };

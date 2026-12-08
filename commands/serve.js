@@ -1,5 +1,6 @@
-const { v2: compose } = require('docker-compose');
+const compose = require('docker-compose');
 const withComposeConfig = require('../docker/withComposeConfig');
+const provisionModule = require('./moduleProvisioning');
 
 /**
  * serve - serves the current directory
@@ -7,7 +8,10 @@ const withComposeConfig = require('../docker/withComposeConfig');
  * @param  {type} args the cli args
  * @return {void}
  */
-function serve(args) {
-  withComposeConfig(args, (config) => compose.upOne('host', config));
+async function serve(args) {
+  return withComposeConfig(args, async (config) => {
+    await provisionModule(args, config, 'ensure');
+    return compose.upOne('host', config);
+  });
 }
 module.exports = serve;

@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 const commands = require('./commands');
+const DEFAULT_MODULE_RECIPE = require('./commands/moduleProvisioning').defaultRecipe;
 
-const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.5-apache-buster';
+const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.4-apache';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
 
-require('yargs')(process.argv.slice(2)) // eslint-disable-line
+const parser = require('yargs')(process.argv.slice(2)); // eslint-disable-line
+
+parser
   .option('image-host', {
     alias: 'h',
     type: 'string',
@@ -27,6 +30,25 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
     description: 'The environment type, either "dev", "test" or "live"',
     default: 'dev',
   })
+  .option('mode', {
+    type: 'string',
+    choices: ['project', 'module'],
+    description: 'The development mode',
+    default: 'project',
+  })
+  .option('recipe', {
+    type: 'string',
+    description: 'The Silverstripe recipe used for module mode',
+    default: DEFAULT_MODULE_RECIPE,
+  })
+  .option('module-deps', {
+    description: 'Additional Composer development dependencies for module mode',
+    default: {},
+  })
+  .option('module-app', {
+    type: 'string',
+    description: 'Relative path to a development app inside the module',
+  })
   .option('ports-host', {
     type: 'array',
     description: 'Ports to publish from the host container',
@@ -47,17 +69,13 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
     'up',
     'start the devenv',
     (yargs) => {}, // eslint-disable-line no-unused-vars
-    (argv) => {
-      commands.serve(argv);
-    },
+    (argv) => commands.serve(argv),
   )
   .command(
     'serve',
     'start the devenv (same as up)',
     (yargs) => {}, // eslint-disable-line no-unused-vars
-    (argv) => {
-      commands.serve(argv);
-    },
+    (argv) => commands.serve(argv),
   )
 // stop the devenv
   .command(
@@ -70,27 +88,21 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
         type: 'boolean',
       });
     },
-    (argv) => {
-      commands.down(argv);
-    },
+    (argv) => commands.down(argv),
   )
 // pull in container
   .command(
     'pull',
     'pulls newest versions of all containers',
     (yargs) => {}, // eslint-disable-line no-unused-vars
-    (argv) => {
-      commands.pull(argv);
-    },
+    (argv) => commands.pull(argv),
   )
 // build
   .command(
     'build',
     'build new versions of all containers which require build',
     (yargs) => {}, // eslint-disable-line no-unused-vars
-    (argv) => {
-      commands.build(argv);
-    },
+    (argv) => commands.build(argv),
   )
 // execute a command inside the host container
   .command(
@@ -113,9 +125,7 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
           'populate--': true,
         });
     },
-    (argv) => {
-      commands.run(argv);
-    },
+    (argv) => commands.run(argv),
   )
   // execute a command inside the host container
   .command(
@@ -138,9 +148,7 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
           'populate--': true,
         });
     },
-    (argv) => {
-      commands.exec(argv);
-    },
+    (argv) => commands.exec(argv),
   )
 // Initialize a new project
   .command(
@@ -165,18 +173,20 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
         type: 'string',
       });
     },
-    (argv) => {
-      commands.init(argv);
-    },
+    (argv) => commands.init(argv),
   )
 // print the generated compose config
   .command(
     'print',
     'Print the generated docker-compose config for use in a file',
     (yargs) => {}, // eslint-disable-line no-unused-vars
-    (argv) => {
-      commands.print(argv);
-    },
+    (argv) => commands.print(argv),
+  )
+  .command(
+    'update-module-deps',
+    'synchronise and update module-mode Composer dependencies',
+    (yargs) => {}, // eslint-disable-line no-unused-vars
+    (argv) => commands.updateModuleDeps(argv),
   )
   .strict(true)
   .help('help')
@@ -184,4 +194,18 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
   .epilogue('provided by Syntro GmbH (https://syntro.ch)')
   .demandCommand()
   .pkgConf('ssdev')
-  .argv;
+  .middleware((argv) => {
+    if (argv['module-app'] !== undefined) return {};
+    const configs = parser.getOptions().configObjects || [];
+    const config = [...configs].reverse().find((item) => Object.prototype.hasOwnProperty.call(item, 'module-app'));
+    if (config && config['module-app'] && typeof config['module-app'] === 'object'
+      && !Array.isArray(config['module-app']) && Object.keys(config['module-app']).length === 0) {
+      return { 'module-app': config['module-app'] };
+    }
+    return {};
+  }, true)
+  .parseAsync()
+  .catch((error) => {
+    console.error(error.message || error); // eslint-disable-line no-console
+    process.exitCode = 1;
+  });

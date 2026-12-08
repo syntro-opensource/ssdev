@@ -1,6 +1,9 @@
 /* eslint-env jest */
 const { spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const YAML = require('yaml');
 
 const cli = path.join(__dirname, 'cli.js');
 
@@ -19,9 +22,142 @@ test('passes options to the print command', () => {
   expect(result.stdout).toContain('image: example:latest');
 });
 
+test('defaults to project mode and preserves the project bind mount', () => {
+  const result = spawnSync(process.execPath, [cli, 'print'], { encoding: 'utf8' });
+
+  expect(result.status).toBe(0);
+  expect(YAML.parse(result.stdout).services.host.volumes).toContain('${PWD}:/var/www/html'); // eslint-disable-line no-template-curly-in-string
+});
+
+test('loads module mode and package dependency dictionaries from package.json', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-module-config-'));
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'module-test',
+    ssdev: {
+      mode: 'module',
+      recipe: 'silverstripe/installer:^6',
+      'module-deps': {
+        'phpunit/phpunit': '^11',
+        'dnadesign/silverstripe-elemental': '^6',
+      },
+    },
+  }));
+
+  try {
+    const result = spawnSync(process.execPath, [cli, 'print'], { cwd: directory, encoding: 'utf8' });
+    const compose = YAML.parse(result.stdout);
+
+    expect(result.status).toBe(0);
+    expect(compose.services.host.working_dir).toBe('/var/www/html');
+    expect(compose.services.host.volumes).toContainEqual(expect.objectContaining({
+      type: 'bind',
+      source: fs.realpathSync(directory),
+      target: '/workspace/module',
+    }));
+    expect(compose.services.host.volumes).toContainEqual({
+      type: 'volume',
+      source: 'module_data',
+      target: '/var/www/html',
+    });
+    expect(compose.volumes).toHaveProperty('module_data');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('passes module-deps package names intact and reports Docker failures', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-module-command-'));
+  const binDirectory = path.join(directory, 'bin');
+  const captureFile = path.join(directory, 'docker-args.json');
+  const dependencyMap = {
+    'phpunit/phpunit': '^11',
+    'dnadesign/silverstripe-elemental': '^6',
+  };
+  fs.mkdirSync(binDirectory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'module-command-test',
+    ssdev: { mode: 'module', 'module-deps': dependencyMap, 'module-app': 'development/app' },
+  }));
+  fs.writeFileSync(path.join(binDirectory, 'docker'), [
+    '#!/usr/bin/env node',
+    "require('fs').writeFileSync(process.env.SSDEV_DOCKER_ARGS, JSON.stringify(process.argv.slice(2)));",
+    'process.exit(Number(process.env.SSDEV_DOCKER_EXIT || 0));',
+  ].join('\n'), { mode: 0o755 });
+
+  const env = {
+    ...process.env,
+    PATH: `${binDirectory}:${process.env.PATH}`,
+    SSDEV_DOCKER_ARGS: captureFile,
+  };
+
+  try {
+    const success = spawnSync(process.execPath, [cli, 'update-module-deps'], {
+      cwd: directory,
+      encoding: 'utf8',
+      env,
+    });
+    const dockerArgs = JSON.parse(fs.readFileSync(captureFile, 'utf8'));
+    const phpIndex = dockerArgs.indexOf('php');
+    const payload = JSON.parse(Buffer.from(dockerArgs[phpIndex + 3], 'base64').toString('utf8'));
+
+    expect(success.status).toBe(0);
+    expect(payload.action).toBe('update');
+    expect(payload.recipe).toBe('silverstripe/installer:^6');
+    expect(payload.moduleDeps).toEqual(dependencyMap);
+    expect(payload.moduleApp).toBe('development/app');
+
+    const failure = spawnSync(process.execPath, [cli, 'update-module-deps'], {
+      cwd: directory,
+      encoding: 'utf8',
+      env: { ...env, SSDEV_DOCKER_EXIT: '17' },
+    });
+    expect(failure.status).toBe(1);
+    expect(failure.stderr).toContain('Docker Compose run failed with exit code 17');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('update-module-deps is a no-op in project mode', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-project-mode-'));
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'project-test',
+    ssdev: { mode: 'project', 'module-app': '/invalid/ignored' },
+  }));
+
+  try {
+    const result = spawnSync(process.execPath, [cli, 'update-module-deps'], { cwd: directory, encoding: 'utf8' });
+    expect(result.status).toBe(0);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects invalid module-app package configuration in module mode', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-invalid-module-app-'));
+  try {
+    [null, {}, [], 42].forEach((moduleApp) => {
+      fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+        name: 'module-test',
+        ssdev: { mode: 'module', 'module-app': moduleApp },
+      }));
+      [['update-module-deps'], ['run', '--', 'true']].forEach((command) => {
+        const result = spawnSync(process.execPath, [cli, ...command], {
+          cwd: directory,
+          encoding: 'utf8',
+        });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('ssdev.module-app');
+      });
+    });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('rejects unknown options', () => {
   const result = spawnSync(process.execPath, [cli, 'print', '--unknown-option'], { encoding: 'utf8' });
 
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('Unknown argument');
+  expect(result.stderr).toMatch(/Unknown argument|Unbekannte Argumente/);
 });

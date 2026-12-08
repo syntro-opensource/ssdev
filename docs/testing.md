@@ -30,3 +30,37 @@ Then, simply use composer to execute the test:
 ```
 ssdev run -- composer phpstan
 ```
+
+## Testing modules
+
+In module mode, the generated Silverstripe instance is the command's working
+directory (`/var/www/html`), while the checked-out module is available at
+`/workspace/module`. Configure tools such as PHPStan or PHPUnit in
+`ssdev.module-deps`; module `require-dev` dependencies are not inherited. For
+example:
+
+```json
+{
+    "ssdev": {
+        "mode": "module",
+        "module-deps": {
+            "phpstan/phpstan": "^2"
+        }
+    }
+}
+```
+
+Then run tools against the mounted module source:
+
+```
+ssdev run -- vendor/bin/phpstan analyse /workspace/module/src
+```
+
+Use `ssdev update-module-deps` after changing the tool list or module Composer
+dependencies. See [module development](modules.md) for the complete workflow.
+
+For development-only page types, mock services, configuration, or templates,
+configure an optional `module-app`. Its source remains under `/workspace/module`
+and is linked into the instance at `/var/www/html/dev-app`. See the
+[development app setup](modules.md#optional-development-app) for the required
+manifest exclusion and Composer autoload isolation.

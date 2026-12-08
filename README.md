@@ -5,14 +5,15 @@
 ![NPM](https://img.shields.io/npm/l/ssdev)
 [![Tests](https://github.com/syntro-opensource/ssdev/workflows/Tests/badge.svg)](https://github.com/syntro-opensource/ssdev/actions?query=workflow%3ATests)
 
-ssdev makes Silverstripe development easy. Stop worrying about your LAMP, MAMP
-or WAMP stack and start developing awesome websites and applications!
+ssdev provides a Docker-based development environment for Silverstripe applications
+and standalone Silverstripe modules. Use project mode for an application or module
+mode to develop a module inside an automatically provisioned Silverstripe instance.
 
 ## 🧩 Prerequisites
 ssdev requires Node.js ^20.19.0, ^22.12.0, or >=23. It works on most systems;
 please also follow the prerequisite instructions for your OS:
 
-* [macOS](docs/os/macos.md)
+* [macOS](docs/os/mac.md)
 * [Windows](docs/os/windows.md)
 * [Linux](docs/os/linux.md)
 
@@ -34,9 +35,22 @@ ssdev --help
 
 ## 🚀 Usage
 
-ssdev assumes Silverstripe projects to be inside a directory containing a `composer.json`
-file and a file structure [common for Silverstripe](https://docs.silverstripe.org/en/4/getting_started/directory_structure/).
-All commands concerning that project **must** be executed in the project root.
+Run ssdev commands from the repository root. Project mode (the default) serves an
+existing Silverstripe application. To work on a standalone module, add this minimal
+configuration to its `package.json`:
+
+```json
+{
+  "ssdev": {
+    "mode": "module"
+  }
+}
+```
+
+Module mode provisions a separate Silverstripe instance in a Docker volume and
+installs the current module through Composer. An optional `module-app` directory
+can provide development-only classes, configuration, and templates. See the
+[module development guide](docs/modules.md) for setup and isolation details.
 
 If you want to experiment on a new project, have a look over at [`syntro/ssto`](https://github.com/syntro-opensource/silverstripe-ssto)
 to get set up with a Silverstripe starter project.
@@ -74,6 +88,9 @@ to other developers. An example would be if you want to use a different PHP vers
 
 #### Install Dependencies
 → see [📚 in-depth docs about composer dependencies](docs/composer.md).
+
+#### Develop a Silverstripe Module
+→ see [📚 the module development guide](docs/modules.md), including `ssdev update-module-deps`.
 
 #### Executing Tests (PHPUnit, PHPStan, ...)
 → see [📚 in-depth docs about test execution](docs/testing.md).
