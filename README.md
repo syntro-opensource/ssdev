@@ -9,7 +9,8 @@ ssdev makes Silverstripe development easy. Stop worrying about your LAMP, MAMP
 or WAMP stack and start developing awesome websites and applications!
 
 ## 🧩 Prerequisites
-ssdev works on most systems. In order for it to work properly, you need to install some prerequisites. Please follow the instructions for your OS:
+ssdev requires Node.js ^20.19.0, ^22.12.0, or >=23. It works on most systems;
+please also follow the prerequisite instructions for your OS:
 
 * [macOS](docs/os/macos.md)
 * [Windows](docs/os/windows.md)
