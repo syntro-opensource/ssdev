@@ -102,6 +102,7 @@ test('passes module-deps package names intact and reports Docker failures', () =
 
     expect(success.status).toBe(0);
     expect(payload.action).toBe('update');
+    expect(payload.recipe).toBe('silverstripe/installer:^6');
     expect(payload.moduleDeps).toEqual(dependencyMap);
 
     const failure = spawnSync(process.execPath, [cli, 'update-module-deps'], {

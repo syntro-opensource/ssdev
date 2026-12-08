@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const commands = require('./commands');
+const DEFAULT_MODULE_RECIPE = require('./commands/moduleProvisioning').defaultRecipe;
 
 const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.4-apache';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
@@ -36,6 +37,7 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
   .option('recipe', {
     type: 'string',
     description: 'The Silverstripe recipe used for module mode',
+    default: DEFAULT_MODULE_RECIPE,
   })
   .option('module-deps', {
     description: 'Additional Composer development dependencies for module mode',

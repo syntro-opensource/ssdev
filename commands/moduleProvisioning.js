@@ -1,5 +1,7 @@
 const execComposeWithTTY = require('../docker/execComposeWithTTY');
 
+const DEFAULT_MODULE_RECIPE = 'silverstripe/installer:^6';
+
 const PHP_SCRIPT = String.raw`
 $payload = json_decode(base64_decode($argv[1] ?? ''), true, 512, JSON_THROW_ON_ERROR);
 $root = $payload['root'] ?? '/var/www/html';
@@ -93,7 +95,7 @@ if (!$isInstalled) {
             $removePath($root . '/' . $entry);
         }
     }
-    $recipe = $payload['recipe'] ?: 'silverstripe/installer:^6';
+    $recipe = $payload['recipe'];
     $run(['composer', 'create-project', '--no-install', '--no-interaction', $recipe, '.'], $root);
     if (!is_file($root . '/composer.json') || !copy($root . '/composer.json', $baseComposer)) {
         throw new RuntimeException('Unable to retain the recipe composer.json.');
@@ -162,7 +164,7 @@ function provisionModule(args, config, action) {
   if (args.mode !== 'module') return Promise.resolve();
   const payload = {
     action,
-    recipe: args.recipe || 'silverstripe/installer:^6',
+    recipe: args.recipe || DEFAULT_MODULE_RECIPE,
     moduleDeps: validateModuleDeps(args['module-deps']),
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload)).toString('base64');
@@ -179,4 +181,5 @@ function provisionModule(args, config, action) {
 
 provisionModule.validateModuleDeps = validateModuleDeps;
 provisionModule.phpScript = PHP_SCRIPT;
+provisionModule.defaultRecipe = DEFAULT_MODULE_RECIPE;
 module.exports = provisionModule;
