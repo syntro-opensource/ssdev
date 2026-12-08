@@ -500,6 +500,70 @@ describe('module provisioning helpers', () => {
     });
   });
 
+  (phpAvailable ? test : test.skip)('intersects complete recipe and module dependency expressions', () => {
+    [
+      ['^10', '^10 || ^11', '^10, ^10 || ^10, ^11'],
+      ['^10 || ^11', '^11', '^10, ^11 || ^11, ^11'],
+      ['^10 | ^11', '^11 || ^12', '^10, ^11 || ^10, ^12 || ^11, ^11 || ^11, ^12'],
+      ['>=1.0 <2.0 || >=3.0 <4.0', '>=1.5 <3.5', '>=1.0 <2.0, >=1.5 <3.5 || >=3.0 <4.0, >=1.5 <3.5'],
+      ['1.0 - 2.0', '^1@dev || ^2@stable', '1.0 - 2.0, ^1@dev || 1.0 - 2.0, ^2@stable'],
+      ['^10', '^10', '^10'],
+    ].forEach(([recipeConstraint, extraConstraint, expected]) => {
+      const payload = {
+        action: 'build-config',
+        base: { 'require-dev': { 'example/tool': recipeConstraint } },
+        moduleName: 'syntro/example-module',
+        moduleDeps: { 'example/tool': extraConstraint },
+      };
+      const output = execFileSync('php', [
+        '-r',
+        provisionModule.phpScript,
+        Buffer.from(JSON.stringify(payload)).toString('base64'),
+      ], { encoding: 'utf8' });
+      expect(JSON.parse(output)['require-dev']['example/tool']).toBe(expected);
+    });
+  });
+
+  (phpAvailable && composerAvailable ? test : test.skip)('Composer resolves both sides of an intersected OR requirement', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-composer-intersection-'));
+    const generate = (recipeConstraint, extraConstraint) => JSON.parse(execFileSync('php', [
+      '-r',
+      provisionModule.phpScript,
+      Buffer.from(JSON.stringify({
+        action: 'build-config',
+        base: { 'require-dev': { 'example/tool': recipeConstraint } },
+        moduleName: 'syntro/example-module',
+        moduleDeps: { 'example/tool': extraConstraint },
+      })).toString('base64'),
+    ], { encoding: 'utf8' }));
+    const resolve = (recipeConstraint, extraConstraint, version) => {
+      const generated = generate(recipeConstraint, extraConstraint);
+      delete generated.require['syntro/example-module'];
+      generated.repositories = [
+        { type: 'package', package: { name: 'example/tool', version, type: 'metapackage' } },
+        { packagist: false },
+      ];
+      fs.writeFileSync(path.join(directory, 'composer.json'), JSON.stringify(generated));
+      return spawnSync('composer', ['update', '--dry-run', '--no-interaction', '--no-plugins', '--no-scripts'], {
+        cwd: directory,
+        encoding: 'utf8',
+        env: { ...process.env, COMPOSER_HOME: path.join(directory, 'composer-home'), COMPOSER_DISABLE_NETWORK: '1' },
+      });
+    };
+
+    try {
+      expect(resolve('^10', '^10 || ^11', '10.0.0').status).toBe(0);
+      expect(resolve('^10', '^10 || ^11', '11.0.0').status).not.toBe(0);
+      expect(resolve('^10 || ^11', '^11', '10.0.0').status).not.toBe(0);
+      expect(resolve('^10 || ^11', '^11', '11.0.0').status).toBe(0);
+      expect(resolve('^10 || ^11', '^11 || ^12', '11.0.0').status).toBe(0);
+      expect(resolve('^10 || ^11', '^11 || ^12', '12.0.0').status).not.toBe(0);
+      expect(resolve('^10', '^11', '10.0.0').status).not.toBe(0);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   (phpAvailable && composerAvailable ? test : test.skip)('Composer enforces recipe constraints on the local path package', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-composer-recipe-'));
     const project = path.join(directory, 'project');

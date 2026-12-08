@@ -38,6 +38,27 @@ $run = static function (array $command, ?string $workingDirectory = null): void 
 };
 
 /**
+ * Intersect two Composer constraints, preserving OR groups in both expressions.
+ *
+ * Composer gives AND higher precedence than OR and does not support grouping
+ * parentheses, so distribute each alternative across the other expression.
+ * Composer still parses and resolves the resulting constraints.
+ *
+ * @param string $left Recipe requirement.
+ * @param string $right Additional development requirement.
+ * @return string Composer constraint representing both requirements.
+ */
+$intersectConstraints = static function (string $left, string $right): string {
+    $alternatives = [];
+    foreach (preg_split('/\s*\|\|?\s*/', trim($left)) as $leftGroup) {
+        foreach (preg_split('/\s*\|\|?\s*/', trim($right)) as $rightGroup) {
+            $alternatives[] = $leftGroup . ', ' . $rightGroup;
+        }
+    }
+    return implode(' || ', $alternatives);
+};
+
+/**
  * Build the managed root Composer configuration from the original recipe.
  *
  * The local module is registered as a symlinked path repository. When the recipe
@@ -52,7 +73,7 @@ $run = static function (array $command, ?string $workingDirectory = null): void 
  * @return array The generated root Composer configuration.
  * @throws RuntimeException If the recipe configuration conflicts with the module.
  */
-$makeRootComposer = static function (array $base, string $moduleName, array $moduleDeps): array {
+$makeRootComposer = static function (array $base, string $moduleName, array $moduleDeps) use ($intersectConstraints): array {
     $repositories = $base['repositories'] ?? [];
     if (!is_array($repositories)) {
         throw new RuntimeException('The recipe repositories setting must be an array.');
@@ -79,7 +100,7 @@ $makeRootComposer = static function (array $base, string $moduleName, array $mod
 
     foreach ($moduleDeps as $name => $constraint) {
         if (isset($base['require-dev'][$name]) && $base['require-dev'][$name] !== $constraint) {
-            $base['require-dev'][$name] .= ', ' . $constraint;
+            $base['require-dev'][$name] = $intersectConstraints($base['require-dev'][$name], $constraint);
         } else {
             $base['require-dev'][$name] = $constraint;
         }
