@@ -10,7 +10,7 @@
  * An existing installation is reused for the "ensure" action, while "update"
  * regenerates the root Composer configuration and updates its dependencies.
  */
-$payload = json_decode(base64_decode($argv[1] ?? ''), true, 512, JSON_THROW_ON_ERROR);
+$payload = (array) json_decode(base64_decode($argv[1] ?? ''), false, 512, JSON_THROW_ON_ERROR);
 $root = $payload['root'] ?? '/var/www/html';
 $marker = $root . '/.ssdev-initialized';
 $moduleManifest = $payload['moduleManifest'] ?? '/workspace/module/composer.json';
@@ -67,20 +67,22 @@ $intersectConstraints = static function (string $left, string $right): string {
  * the internal dev-ssdev version. Additional development requirements are
  * combined with recipe requirements so Composer can resolve any conflicts.
  *
- * @param array $base Original recipe Composer configuration.
+ * @param stdClass $base Original recipe Composer configuration.
  * @param string $moduleName Composer package name of the local module.
  * @param array<string, string> $moduleDeps Additional development requirements.
- * @return array The generated root Composer configuration.
+ * @return stdClass The generated root Composer configuration.
  * @throws RuntimeException If the recipe configuration conflicts with the module.
  */
-$makeRootComposer = static function (array $base, string $moduleName, array $moduleDeps) use ($intersectConstraints): array {
-    $repositories = $base['repositories'] ?? [];
-    if (!is_array($repositories)) {
-        throw new RuntimeException('The recipe repositories setting must be an array.');
+$makeRootComposer = static function (stdClass $base, string $moduleName, array $moduleDeps) use ($intersectConstraints): stdClass {
+    $repositories = $base->repositories ?? [];
+    if (!is_array($repositories) && !is_object($repositories)) {
+        throw new RuntimeException('The recipe repositories setting must be an array or object.');
     }
-    $base['require'] = $base['require'] ?? [];
-    $base['require-dev'] = $base['require-dev'] ?? [];
-    $recipeRequirement = $base['require'][$moduleName] ?? $base['require-dev'][$moduleName] ?? null;
+    $base->require = $base->require ?? new stdClass();
+    if (!is_object($base->require) || (isset($base->{'require-dev'}) && !is_object($base->{'require-dev'}))) {
+        throw new RuntimeException('The recipe require and require-dev settings must be objects.');
+    }
+    $recipeRequirement = $base->require->$moduleName ?? $base->{'require-dev'}->$moduleName ?? null;
     $pathOptions = [
         'symlink' => true,
         'reference' => 'config',
@@ -88,21 +90,33 @@ $makeRootComposer = static function (array $base, string $moduleName, array $mod
     if ($recipeRequirement === null) {
         $pathOptions['versions'] = [$moduleName => 'dev-ssdev'];
     }
-    $base['repositories'] = array_merge([[
+    $pathRepository = (object) [
         'type' => 'path',
         'url' => '/workspace/module',
-        'options' => $pathOptions,
-    ]], $repositories);
-
-    if ($recipeRequirement === null) {
-        $base['require'][$moduleName] = 'dev-ssdev';
+        'options' => (object) $pathOptions,
+    ];
+    if (is_object($repositories)) {
+        $name = 'ssdev-module';
+        while (property_exists($repositories, $name)) {
+            $name .= '-local';
+        }
+        $base->repositories = (object) ([$name => $pathRepository] + (array) $repositories);
+    } else {
+        $base->repositories = array_merge([$pathRepository], $repositories);
     }
 
+    if ($recipeRequirement === null) {
+        $base->require->$moduleName = 'dev-ssdev';
+    }
+
+    if ($moduleDeps !== [] && !isset($base->{'require-dev'})) {
+        $base->{'require-dev'} = new stdClass();
+    }
     foreach ($moduleDeps as $name => $constraint) {
-        if (isset($base['require-dev'][$name]) && $base['require-dev'][$name] !== $constraint) {
-            $base['require-dev'][$name] = $intersectConstraints($base['require-dev'][$name], $constraint);
+        if (isset($base->{'require-dev'}->$name) && $base->{'require-dev'}->$name !== $constraint) {
+            $base->{'require-dev'}->$name = $intersectConstraints($base->{'require-dev'}->$name, $constraint);
         } else {
-            $base['require-dev'][$name] = $constraint;
+            $base->{'require-dev'}->$name = $constraint;
         }
     }
     return $base;
@@ -110,7 +124,7 @@ $makeRootComposer = static function (array $base, string $moduleName, array $mod
 
 $action = $payload['action'];
 if ($action === 'build-config') {
-    $configuration = $makeRootComposer($payload['base'], $payload['moduleName'], $payload['moduleDeps']);
+    $configuration = $makeRootComposer($payload['base'], $payload['moduleName'], (array) $payload['moduleDeps']);
     echo json_encode($configuration, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
     exit(0);
 }
@@ -331,8 +345,8 @@ if (!$isInstalled) {
     throw new RuntimeException('The saved base recipe composer.json is missing; use ssdev down -v to reset module mode.');
 }
 
-$base = json_decode(file_get_contents($baseComposer), true, 512, JSON_THROW_ON_ERROR);
-$base = $makeRootComposer($base, $moduleName, $payload['moduleDeps']);
+$base = json_decode(file_get_contents($baseComposer), false, 512, JSON_THROW_ON_ERROR);
+$base = $makeRootComposer($base, $moduleName, (array) $payload['moduleDeps']);
 
 $candidate = $root . '/.ssdev-composer-candidate.json';
 $candidateLock = $root . '/.ssdev-composer-candidate.lock';

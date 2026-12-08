@@ -500,6 +500,141 @@ describe('module provisioning helpers', () => {
     });
   });
 
+  (phpAvailable ? test : test.skip)('preserves empty JSON objects and omits absent development requirements', () => {
+    const generate = (base, moduleDeps = {}) => JSON.parse(execFileSync('php', [
+      '-r',
+      provisionModule.phpScript,
+      Buffer.from(JSON.stringify({
+        action: 'build-config', base, moduleName: 'syntro/example-module', moduleDeps,
+      })).toString('base64'),
+    ], { encoding: 'utf8' }));
+    const base = {
+      config: {},
+      extra: { nested: {}, list: [], entries: [{ empty: {} }] },
+      autoload: { 'psr-4': {} },
+      repositories: [{ type: 'composer', url: 'https://example.test', options: {} }],
+    };
+
+    const absent = generate(base);
+    expect(absent['require-dev']).toBeUndefined();
+    expect(absent.require).toEqual({ 'syntro/example-module': 'dev-ssdev' });
+    expect(absent.config).toEqual({});
+    expect(absent.extra).toEqual(base.extra);
+    expect(absent.autoload).toEqual(base.autoload);
+    expect(absent.repositories[1]).toEqual(base.repositories[0]);
+
+    expect(generate({ ...base, 'require-dev': {} })['require-dev']).toEqual({});
+    expect(generate(base, { 'phpunit/phpunit': '^11' })['require-dev']).toEqual({ 'phpunit/phpunit': '^11' });
+  });
+
+  (phpAvailable ? test : test.skip)('preserves named repositories while giving the local module priority', () => {
+    const payload = {
+      action: 'build-config',
+      base: {
+        repositories: {
+          'ssdev-module': { type: 'composer', url: 'https://example.test', options: {} },
+          packagist: false,
+        },
+      },
+      moduleName: 'syntro/example-module',
+      moduleDeps: {},
+    };
+    const output = execFileSync('php', [
+      '-r', provisionModule.phpScript, Buffer.from(JSON.stringify(payload)).toString('base64'),
+    ], { encoding: 'utf8' });
+    const { repositories } = JSON.parse(output);
+    expect(Object.keys(repositories)).toEqual(['ssdev-module-local', 'ssdev-module', 'packagist']);
+    expect(repositories['ssdev-module-local'].type).toBe('path');
+    expect(repositories['ssdev-module']).toEqual(payload.base.repositories['ssdev-module']);
+    expect(repositories.packagist).toBe(false);
+  });
+
+  (phpAvailable ? test : test.skip)('preserves recipe object shapes during fresh initialization', () => {
+    const { directory, root, run } = appFixture();
+    const recipe = { config: {}, extra: { nested: {}, list: [] } };
+    try {
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        'case "$1" in',
+        `  create-project) printf '%s' '${JSON.stringify(recipe)}' > composer.json ;;`,
+        '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
+        '  vendor-expose) : ;;',
+        '  *) exit 82 ;;',
+        'esac',
+      ].join('\n'), { mode: 0o755 });
+      const result = run();
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      const generated = JSON.parse(fs.readFileSync(path.join(root, 'composer.json'), 'utf8'));
+      expect(generated.config).toEqual({});
+      expect(generated.extra).toEqual(recipe.extra);
+      expect(generated['require-dev']).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(path.join(root, '.ssdev-base-composer.json'), 'utf8'))).toEqual(recipe);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable && composerAvailable ? test : test.skip)('generated empty development requirements pass Composer validation', () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-composer-shapes-'));
+    try {
+      [{}, { 'require-dev': {} }].forEach((base) => {
+        const payload = {
+          action: 'build-config',
+          base: { name: 'example/project', config: {}, ...base },
+          moduleName: 'syntro/example-module',
+          moduleDeps: {},
+        };
+        const manifest = execFileSync('php', [
+          '-r', provisionModule.phpScript, Buffer.from(JSON.stringify(payload)).toString('base64'),
+        ], { encoding: 'utf8' });
+        fs.writeFileSync(path.join(directory, 'composer.json'), manifest);
+        const result = spawnSync('composer', ['validate', '--no-check-publish', '--no-check-lock'], {
+          cwd: directory,
+          encoding: 'utf8',
+          env: { ...process.env, COMPOSER_HOME: path.join(directory, 'composer-home'), COMPOSER_DISABLE_NETWORK: '1' },
+        });
+        expect({ status: result.status, stderr: result.stderr }).toEqual({
+          status: 0,
+          stderr: expect.any(String),
+        });
+      });
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('preserves saved recipe object shapes during dependency updates', () => {
+    const { directory, root, moduleRoot } = appFixture();
+    const base = { name: 'example/recipe', config: {}, extra: { nested: {}, list: [] } };
+    const composerPath = path.join(directory, 'bin', 'composer');
+    fs.writeFileSync(path.join(root, '.ssdev-base-composer.json'), JSON.stringify(base));
+    fs.writeFileSync(composerPath, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const update = (moduleDeps) => spawnSync('php', [
+      '-r', provisionModule.phpScript,
+      Buffer.from(JSON.stringify({
+        action: 'update', root, moduleManifest: path.join(moduleRoot, 'composer.json'), moduleDeps,
+      })).toString('base64'),
+    ], { encoding: 'utf8', env: { ...process.env, PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH}` } });
+
+    try {
+      const first = update({ 'phpunit/phpunit': '^11' });
+      expect({ status: first.status, stderr: first.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(JSON.parse(fs.readFileSync(path.join(root, 'composer.json'), 'utf8'))).toEqual(expect.objectContaining({
+        config: {}, extra: base.extra, 'require-dev': { 'phpunit/phpunit': '^11' },
+      }));
+      const second = update({});
+      expect({ status: second.status, stderr: second.stderr }).toEqual({ status: 0, stderr: '' });
+      const generated = JSON.parse(fs.readFileSync(path.join(root, 'composer.json'), 'utf8'));
+      expect(generated.config).toEqual({});
+      expect(generated.extra).toEqual(base.extra);
+      expect(generated['require-dev']).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(path.join(root, '.ssdev-base-composer.json'), 'utf8'))).toEqual(base);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   (phpAvailable ? test : test.skip)('intersects complete recipe and module dependency expressions', () => {
     [
       ['^10', '^10 || ^11', '^10, ^10 || ^10, ^11'],
