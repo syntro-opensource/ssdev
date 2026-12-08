@@ -1,4 +1,5 @@
 /* eslint-env jest */
+// Isolate command behavior from Compose, provisioning, locking and Docker discovery.
 jest.mock('docker-compose', () => ({ upOne: jest.fn() }));
 jest.mock('../docker/withComposeConfig', () => jest.fn());
 jest.mock('../docker/withInstanceLock', () => jest.fn());
@@ -21,6 +22,7 @@ const ports = require('./ports');
 let log;
 
 beforeEach(() => {
+  // Each case captures command output and starts with a known discovered instance.
   jest.clearAllMocks();
   log = jest.spyOn(console, 'log').mockImplementation(() => {});
   requireInstance.mockResolvedValue({ project: 'example' });
@@ -29,6 +31,7 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 test('ports displays unpublished database without hiding published web bindings', async () => {
+  // Bindings are returned in host-service order followed by database-service order.
   bindings.mockResolvedValueOnce([{
     host: '0.0.0.0', port: '8080', target: 80, protocol: 'tcp',
   }])
@@ -42,6 +45,7 @@ test('up succeeds when the host only publishes a UDP port', async () => {
   withComposeConfig.mockImplementation((args, callback) => callback({}));
   provisionModule.mockResolvedValue();
   compose.upOne.mockResolvedValue('started');
+  // A UDP binding is published but cannot provide a direct HTTP URL.
   bindings.mockResolvedValue([{
     host: '127.0.0.1', port: '9000', target: 9000, protocol: 'udp',
   }]);

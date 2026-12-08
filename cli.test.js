@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const YAML = require('yaml');
 
+// Spawn the real CLI so parsing, package configuration and command wiring are tested together.
 const cli = path.join(__dirname, 'cli.js');
 
 test('shows CLI help', () => {
@@ -30,6 +31,7 @@ test('defaults to project mode and preserves the project bind mount', () => {
 });
 
 test('loads module mode and package dependency dictionaries from package.json', () => {
+  // A temporary package makes the printed Compose configuration independent of this repo.
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-module-config-'));
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: 'module-test',
@@ -78,6 +80,7 @@ test('passes module-deps package names intact and reports Docker failures', () =
     name: 'module-command-test',
     ssdev: { mode: 'module', 'module-deps': dependencyMap, 'module-app': 'development/app' },
   }));
+  // Discovery sees no containers; subsequent Docker calls are captured and can be made to fail.
   fs.writeFileSync(path.join(binDirectory, 'docker'), [
     '#!/usr/bin/env node',
     "if (process.argv[2] === 'ps') process.exit(0);",
@@ -99,6 +102,7 @@ test('passes module-deps package names intact and reports Docker failures', () =
     });
     const dockerArgs = JSON.parse(fs.readFileSync(captureFile, 'utf8'));
     const phpIndex = dockerArgs.indexOf('php');
+    // Decode the payload passed to the PHP provisioning script, not the shell command text.
     const payload = JSON.parse(Buffer.from(dockerArgs[phpIndex + 3], 'base64').toString('utf8'));
 
     expect(success.status).toBe(0);

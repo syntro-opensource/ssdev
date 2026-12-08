@@ -8,12 +8,14 @@ const {
 } = require('./instance');
 const agentProjectName = require('./agentProjectName');
 
+// Queue Docker subprocess responses in call order, including legacy Compose lookups.
 function reply(stdout) {
   childProcess.execFile.mockImplementationOnce((command, args, callback) => callback(null, { stdout, stderr: '' }));
 }
 
 beforeEach(() => childProcess.execFile.mockReset());
 
+// Discovery filters by worktree, service, ownership marker, and legacy project name.
 test('finds only host or database services in the current directory', async () => {
   const project = agentProjectName(process.cwd());
   reply(`other\tredis\n${project}\thost\t${project}\n${project}\tdatabase\t${project}\n`);
@@ -48,6 +50,7 @@ test('can look up stopped containers for cleanup', async () => {
   expect(childProcess.execFile.mock.calls[0][1]).toContain('--all');
 });
 
+// Port reporting uses inspected container bindings rather than configured assumptions.
 test('uses actual inspected bindings and formats custom ports and IPv6', async () => {
   reply('container-id');
   reply(JSON.stringify({ '80/tcp': [{ HostIp: '0.0.0.0', HostPort: '8080' }, { HostIp: '::', HostPort: '8080' }] }));
@@ -77,6 +80,7 @@ test('discovers all custom targets and prefers target 80 for the web URL', async
   const addresses = await bindings({ project: 'example' }, 'host');
   expect(addresses).toHaveLength(2);
   expect(webUrl(addresses)).toBe('http://localhost:8081');
+  // A target-80 TCP binding takes precedence over the first custom target.
   expect(webUrl([...addresses, {
     host: '127.0.0.1', port: '8000', target: 80, protocol: 'tcp',
   }])).toBe('http://127.0.0.1:8000');

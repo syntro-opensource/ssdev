@@ -19,6 +19,7 @@ test('contains a default volumes definition', () => {
 test('module mode mounts the module and persistent Silverstripe instance', () => {
   os.platform.mockReturnValue('darwin');
   const moduleVolumes = hostVolumes({ mode: 'module' });
+  // Source is bind-mounted separately from the persistent generated application.
   expect(moduleVolumes.working_dir).toBe('/var/www/html');
   expect(moduleVolumes.volumes).toContainEqual({
     type: 'bind',
@@ -33,6 +34,7 @@ test('module mode mounts the module and persistent Silverstripe instance', () =>
 });
 
 test('module-app does not change mounts on any supported platform', () => {
+  // The development app is linked within the instance rather than mounted separately.
   ['darwin', 'win32', 'linux'].forEach((platform) => {
     os.platform.mockReturnValue(platform);
     expect(hostVolumes({ mode: 'module', 'module-app': 'development/app' }))

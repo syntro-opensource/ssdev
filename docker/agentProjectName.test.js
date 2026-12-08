@@ -7,6 +7,7 @@ const agentProjectName = require('./agentProjectName');
 test('agent project names are stable and distinct for worktrees with the same basename', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-'));
   try {
+    // Same-named directories in different parents must not share a Compose project.
     const first = path.join(root, 'first', 'website');
     const second = path.join(root, 'second', 'website');
     fs.mkdirSync(first, { recursive: true });

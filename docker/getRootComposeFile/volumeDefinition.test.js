@@ -20,6 +20,7 @@ test('contains a default volumes definition', () => {
 });
 
 test('adds the module data volume only in module mode', () => {
+  // The database volume is shared by both modes; only modules need an application volume.
   expect(volumeDefinition({ mode: 'module' }).volumes).toEqual({
     db_data: null,
     module_data: null,

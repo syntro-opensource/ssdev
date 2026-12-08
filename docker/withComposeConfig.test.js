@@ -9,6 +9,7 @@ const { findInstance } = require('./instance');
 const withComposeConfig = require('./withComposeConfig');
 const agentProjectName = require('./agentProjectName');
 
+// Use module mode to exercise both managed volumes as well as web and database ports.
 const args = {
   mode: 'module',
   agent: true,
@@ -20,11 +21,13 @@ const args = {
   'ss-env-type': 'dev',
 };
 
+// Only the override-resolution case needs a real Docker Compose executable.
 const composeAvailable = spawnSync('docker', ['compose', 'version'], { stdio: 'ignore' }).status === 0;
 
 (composeAvailable ? test : test.skip)('agent override replaces configured ports and isolates managed volume names', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-compose-'));
   const cwd = jest.spyOn(process, 'cwd').mockReturnValue(directory);
+  // Conflicting custom ports and external volumes ensure the agent override takes precedence.
   fs.writeFileSync(path.join(directory, 'docker-compose.yml'), [
     'services:', '  host:', '    ports:', '      - "9999:80"',
     '  database:', '    ports:', '      - "13307:3306"',
@@ -34,6 +37,7 @@ const composeAvailable = spawnSync('docker', ['compose', 'version'], { stdio: 'i
   findInstance.mockResolvedValue(null);
   try {
     await withComposeConfig(args, async (config) => {
+      // Resolve the merged files with Compose rather than inspecting overrides in isolation.
       const options = config.composeOptions.flat();
       const files = config.config.flatMap((file) => ['-f', file]);
       const output = execFileSync('docker', ['compose', ...options, ...files, 'config', '--format', 'json'], { encoding: 'utf8' });
@@ -68,6 +72,7 @@ test('requires a current-directory instance when requested', async () => {
 
 test('selects stopped instances for cleanup when none are running', async () => {
   findInstance.mockReset();
+  // The first lookup checks running instances; the second includes stopped containers.
   findInstance.mockResolvedValueOnce(null).mockResolvedValueOnce({ project: 'legacy', agent: false });
   await withComposeConfig({ ...args, allowStopped: true }, (config) => {
     expect(config.composeOptions).toContainEqual(['--project-name', 'legacy']);

@@ -8,6 +8,7 @@ jest.mock('../docker/execComposeWithTTY', () => jest.fn());
 const execComposeWithTTY = require('../docker/execComposeWithTTY');
 const provisionModule = require('./moduleProvisioning');
 
+// Exercise the PHP and Composer paths only when their local prerequisites exist.
 const phpAvailable = spawnSync('php', ['-v'], { stdio: 'ignore' }).status === 0;
 const composerAvailable = spawnSync('composer', ['--version'], { stdio: 'ignore' }).status === 0;
 const posixAvailable = phpAvailable && spawnSync('php', [
@@ -15,6 +16,8 @@ const posixAvailable = phpAvailable && spawnSync('php', [
   'exit(function_exists("posix_getpwnam") && function_exists("posix_geteuid") ? 0 : 1);',
 ], { stdio: 'ignore' }).status === 0;
 
+// Build an already-initialized instance and a separate module source tree.
+// The fake Composer fails by default so ensure-only cases catch unexpected calls.
 function appFixture() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-dev-app-'));
   const root = path.join(directory, 'instance');
@@ -29,6 +32,7 @@ function appFixture() {
   const bin = path.join(directory, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'composer'), '#!/bin/sh\nexit 73\n', { mode: 0o755 });
+  // Run the real PHP provisioning script with a base64-encoded ensure payload.
   const run = (moduleApp, extraEnv = {}) => spawnSync('php', [
     '-r',
     provisionModule.phpScript,
@@ -51,6 +55,7 @@ describe('module provisioning helpers', () => {
     jest.clearAllMocks();
   });
 
+  // The JavaScript boundary validates options and forwards the payload to Compose.
   test('validates and preserves package names in module-deps dictionaries', () => {
     const dependencies = {
       'phpunit/phpunit': '^11',
@@ -106,6 +111,7 @@ describe('module provisioning helpers', () => {
     expect(execComposeWithTTY).not.toHaveBeenCalled();
   });
 
+  // Fresh installations prepare assets safely; later starts must not repair user files.
   (posixAvailable ? test : test.skip)('prepares initial assets without following symlinks or changing contents', () => {
     const { directory, root, run } = appFixture();
     const assets = path.join(root, 'public', 'assets');
@@ -115,6 +121,7 @@ describe('module provisioning helpers', () => {
       fs.unlinkSync(path.join(root, '.ssdev-initialized'));
       fs.writeFileSync(outside, 'outside');
       fs.chmodSync(outside, 0o400);
+      // Simulate recipe creation with an existing upload and a link outside assets.
       fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
         '#!/bin/sh',
         'case "$1" in',
@@ -232,6 +239,7 @@ describe('module provisioning helpers', () => {
     try {
       fs.unlinkSync(path.join(root, '.ssdev-initialized'));
       fs.writeFileSync(path.join(moduleRoot, 'development', 'app', 'source.php'), 'original');
+      // Fail the fake Composer if dev-app exists before provisioning finishes.
       fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
         '#!/bin/sh',
         'if test -e dev-app || test -L dev-app; then exit 81; fi',
@@ -277,6 +285,7 @@ describe('module provisioning helpers', () => {
       directory, root, moduleRoot, run, link,
     } = fixture;
     try {
+      // Add, reuse, retarget, and finally remove the managed link.
       expect(run().status).toBe(0);
       expect(fs.existsSync(link)).toBe(false);
       expect(run('development/app').status).toBe(0);
@@ -376,6 +385,7 @@ describe('module provisioning helpers', () => {
       fs.writeFileSync(path.join(moduleRoot, 'file'), 'not a directory');
       fs.symlinkSync(directory, path.join(moduleRoot, 'escape'));
       fs.symlinkSync(moduleRoot, path.join(moduleRoot, 'root-link'));
+      // Cover absolute paths, traversal, missing or non-directory targets, and symlink escapes.
       ['', '/tmp', 'C:\\outside', '../', 'missing', 'file', 'escape', '.', 'development/..', 'root-link'].forEach((appPath) => {
         const result = run(appPath);
         expect(result.status).not.toBe(0);
@@ -393,6 +403,7 @@ describe('module provisioning helpers', () => {
     const original = '{"name":"working/project","extra":{"keep":true}}';
     const marker = path.join(directory, 'composer-invoked');
     const composerPath = path.join(directory, 'bin', 'composer');
+    // Track Composer invocations to verify rejection happens before any update.
     fs.writeFileSync(path.join(root, '.ssdev-base-composer.json'), JSON.stringify(base));
     fs.writeFileSync(path.join(root, 'composer.json'), original);
     fs.writeFileSync(composerPath, `#!/bin/sh\ntouch '${marker}'\nexit 0\n`, { mode: 0o755 });
@@ -437,6 +448,7 @@ describe('module provisioning helpers', () => {
     expect(provisionModule.phpScript).toContain('file_put_contents($marker');
   });
 
+  // Initialization markers distinguish completed installs from failed or partial ones.
   (phpAvailable ? test : test.skip)('skips Composer when the initialized instance is complete', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-initialized-'));
     const root = path.join(directory, 'instance');
@@ -507,6 +519,7 @@ describe('module provisioning helpers', () => {
   });
 
   (phpAvailable ? test : test.skip)('preserves recipe configuration and regenerates module dependencies', () => {
+    // Build a manifest without installing packages, then check what is retained or merged.
     const base = {
       name: 'silverstripe/installer',
       require: { 'silverstripe/framework': '^6' },
@@ -733,6 +746,7 @@ describe('module provisioning helpers', () => {
   });
 
   (phpAvailable ? test : test.skip)('intersects complete recipe and module dependency expressions', () => {
+    // AND binds tighter than OR, so intersect every pair of alternatives.
     [
       ['^10', '^10 || ^11', '^10, ^10 || ^10, ^11'],
       ['^10 || ^11', '^11', '^10, ^11 || ^11, ^11'],
@@ -771,6 +785,7 @@ describe('module provisioning helpers', () => {
     const resolve = (recipeConstraint, extraConstraint, version) => {
       const generated = generate(recipeConstraint, extraConstraint);
       delete generated.require['syntro/example-module'];
+      // Resolve a local metapackage with Packagist disabled, without network access.
       generated.repositories = [
         { type: 'package', package: { name: 'example/tool', version, type: 'metapackage' } },
         { packagist: false },
@@ -824,6 +839,7 @@ describe('module provisioning helpers', () => {
     });
 
     try {
+      // The same local package must resolve for a compatible version and fail otherwise.
       fs.writeFileSync(moduleManifest, JSON.stringify({ name: moduleName, version: '6.0.3' }));
       const compatible = runComposer();
       expect({ status: compatible.status, stderr: compatible.stderr }).toEqual({

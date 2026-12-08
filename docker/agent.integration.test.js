@@ -9,19 +9,23 @@ const YAML = require('yaml');
 const agentProjectName = require('./agentProjectName');
 
 const cli = path.join(__dirname, '..', 'cli.js');
+// These scenarios create real Docker resources and run only when explicitly enabled.
 const integration = process.env.SSDEV_DOCKER_INTEGRATION === '1' ? test : test.skip;
 const execFileAsync = promisify(execFile);
 
+// Run a subprocess in the worktree being tested, with a bounded execution time.
 function run(command, args, cwd) {
   return spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 180000 });
 }
 
+// Invoke the real CLI and fail immediately with its output on an unexpected error.
 function ssdev(directory, ...args) {
   const result = run(process.execPath, [cli, ...args], directory);
   if (result.status !== 0) throw new Error(`${args.join(' ')} failed: ${result.stderr}\n${result.stdout}`);
   return result.stdout.trim();
 }
 
+// Locate the database belonging to this worktree by its Compose labels.
 function databaseId(directory) {
   const result = run('docker', ['ps', '--filter', `label=com.docker.compose.project.working_dir=${directory}`,
     '--filter', 'label=com.docker.compose.service=database', '--format', '{{.ID}}'], directory);
@@ -29,10 +33,12 @@ function databaseId(directory) {
   return result.stdout.trim();
 }
 
+// Run SQL inside that database container without relying on a host MySQL client.
 function query(directory, sql) {
   return run('docker', ['exec', '-e', 'MYSQL_PWD=silverstripe', databaseId(directory), 'mysql', '-N', '-uroot', 'ss_default', '-e', sql], directory);
 }
 
+// Container startup can complete before MySQL is ready to accept queries.
 async function waitForDatabase(directory, attempt = 0) {
   if (query(directory, 'SELECT 1').status === 0) return;
   if (attempt >= 90) throw new Error('Database did not become ready');
@@ -40,6 +46,7 @@ async function waitForDatabase(directory, attempt = 0) {
   await waitForDatabase(directory, attempt + 1);
 }
 
+// Verify a reported host port accepts a TCP connection.
 function connect(port) {
   return new Promise((resolve, reject) => {
     const socket = net.connect({ host: '127.0.0.1', port }, () => { socket.destroy(); resolve(); });
@@ -48,6 +55,7 @@ function connect(port) {
   });
 }
 
+// Find candidate ports; closing the sockets means they are not reserved for Docker.
 async function availablePorts() {
   const servers = [net.createServer(), net.createServer()];
   try {
@@ -63,6 +71,7 @@ async function availablePorts() {
 
 integration('real Docker isolates same-named worktrees and preserves agent database data', async () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-docker-')));
+  // Identical basenames expose collisions that would be hidden by unique directory names.
   const directories = ['first', 'second'].map((name) => path.join(root, name, 'website'));
   directories.forEach((directory) => {
     fs.mkdirSync(directory, { recursive: true });
@@ -92,6 +101,7 @@ integration('real Docker isolates same-named worktrees and preserves agent datab
       return database;
     }));
     expect(databasePorts[0]).not.toBe(databasePorts[1]);
+    // Restart one instance and verify both databases retain their own marker values.
     const switching = run(process.execPath, [cli, 'up'], directories[0]);
     expect(switching.status).not.toBe(0);
     expect(switching.stderr).toContain('ssdev down');
@@ -149,6 +159,7 @@ integration('real Docker selects an existing agent instance in module mode', asy
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ ssdev: { mode: 'module' } }));
   fs.writeFileSync(path.join(directory, 'composer.json'), JSON.stringify({ name: 'ssdev/test-module' }));
   try {
+    // Seed an initialized volume so this scenario tests instance selection, not provisioning.
     const seed = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${volume}:/app`,
       'syntrocontainer/silverstripe-dev:8.4-apache', '-c',
       'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json'], directory);
@@ -172,6 +183,7 @@ integration('down ignores an unrelated Compose database in the same directory', 
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-unrelated-')));
   const name = `${agentProjectName(directory)}-unrelated`;
   try {
+    // The shared working-directory and service labels alone must not imply ownership.
     const start = run('docker', ['run', '-d', '--name', name,
       '--label', 'com.docker.compose.project=tools', '--label', 'com.docker.compose.service=database',
       '--label', 'com.docker.compose.oneoff=False', '--label', `com.docker.compose.project.working_dir=${directory}`,
@@ -194,6 +206,7 @@ integration('simultaneous user and agent starts leave one manageable instance', 
     ssdev: { 'ports-host': [`${webPort}:80`], 'ports-db': [`${dbPort}:3306`] },
   }));
   try {
+    // Competing starts must not leave two instances that the CLI cannot manage.
     const results = await Promise.allSettled([
       execFileAsync(process.execPath, [cli, 'up'], { cwd: directory, timeout: 180000 }),
       execFileAsync(process.execPath, [cli, 'up', '--agent'], { cwd: directory, timeout: 180000 }),
@@ -219,6 +232,7 @@ integration.each(['agent', 'user'])('down removes stopped %s containers and volu
     if (mode === 'agent') {
       ssdev(directory, 'up', '--agent');
     } else {
+      // Reproduce a legacy user instance that predates ssdev's ownership labels.
       const legacy = YAML.parse(ssdev(directory, 'print'));
       delete legacy.services.host.labels['com.syntro.ssdev.instance'];
       delete legacy.services.database.labels['com.syntro.ssdev.instance'];
@@ -227,6 +241,7 @@ integration.each(['agent', 'user'])('down removes stopped %s containers and volu
       const start = run('docker', ['compose', '--project-directory', directory, '-f', composeFile, 'up', '-d', 'host'], directory);
       expect(start.status).toBe(0);
     }
+    // Stop containers outside ssdev, then check down still finds and removes their resources.
     const ids = run('docker', ['ps', '--filter', `label=com.docker.compose.project.working_dir=${directory}`,
       '--format', '{{.ID}}'], directory).stdout.trim().split('\n');
     const volume = run('docker', ['inspect', '--format', '{{range .Mounts}}{{if eq .Destination "/var/lib/mysql"}}{{.Name}}{{end}}{{end}}', databaseId(directory)], directory).stdout.trim();
