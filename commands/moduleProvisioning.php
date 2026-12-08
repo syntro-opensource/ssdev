@@ -306,6 +306,9 @@ if ($isInstalled && $action === 'ensure') {
 }
 
 $baseComposer = $root . '/.ssdev-base-composer.json';
+if (!$isInstalled && is_file($marker)) {
+    throw new RuntimeException('The initialized module instance is incomplete; restore its missing files, or use ssdev down -v to reset it explicitly.');
+}
 if (!$isInstalled) {
     // Never delete an unrelated file, directory, or symlink at dev-app during recovery.
     if (is_link($appLink) || file_exists($appLink)) {
