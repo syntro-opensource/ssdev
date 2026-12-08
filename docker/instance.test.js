@@ -57,10 +57,15 @@ test('uses actual inspected bindings and formats custom ports and IPv6', async (
   expect(webUrl([{ host: '127.0.0.1', port: '80' }])).toBe('http://127.0.0.1');
 });
 
-test('reports an unpublished port', async () => {
+test('returns no bindings for a running unpublished service', async () => {
   reply('container-id');
-  reply('{}');
-  await expect(bindings({ project: 'example' }, 'database')).rejects.toThrow('No published ports');
+  reply('{"3306/tcp":null}');
+  await expect(bindings({ project: 'example' }, 'database')).resolves.toEqual([]);
+});
+
+test('still rejects a missing running service', async () => {
+  reply('');
+  await expect(bindings({ project: 'example' }, 'database')).rejects.toThrow('No running database service');
 });
 
 test('discovers all custom targets and prefers target 80 for the web URL', async () => {

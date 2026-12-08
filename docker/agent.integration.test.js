@@ -258,3 +258,42 @@ integration('reports user-mode nonstandard container targets', async () => {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }, 300000);
+
+integration('reports an unpublished database alongside the web address', async () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-internal-db-')));
+  const [webPort] = await availablePorts();
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    ssdev: { 'ports-host': [`${webPort}:80`], 'ports-db': [] },
+  }));
+  try {
+    expect(ssdev(directory, 'up')).toContain(`http://localhost:${webPort}`);
+    expect(ssdev(directory, 'url')).toBe(`http://localhost:${webPort}`);
+    const ports = ssdev(directory, 'ports');
+    expect(ports).toContain(`host: 0.0.0.0:${webPort}`);
+    expect(ports).toContain('database: not published');
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 300000);
+
+integration('starts a proxy-only web service without a direct URL', async () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-proxy-web-')));
+  const [, dbPort] = await availablePorts();
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    ssdev: { 'ports-host': [], 'ports-db': [`${dbPort}:3306`] },
+  }));
+  try {
+    expect(ssdev(directory, 'up')).toContain('Web service has no published TCP port');
+    const ports = ssdev(directory, 'ports');
+    expect(ports).toContain('host: not published');
+    expect(ports).toContain(`database: 0.0.0.0:${dbPort}`);
+    const url = run(process.execPath, [cli, 'url'], directory);
+    expect(url.status).not.toBe(0);
+    expect(url.stdout).toBe('');
+    expect(url.stderr).toContain('No published TCP port found for the host service');
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 300000);

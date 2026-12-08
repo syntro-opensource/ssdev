@@ -91,6 +91,9 @@ are retained across restarts unless you explicitly use `ssdev down --volumes`.
 Regular mode keeps its existing project name, configured ports, and volumes.
 When multiple TCP ports are published for the web service, the URL uses
 container port 80 if available, otherwise the lowest published TCP target port.
+Services without published ports are shown as `not published` by `ssdev ports`.
+If the web service has no published TCP port, startup still succeeds, but
+`ssdev url` cannot provide a direct URL.
 
 ## 📖 Docs
 ssdev is a powerful tool and can be customized in various ways. Read here how

@@ -61,7 +61,6 @@ async function bindings(instance, service, directory = process.cwd()) {
     .flatMap(([target, published]) => (published || []).map(({ HostIp, HostPort }) => ({
       host: HostIp, port: HostPort, target: Number(target.split('/')[0]), protocol: target.split('/')[1],
     }))));
-  if (!addresses.length) throw new Error(`No published ports found for the ${service} service.`);
   return addresses;
 }
 

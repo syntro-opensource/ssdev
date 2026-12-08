@@ -15,7 +15,9 @@ async function serve(args) {
     await provisionModule(args, config, 'ensure');
     const result = await compose.upOne('host', config);
     const instance = await requireInstance(args);
-    console.log(webUrl(await bindings(instance, 'host'))); // eslint-disable-line no-console
+    const addresses = await bindings(instance, 'host');
+    const hasWebPort = addresses.some(({ protocol }) => protocol === 'tcp');
+    console.log(hasWebPort ? webUrl(addresses) : 'Web service has no published TCP port; no direct URL is available.'); // eslint-disable-line no-console
     return result;
   }));
 }
