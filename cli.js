@@ -4,7 +4,7 @@ const commands = require('./commands');
 const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.5-apache-buster';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
 
-require('yargs') // eslint-disable-line
+require('yargs')(process.argv.slice(2)) // eslint-disable-line
   .option('image-host', {
     alias: 'h',
     type: 'string',
