@@ -22,7 +22,7 @@
     "docker-compose": "^1.5.0",
     "tmp": "^0.2.1",
     "yaml": "^2.1.0",
-    "yargs": "^18.2.0"
+    "yargs": "^17.5.1"
   },
   "devDependencies": {
     "@syntro-opensource/eslint-config-base": "^1.0.2",
