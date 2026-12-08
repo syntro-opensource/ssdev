@@ -76,7 +76,7 @@ test('passes module-deps package names intact and reports Docker failures', () =
   fs.mkdirSync(binDirectory);
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: 'module-command-test',
-    ssdev: { mode: 'module', 'module-deps': dependencyMap },
+    ssdev: { mode: 'module', 'module-deps': dependencyMap, 'module-app': 'development/app' },
   }));
   fs.writeFileSync(path.join(binDirectory, 'docker'), [
     '#!/usr/bin/env node',
@@ -104,6 +104,7 @@ test('passes module-deps package names intact and reports Docker failures', () =
     expect(payload.action).toBe('update');
     expect(payload.recipe).toBe('silverstripe/installer:^6');
     expect(payload.moduleDeps).toEqual(dependencyMap);
+    expect(payload.moduleApp).toBe('development/app');
 
     const failure = spawnSync(process.execPath, [cli, 'update-module-deps'], {
       cwd: directory,
@@ -121,12 +122,34 @@ test('update-module-deps is a no-op in project mode', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-project-mode-'));
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: 'project-test',
-    ssdev: { mode: 'project' },
+    ssdev: { mode: 'project', 'module-app': '/invalid/ignored' },
   }));
 
   try {
     const result = spawnSync(process.execPath, [cli, 'update-module-deps'], { cwd: directory, encoding: 'utf8' });
     expect(result.status).toBe(0);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects invalid module-app package configuration in module mode', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-invalid-module-app-'));
+  try {
+    [null, {}, [], 42].forEach((moduleApp) => {
+      fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+        name: 'module-test',
+        ssdev: { mode: 'module', 'module-app': moduleApp },
+      }));
+      [['update-module-deps'], ['run', '--', 'true']].forEach((command) => {
+        const result = spawnSync(process.execPath, [cli, ...command], {
+          cwd: directory,
+          encoding: 'utf8',
+        });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('ssdev.module-app');
+      });
+    });
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

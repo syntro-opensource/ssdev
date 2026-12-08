@@ -8,7 +8,22 @@ the generated Silverstripe instance is mounted there and the module repository i
 mounted at `/workspace/module`. The host service works from `/var/www/html` in
 module mode. Its image must include PHP and Composer, serve `/var/www/html/public`,
 and support the symlinks used by Composer and the Silverstripe Vendor Plugin.
+When `module-app` is configured, ssdev also creates a container-internal
+`/var/www/html/dev-app` symlink to a directory under `/workspace/module`.
+For a sticky, world-writable instance directory, ssdev aligns its managed link's
+owner with the directory owner so Linux protected-symlink rules do not prevent
+the webserver from discovering the development app. Existing managed links are
+repaired on the next module-mode start; the module source is not changed.
 See [module development](modules.md) for the full volume layout and requirements.
+
+The default Apache image runs Composer as root and serves requests as `www-data`.
+In module mode, ssdev makes the managed instance's `public/assets` tree owned
+and writable by that webserver user during provisioning, including for existing
+instances. Symlinks in the asset tree are not followed. Custom images must ensure
+their webserver can write to `public/assets` and the Silverstripe temporary
+directory; Apache images using a different worker can set `APACHE_RUN_USER` in
+the host service environment. Automatic ownership repair requires PHP's POSIX
+extension and a provisioning user that is root or the configured Apache user.
 
 If you have different requirements, you can influence the way your application
 is served in two ways:

@@ -9,6 +9,41 @@ const execComposeWithTTY = require('../docker/execComposeWithTTY');
 const provisionModule = require('./moduleProvisioning');
 
 const phpAvailable = spawnSync('php', ['-v'], { stdio: 'ignore' }).status === 0;
+const posixAvailable = phpAvailable && spawnSync('php', [
+  '-r',
+  'exit(function_exists("posix_getpwnam") && function_exists("posix_geteuid") ? 0 : 1);',
+], { stdio: 'ignore' }).status === 0;
+
+function appFixture() {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-dev-app-'));
+  const root = path.join(directory, 'instance');
+  const moduleRoot = path.join(directory, 'module');
+  fs.mkdirSync(path.join(root, 'vendor'), { recursive: true });
+  fs.mkdirSync(path.join(moduleRoot, 'development', 'app'), { recursive: true });
+  fs.mkdirSync(path.join(moduleRoot, 'another-app'));
+  fs.writeFileSync(path.join(root, '.ssdev-initialized'), 'initialized\n');
+  fs.writeFileSync(path.join(root, 'composer.json'), '{}');
+  fs.writeFileSync(path.join(root, 'vendor', 'autoload.php'), '<?php');
+  fs.writeFileSync(path.join(moduleRoot, 'composer.json'), JSON.stringify({ name: 'syntro/test-module' }));
+  const bin = path.join(directory, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'composer'), '#!/bin/sh\nexit 73\n', { mode: 0o755 });
+  const run = (moduleApp, extraEnv = {}) => spawnSync('php', [
+    '-r',
+    provisionModule.phpScript,
+    Buffer.from(JSON.stringify({
+      action: 'ensure',
+      root,
+      moduleManifest: path.join(moduleRoot, 'composer.json'),
+      recipe: 'silverstripe/installer:^6',
+      moduleDeps: {},
+      moduleApp,
+    })).toString('base64'),
+  ], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...extraEnv } });
+  return {
+    directory, root, moduleRoot, run, link: path.join(root, 'dev-app'),
+  };
+}
 
 describe('module provisioning helpers', () => {
   beforeEach(() => {
@@ -27,7 +62,7 @@ describe('module provisioning helpers', () => {
   });
 
   test('does not provision projects', async () => {
-    await expect(provisionModule({ mode: 'project' }, {}, 'ensure')).resolves.toBeUndefined();
+    await expect(provisionModule({ mode: 'project', 'module-app': '/invalid' }, {}, 'ensure')).resolves.toBeUndefined();
     expect(execComposeWithTTY).not.toHaveBeenCalled();
   });
 
@@ -45,6 +80,9 @@ describe('module provisioning helpers', () => {
     const [command, argumentsList, composeConfig] = execComposeWithTTY.mock.calls[0];
     expect(command).toBe('run');
     expect(argumentsList.slice(0, 5)).toEqual(['--rm', '--no-deps', 'host', 'php', '-r']);
+    expect(argumentsList[5]).toBe(
+      fs.readFileSync(path.join(__dirname, 'moduleProvisioning.php'), 'utf8').replace(/^<\?php\s*/, ''),
+    );
     expect(composeConfig).toBe(config);
     expect(JSON.parse(Buffer.from(argumentsList[6], 'base64').toString('utf8'))).toEqual({
       action: 'ensure',
@@ -57,6 +95,242 @@ describe('module provisioning helpers', () => {
     execComposeWithTTY.mockRejectedValue(new Error('Composer failed'));
 
     await expect(provisionModule({ mode: 'module' }, {}, 'ensure')).rejects.toThrow('Composer failed');
+  });
+
+  test('rejects invalid module-app types before starting Docker', () => {
+    [null, 42, true, [], {}, ''].forEach((moduleApp) => {
+      expect(() => provisionModule({ mode: 'module', 'module-app': moduleApp }, {}, 'ensure'))
+        .toThrow(/ssdev\.module-app/);
+    });
+    expect(execComposeWithTTY).not.toHaveBeenCalled();
+  });
+
+  (posixAvailable ? test : test.skip)('repairs existing asset permissions without following symlinks or changing contents', () => {
+    const { directory, root, run } = appFixture();
+    const assets = path.join(root, 'public', 'assets');
+    const nested = path.join(assets, 'existing');
+    const outside = path.join(directory, 'outside.txt');
+    try {
+      fs.mkdirSync(nested, { recursive: true });
+      fs.writeFileSync(path.join(nested, 'upload.txt'), 'keep upload');
+      fs.writeFileSync(outside, 'outside');
+      fs.symlinkSync(outside, path.join(assets, 'external'));
+      fs.chmodSync(path.join(nested, 'upload.txt'), 0o400);
+      fs.chmodSync(nested, 0o500);
+      fs.chmodSync(assets, 0o500);
+      fs.chmodSync(outside, 0o400);
+      const result = run(undefined, { APACHE_RUN_USER: os.userInfo().username });
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(fs.statSync(assets).mode & 0o700).toBe(0o700); // eslint-disable-line no-bitwise
+      expect(fs.statSync(nested).mode & 0o700).toBe(0o700); // eslint-disable-line no-bitwise
+      expect(fs.statSync(path.join(nested, 'upload.txt')).mode & 0o600).toBe(0o600); // eslint-disable-line no-bitwise
+      expect(fs.statSync(outside).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.readFileSync(path.join(nested, 'upload.txt'), 'utf8')).toBe('keep upload');
+      expect(fs.readlinkSync(path.join(assets, 'external'))).toBe(outside);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (posixAvailable ? test : test.skip)('rejects a symlinked assets directory without touching its target', () => {
+    const { directory, root, run } = appFixture();
+    const publicDir = path.join(root, 'public');
+    const outside = path.join(directory, 'external-assets');
+    try {
+      fs.mkdirSync(publicDir);
+      fs.mkdirSync(outside);
+      fs.symlinkSync(outside, path.join(publicDir, 'assets'));
+      const result = run(undefined, { APACHE_RUN_USER: os.userInfo().username });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('public/assets is a symlink');
+      expect(fs.readdirSync(outside)).toEqual([]);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (posixAvailable ? test : test.skip)('creates the assets directory before marking a fresh installation complete', () => {
+    const { directory, root, run } = appFixture();
+    try {
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        'case "$1" in',
+        '  create-project) mkdir public; echo "{}" > composer.json ;;',
+        '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
+        '  vendor-expose) : ;;',
+        '  *) exit 82 ;;',
+        'esac',
+      ].join('\n'), { mode: 0o755 });
+      const result = run(undefined, { APACHE_RUN_USER: os.userInfo().username });
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(fs.statSync(path.join(root, 'public', 'assets')).isDirectory()).toBe(true);
+      expect(fs.existsSync(path.join(root, '.ssdev-initialized'))).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('creates the app link only after fresh Composer provisioning', () => {
+    const {
+      directory, root, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
+      fs.writeFileSync(path.join(moduleRoot, 'development', 'app', 'source.php'), 'original');
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        'if test -e dev-app || test -L dev-app; then exit 81; fi',
+        'case "$1" in',
+        '  create-project) mkdir -p app; echo recipe > app/keep.txt; echo "{}" > composer.json ;;',
+        '  update) mkdir -p vendor; echo "<?php" > vendor/autoload.php ;;',
+        '  vendor-expose) : ;;',
+        '  *) exit 82 ;;',
+        'esac',
+      ].join('\n'), { mode: 0o755 });
+      const result = run('development/app');
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(fs.readlinkSync(link)).toBe(path.join(moduleRoot, 'development', 'app'));
+      expect(fs.readFileSync(path.join(root, 'app', 'keep.txt'), 'utf8').trim()).toBe('recipe');
+      expect(fs.readFileSync(path.join(moduleRoot, 'development', 'app', 'source.php'), 'utf8')).toBe('original');
+      expect(fs.existsSync(path.join(root, '.ssdev-initialized'))).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('does not remove an unowned dev-app during incomplete initialization recovery', () => {
+    const {
+      directory, root, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
+      fs.symlinkSync(path.join(moduleRoot, 'another-app'), link);
+      const result = run('development/app');
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('not owned by ssdev');
+      expect(fs.readlinkSync(link)).toBe(path.join(moduleRoot, 'another-app'));
+      expect(fs.existsSync(path.join(moduleRoot, 'another-app'))).toBe(true);
+      expect(fs.existsSync(path.join(root, 'composer.json'))).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('synchronizes the owned app link without running Composer', () => {
+    const fixture = appFixture();
+    const {
+      directory, root, moduleRoot, run, link,
+    } = fixture;
+    try {
+      expect(run().status).toBe(0);
+      expect(fs.existsSync(link)).toBe(false);
+      expect(run('development/app').status).toBe(0);
+      expect(fs.readlinkSync(link)).toBe(path.join(moduleRoot, 'development', 'app'));
+      const inode = fs.lstatSync(link).ino;
+      expect(run('development/app').status).toBe(0);
+      expect(fs.lstatSync(link).ino).toBe(inode);
+      expect(run('another-app').status).toBe(0);
+      expect(fs.readlinkSync(link)).toBe(path.join(moduleRoot, 'another-app'));
+      expect(run().status).toBe(0);
+      expect(fs.existsSync(link)).toBe(false);
+      expect(fs.existsSync(path.join(root, '.ssdev-dev-app'))).toBe(false);
+      expect(fs.existsSync(path.join(moduleRoot, 'another-app'))).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('preserves the managed link in a sticky runtime directory', () => {
+    const {
+      directory, root, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      fs.chmodSync(root, 0o1777);
+      expect(run('development/app').status).toBe(0);
+      const source = path.join(moduleRoot, 'development', 'app');
+      const sourceOwner = fs.statSync(source).uid;
+      const linkInfo = fs.lstatSync(link);
+      expect(linkInfo.uid).toBe(fs.statSync(root).uid);
+      expect(run('development/app').status).toBe(0);
+      expect(fs.lstatSync(link).ino).toBe(linkInfo.ino);
+      expect(fs.statSync(source).uid).toBe(sourceOwner);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('removes an owned dangling link without touching source files', () => {
+    const {
+      directory, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      expect(run('development/app').status).toBe(0);
+      fs.renameSync(path.join(moduleRoot, 'development', 'app'), path.join(moduleRoot, 'moved-app'));
+      expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
+      expect(run().status).toBe(0);
+      expect(fs.existsSync(link)).toBe(false);
+      expect(fs.existsSync(path.join(moduleRoot, 'moved-app'))).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('does not remove a user-replaced link when the option is removed', () => {
+    const {
+      directory, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      expect(run('development/app').status).toBe(0);
+      fs.unlinkSync(link);
+      fs.symlinkSync(path.join(moduleRoot, 'another-app'), link);
+      expect(run().status).toBe(0);
+      expect(fs.readlinkSync(link)).toBe(path.join(moduleRoot, 'another-app'));
+      expect(run('development/app').stderr).toContain('not owned by ssdev');
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('rejects files, directories, and unrelated links at dev-app', () => {
+    ['file', 'directory', 'symlink'].forEach((type) => {
+      const {
+        directory, moduleRoot, run, link,
+      } = appFixture();
+      try {
+        if (type === 'file') fs.writeFileSync(link, 'user file');
+        if (type === 'directory') fs.mkdirSync(link);
+        if (type === 'symlink') fs.symlinkSync(path.join(moduleRoot, 'another-app'), link);
+        const result = run('development/app');
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('not owned by ssdev');
+        const checks = { symlink: 'isSymbolicLink', file: 'isFile', directory: 'isDirectory' };
+        expect(fs.lstatSync(link)[checks[type]]()).toBe(true);
+        expect(run().status).toBe(0);
+        expect(fs.lstatSync(link)).toBeDefined();
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+  });
+
+  (phpAvailable ? test : test.skip)('rejects invalid or escaping app paths before changing the instance', () => {
+    const {
+      directory, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      fs.writeFileSync(path.join(moduleRoot, 'file'), 'not a directory');
+      fs.symlinkSync(directory, path.join(moduleRoot, 'escape'));
+      ['', '/tmp', 'C:\\outside', '../', 'missing', 'file', 'escape'].forEach((appPath) => {
+        const result = run(appPath);
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain('ssdev.module-app');
+        expect(fs.existsSync(link)).toBe(false);
+      });
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   test('PHP initialization checks the marker, composer config, and autoloader before skipping', () => {

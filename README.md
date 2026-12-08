@@ -48,7 +48,9 @@ configuration to its `package.json`:
 ```
 
 Module mode provisions a separate Silverstripe instance in a Docker volume and
-installs the current module through Composer. See the [module development guide](docs/modules.md).
+installs the current module through Composer. An optional `module-app` directory
+can provide development-only classes, configuration, and templates. See the
+[module development guide](docs/modules.md) for setup and isolation details.
 
 If you want to experiment on a new project, have a look over at [`syntro/ssto`](https://github.com/syntro-opensource/silverstripe-ssto)
 to get set up with a Silverstripe starter project.

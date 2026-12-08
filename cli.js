@@ -5,7 +5,9 @@ const DEFAULT_MODULE_RECIPE = require('./commands/moduleProvisioning').defaultRe
 const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.4-apache';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
 
-require('yargs')(process.argv.slice(2)) // eslint-disable-line
+const parser = require('yargs')(process.argv.slice(2)); // eslint-disable-line
+
+parser
   .option('image-host', {
     alias: 'h',
     type: 'string',
@@ -42,6 +44,10 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
   .option('module-deps', {
     description: 'Additional Composer development dependencies for module mode',
     default: {},
+  })
+  .option('module-app', {
+    type: 'string',
+    description: 'Relative path to a development app inside the module',
   })
   .option('ports-host', {
     type: 'array',
@@ -188,6 +194,16 @@ require('yargs')(process.argv.slice(2)) // eslint-disable-line
   .epilogue('provided by Syntro GmbH (https://syntro.ch)')
   .demandCommand()
   .pkgConf('ssdev')
+  .middleware((argv) => {
+    if (argv['module-app'] !== undefined) return {};
+    const configs = parser.getOptions().configObjects || [];
+    const config = [...configs].reverse().find((item) => Object.prototype.hasOwnProperty.call(item, 'module-app'));
+    if (config && config['module-app'] && typeof config['module-app'] === 'object'
+      && !Array.isArray(config['module-app']) && Object.keys(config['module-app']).length === 0) {
+      return { 'module-app': config['module-app'] };
+    }
+    return {};
+  }, true)
   .parseAsync()
   .catch((error) => {
     console.error(error.message || error); // eslint-disable-line no-console

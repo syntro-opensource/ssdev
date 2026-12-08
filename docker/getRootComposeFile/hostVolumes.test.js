@@ -32,6 +32,16 @@ test('module mode mounts the module and persistent Silverstripe instance', () =>
   });
 });
 
+test('module-app does not change mounts on any supported platform', () => {
+  ['darwin', 'win32', 'linux'].forEach((platform) => {
+    os.platform.mockReturnValue(platform);
+    expect(hostVolumes({ mode: 'module', 'module-app': 'development/app' }))
+      .toEqual(hostVolumes({ mode: 'module' }));
+    expect(hostVolumes({ mode: 'project', 'module-app': 'development/app' }))
+      .toEqual(hostVolumes({ mode: 'project' }));
+  });
+});
+
 test('contains pwd on linux', () => {
   os.platform.mockReturnValue('linux');
   const volumes = hostVolumes(args).volumes;

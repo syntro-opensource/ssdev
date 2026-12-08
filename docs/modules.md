@@ -29,6 +29,7 @@ The available settings are:
 | `mode` | string | `project` | Select `project` or `module`. |
 | `recipe` | string | `silverstripe/installer:^6` in module mode | Composer project used to create the managed instance. |
 | `module-deps` | object | `{}` | Package names and version constraints installed as the instance's `require-dev`. |
+| `module-app` | string | unset | Optional path to a development app, relative to the module repository. |
 
 The module's root `composer.json` must have a valid Composer package `name`.
 Choose a recipe compatible with the Silverstripe version required by the module,
@@ -51,6 +52,88 @@ using symlinks.
 The module repository does not need ssdev-specific files beyond the optional
 `package.json` configuration, and ssdev does not modify the module's Composer
 files. Within the container, refer to module files through `/workspace/module`.
+
+## Optional development app
+
+A development app can provide demo page types, DataObjects, extensions, mock
+services, Silverstripe configuration, and templates without adding them to the
+module's normal runtime. For example, use this repository layout:
+
+```text
+development/
+├── _manifest_exclude
+└── app/
+  ├── _config/
+  │   └── development.yml
+  ├── src/
+  │   └── DemoPage.php
+  └── templates/
+```
+
+**The development app directory must contain either an `_config/` directory or
+an `_config.php` file.** For this example, place it in `development/app/`;
+without one of these markers, Silverstripe will not discover the app or its
+classes. The app does not need its own `composer.json`.
+
+Create an empty `development/_manifest_exclude` file **in the parent**, not in
+`development/app`. This prevents Silverstripe's manifest scanner from discovering
+the development app inside the installed module, while the separate top-level
+link allows it to discover the app. Keep the development classes outside all
+normal module Composer `autoload` mappings as well: `_manifest_exclude` does not
+disable Composer autoloading.
+
+Set the path in `package.json`:
+
+```json
+{
+  "ssdev": {
+    "mode": "module",
+    "module-app": "development/app"
+  }
+}
+```
+
+The path may use another directory name, but must be a non-empty relative path
+to an existing directory whose resolved location is inside the module repository.
+ssdev validates it inside the host container, including any symlinks. Absolute
+paths and symlinks escaping the mounted repository are rejected.
+
+After initialization, ssdev links `/var/www/html/dev-app` to the selected directory
+under `/workspace/module`. There is no extra bind mount and the recipe's `app/`
+is left intact. `ssdev up`, `ssdev serve`, and `ssdev run` synchronize the link,
+including when the instance already exists. Changing or removing `module-app`
+updates or removes only ssdev's managed link, without a Composer update or volume
+reset. An unrelated file, directory, or symlink at `dev-app` is never replaced;
+remove or rename the conflict yourself before enabling the option. `ssdev exec`
+can access the link in the running container after synchronization.
+
+After adding, changing, or removing the app or its files, perform the usual
+Silverstripe maintenance in the browser, for example `/dev/build?flush=1`.
+ssdev does not build the database or flush manifests automatically.
+
+The layout is independent of ssdev. In a conventional Silverstripe installation,
+link or mount the same `development/app` directory as a separate top-level project
+directory, and retain the parent `_manifest_exclude` in the installed module. You
+may optionally add `/development export-ignore` to `.gitattributes` to omit these
+files from Git distribution archives.
+
+### Manual verification
+
+Use a disposable module checkout and database. Create the layout above, with a
+demo page class, a YAML setting in `_config/development.yml`, and a distinctive
+template. Set `module-app`, run `ssdev up`, and visit `/dev/build?flush=1`.
+Check the page class, setting, and template in the browser; edit each source file
+and flush again to confirm live changes. Check that the original module files and
+its Composer files have not changed.
+
+Add a recognizable database record, then change `module-app` to another valid
+directory, run `ssdev up`, and flush/build again. Remove the option and repeat;
+verify the link and development-only behavior disappear, while the database
+record, generated instance, recipe `app/`, and assets remain. To check isolation,
+install the module in a separate conventional Silverstripe project without the
+top-level development-app link and flush: the development classes, YAML setting,
+and template should not be discovered. With the link present, verify each is
+discovered once rather than through both the installed module and `dev-app`.
 
 ## Dependencies
 
