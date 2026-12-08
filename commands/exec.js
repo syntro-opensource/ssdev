@@ -8,7 +8,7 @@ const execComposeWithTTY = require('../docker/execComposeWithTTY');
  * @return {void}
  */
 function exec(args) {
-  return withComposeConfig(args, (config) => {
+  return withComposeConfig({ ...args, requireRunning: true }, (config) => {
     const cmdArgs = [args.container].concat(args['--']);
     // console.log(config);
     // return compose.exec(args.container, args['--'], config);

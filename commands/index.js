@@ -7,6 +7,8 @@ const run = require('./run');
 const exec = require('./exec');
 const print = require('./print');
 const updateModuleDeps = require('./updateModuleDeps');
+const url = require('./url');
+const ports = require('./ports');
 
 module.exports = {
   serve,
@@ -18,4 +20,6 @@ module.exports = {
   print,
   init,
   updateModuleDeps,
+  url,
+  ports,
 };
