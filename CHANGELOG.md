@@ -2,6 +2,12 @@
 ## [Unreleased]
 
 
+<a name="3.0.2"></a>
+## [3.0.2] - 2026-12-09
+### 🐞 Fixed
+- repository URL in package.json for publishing
+
+
 <a name="3.0.1"></a>
 ## [3.0.1] - 2026-12-09
 
@@ -225,7 +231,8 @@ does only work with compose v2
 - initial release
 
 
-[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/3.0.1...HEAD
+[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/3.0.2...HEAD
+[3.0.2]: https://github.com/syntro-opensource/ssdev/compare/3.0.1...3.0.2
 [3.0.1]: https://github.com/syntro-opensource/ssdev/compare/3.0.0...3.0.1
 [3.0.0]: https://github.com/syntro-opensource/ssdev/compare/2.2.0...3.0.0
 [2.2.0]: https://github.com/syntro-opensource/ssdev/compare/2.1.0...2.2.0
