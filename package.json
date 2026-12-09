@@ -3,6 +3,9 @@
   "version": "3.0.1",
   "description": "docker-based devenv manager for silverstripe projects using npx",
   "main": "index.js",
+  "repository": {
+    "url": "https://github.com/syntro-opensource/ssdev"
+  },
   "scripts": {
     "test": "jest",
     "preversion": "git fetch",
