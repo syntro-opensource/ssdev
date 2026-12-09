@@ -2,6 +2,25 @@
 ## [Unreleased]
 
 
+<a name="3.0.0"></a>
+## [3.0.0] - 2026-12-09
+### 🍰 Added
+- agent flag to allow multiple instances running in parallel ([#201](https://github.com/syntro-opensource/ssdev/issues/201))
+- `module` mode to develop silverstripe modules independently ([#200](https://github.com/syntro-opensource/ssdev/issues/200))
+
+### 🔧 Changed
+- default php-version now is 8.5
+
+### 🧬 Dependencies
+- Bump yargs from 17.7.3 to 18.2.0 ([#195](https://github.com/syntro-opensource/ssdev/issues/195))
+- Bump actions/checkout from 3 to 7 ([#192](https://github.com/syntro-opensource/ssdev/issues/192))
+- Bump tmp from 0.2.1 to 0.2.7 ([#194](https://github.com/syntro-opensource/ssdev/issues/194))
+- Bump actions/setup-node from 3 to 7 ([#193](https://github.com/syntro-opensource/ssdev/issues/193))
+- Bump jest from 29.4.3 to 30.5.2 ([#196](https://github.com/syntro-opensource/ssdev/issues/196))
+- Bump yaml from 2.2.2 to 2.9.1 ([#197](https://github.com/syntro-opensource/ssdev/issues/197))
+- Bump docker-compose from 0.24.8 to 1.5.0 ([#198](https://github.com/syntro-opensource/ssdev/issues/198))
+
+
 <a name="2.2.0"></a>
 ## [2.2.0] - 2025-01-27
 ### 🗑 Removed
@@ -203,7 +222,8 @@ does only work with compose v2
 - initial release
 
 
-[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/2.2.0...HEAD
+[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/3.0.0...HEAD
+[3.0.0]: https://github.com/syntro-opensource/ssdev/compare/2.2.0...3.0.0
 [2.2.0]: https://github.com/syntro-opensource/ssdev/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/syntro-opensource/ssdev/compare/2.0.0...2.1.0
 [2.0.0]: https://github.com/syntro-opensource/ssdev/compare/1.4.0...2.0.0
