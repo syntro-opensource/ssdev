@@ -2,6 +2,9 @@
 ## [Unreleased]
 
 
+<a name="3.0.1"></a>
+## [3.0.1] - 2026-12-09
+
 <a name="3.0.0"></a>
 ## [3.0.0] - 2026-12-09
 ### 🍰 Added
@@ -222,7 +225,8 @@ does only work with compose v2
 - initial release
 
 
-[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/3.0.0...HEAD
+[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/3.0.1...HEAD
+[3.0.1]: https://github.com/syntro-opensource/ssdev/compare/3.0.0...3.0.1
 [3.0.0]: https://github.com/syntro-opensource/ssdev/compare/2.2.0...3.0.0
 [2.2.0]: https://github.com/syntro-opensource/ssdev/compare/2.1.0...2.2.0
 [2.1.0]: https://github.com/syntro-opensource/ssdev/compare/2.0.0...2.1.0
