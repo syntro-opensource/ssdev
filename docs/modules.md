@@ -232,10 +232,9 @@ checkout's `vendor/` directory through the existing mount. Developers can then
 use Go to Definition in their local editor, and agents can read the package
 sources from the same workspace.
 
-This installation follows the module's own `composer.json` and, when present, its
-`composer.lock`. The managed application resolves its dependencies separately
-with the configured recipe and `ssdev.module-deps`, so the installed packages and
-versions can differ.
+This installation follows the module's own `composer.json`. The managed application 
+resolves its dependencies separately with the configured recipe and `ssdev.module-deps`, 
+so the installed packages and versions can differ.
 
 ## Running tools and accessing files
 
