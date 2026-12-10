@@ -214,6 +214,28 @@ Run Silverstripe maintenance through the browser after the environment is up,
 for example `/dev/build` or `?flush=1`. ssdev does not run database builds or
 cache flushing automatically.
 
+## Dependencies for local IDEs and coding agents
+
+The managed application's dependencies live in a Docker volume, so editors such
+as VS Code with Intelephense cannot resolve framework classes like
+`SilverStripe\ORM\DataObject`, and coding agents limited to the workspace cannot
+read their implementations. For local development, run a second Composer install
+in the module repository from the module checkout:
+
+```sh
+ssdev up
+ssdev exec -- composer --working-dir=/workspace/module install
+```
+
+Composer runs inside the container and writes the module's dependencies to the
+checkout's `vendor/` directory through the existing mount. Developers can then
+use Go to Definition in their local editor, and agents can read the package
+sources from the same workspace.
+
+This installation follows the module's own `composer.json`. The managed application 
+resolves its dependencies separately with the configured recipe and `ssdev.module-deps`, 
+so the installed packages and versions can differ.
+
 ## Running tools and accessing files
 
 Commands run by `ssdev run` and `ssdev exec` use `/var/www/html` as their default
