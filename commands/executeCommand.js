@@ -2,10 +2,11 @@ const execComposeWithTTY = require('../docker/execComposeWithTTY');
 const provisionModule = require('./moduleProvisioning');
 
 async function executeCommand(command, args, config) {
+  const isRunCommand = command === 'run';
   const pipedInput = !process.stdin.isTTY;
   const noTty = pipedInput && process.stdout.isTTY;
 
-  if (command === 'run') {
+  if (isRunCommand) {
     const provisioningConfig = pipedInput ? {
       ...config,
       ignoreStdin: true,
@@ -16,7 +17,7 @@ async function executeCommand(command, args, config) {
 
   const commandOptions = [
     ...config.commandOptions,
-    ...(command === 'run' ? ['--rm'] : []),
+    ...(isRunCommand ? ['--rm'] : []),
     ...(noTty ? ['-T'] : []),
   ];
   const cmdArgs = [args.container].concat(args['--']);
