@@ -1,5 +1,5 @@
 const withComposeConfig = require('../docker/withComposeConfig');
-const execComposeWithTTY = require('../docker/execComposeWithTTY');
+const executeCommand = require('./executeCommand');
 
 /**
  * exec - execs a command in a container
@@ -8,11 +8,8 @@ const execComposeWithTTY = require('../docker/execComposeWithTTY');
  * @return {void}
  */
 function exec(args) {
-  return withComposeConfig({ ...args, requireRunning: true }, (config) => {
-    const cmdArgs = [args.container].concat(args['--']);
-    // console.log(config);
-    // return compose.exec(args.container, args['--'], config);
-    return execComposeWithTTY('exec', cmdArgs, config);
-  });
+  return withComposeConfig({ ...args, requireRunning: true }, (config) => (
+    executeCommand('exec', args, config)
+  ));
 }
 module.exports = exec;

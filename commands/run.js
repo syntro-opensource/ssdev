@@ -1,6 +1,5 @@
 const withComposeConfig = require('../docker/withComposeConfig');
-const execComposeWithTTY = require('../docker/execComposeWithTTY');
-const provisionModule = require('./moduleProvisioning');
+const executeCommand = require('./executeCommand');
 
 /**
  * run - runs a command in a container
@@ -9,11 +8,6 @@ const provisionModule = require('./moduleProvisioning');
  * @return {void}
  */
 async function run(args) {
-  return withComposeConfig(args, async (config) => {
-    await provisionModule(args, config, 'ensure');
-    config.commandOptions.push('--rm');
-    const cmdArgs = [args.container].concat(args['--']);
-    return execComposeWithTTY('run', cmdArgs, config);
-  });
+  return withComposeConfig(args, (config) => executeCommand('run', args, config));
 }
 module.exports = run;

@@ -7,6 +7,11 @@ ssdev allows you to execute commands using the `exec` and `run` commands. For
 for tests, we prefer the `run` command, as it executes the command in a fresh
 container.
 
+Both commands pass through input and output and return the status reported by
+Docker Compose without adding an ssdev error message. Errors before the Compose
+command starts, such as provisioning or instance discovery failures, are still
+reported by ssdev.
+
 You can execute any test command like so:
 
 ```

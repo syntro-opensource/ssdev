@@ -9,6 +9,8 @@ const composeOptionsToArgs = require('./composeOptionsToArgs');
  * @param  {string} command the command to execute (most of the time you want 'exec' or 'run')
  * @param  {array}  args    args for the command
  * @param  {array}  options options for the command
+ * @param  {boolean} options.returnStatus resolve with the exit code and signal instead of rejecting
+ * @param  {boolean} options.ignoreStdin disconnect stdin while retaining stdout and stderr
  * @return {Promise}
  */
 function execComposeWithTTY(command, args, options) {
@@ -35,18 +37,22 @@ function execComposeWithTTY(command, args, options) {
     const childProc = childProcess.spawn(executablePath, composeArgs, {
       cwd,
       env,
-      stdio: 'inherit',
+      stdio: options.ignoreStdin ? ['ignore', 'inherit', 'inherit'] : 'inherit',
     });
 
     childProc.on('error', (err) => {
       reject(err);
     });
-    childProc.on('exit', (exitCode) => {
-      if (exitCode === 0) {
+    childProc.on('exit', (exitCode, signal) => {
+      if (options.returnStatus) {
+        resolve({ exitCode, signal });
+      } else if (exitCode === 0) {
         resolve(exitCode);
       } else {
-        const error = new Error(`Docker Compose ${command} failed with exit code ${exitCode}`);
+        const reason = signal ? `signal ${signal}` : `exit code ${exitCode}`;
+        const error = new Error(`Docker Compose ${command} failed with ${reason}`);
         error.exitCode = exitCode;
+        error.signal = signal;
         reject(error);
       }
     });

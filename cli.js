@@ -1,9 +1,21 @@
 #!/usr/bin/env node
+const { constants } = require('os');
 const commands = require('./commands');
 const DEFAULT_MODULE_RECIPE = require('./commands/moduleProvisioning').defaultRecipe;
 
 const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.4-apache';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
+
+function proxyCommandStatus(command) {
+  return command.then(({ exitCode, signal }) => {
+    if (signal) {
+      // Allow cleanup handlers to re-send the signal before falling back to an exit code.
+      process.exitCode = 128 + constants.signals[signal];
+      setTimeout(() => {}, 1000);
+      process.kill(process.pid, signal);
+    } else process.exitCode = exitCode;
+  });
+}
 
 const parser = require('yargs')(process.argv.slice(2)); // eslint-disable-line
 
@@ -127,7 +139,7 @@ parser
           'populate--': true,
         });
     },
-    (argv) => commands.run(argv),
+    (argv) => proxyCommandStatus(commands.run(argv)),
   )
   // execute a command inside the host container
   .command(
@@ -150,7 +162,7 @@ parser
           'populate--': true,
         });
     },
-    (argv) => commands.exec(argv),
+    (argv) => proxyCommandStatus(commands.exec(argv)),
   )
 // Initialize a new project
   .command(
