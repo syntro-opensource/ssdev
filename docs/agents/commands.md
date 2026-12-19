@@ -1,0 +1,18 @@
+# Commands
+
+| Command | Implementation | Important behavior |
+| --- | --- | --- |
+| `up`, `serve` | `commands/serve.js` | Locks startup, ensures module provisioning, starts `host`, and prints the web URL. |
+| `down` | `commands/down.js` | Allows stopped-instance discovery; `-v`/`--volumes` removes volumes. |
+| `run` | `commands/run.js`, `commands/executeCommand.js` | Ensures provisioning and runs with `--rm` in a fresh container. |
+| `exec` | `commands/exec.js`, `commands/executeCommand.js` | Requires a running instance and executes in that container. |
+| `url` | `commands/url.js` | Requires a running instance and prints the selected web URL. |
+| `ports` | `commands/ports.js` | Requires a running instance and prints host/database bindings. |
+| `print` | `commands/print.js` | Prints the generated default Compose YAML without starting anything. |
+| `pull`, `build` | `commands/pull.js`, `commands/build.js` | Pull or build all configured services. |
+| `init` | `commands/init.js` | Runs Composer `create-project` in the selected container. |
+| `update-module-deps` | `commands/updateModuleDeps.js` | No-op in project mode; requests an `update` provisioning action in module mode. |
+
+`run` and `exec` pass commands after `--` to Docker Compose. `cli.js` forwards their exit codes and signals without adding an ssdev error message for the child command. Provisioning or instance-discovery failures are reported by ssdev before the child command starts.
+
+The user-facing command overview is in [docs/developer/README.md](../developer/README.md).

@@ -1,0 +1,47 @@
+# ssdev documentation
+
+ssdev manages a Docker-based development environment for Silverstripe applications and standalone modules.
+
+## Quick start
+
+Install [Node.js](https://nodejs.org/) and Docker, then install ssdev globally:
+
+```sh
+npm install -g ssdev
+```
+
+From a Silverstripe project root, start and inspect the environment:
+
+```sh
+ssdev up
+ssdev url
+ssdev down
+```
+
+Use `npx ssdev --help` to try ssdev without a global installation. For a standalone module, see [Module development](modules.md).
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `ssdev up` / `ssdev serve` | Start the environment. |
+| `ssdev url` | Print the running web URL. |
+| `ssdev ports` | Show published host and database ports. |
+| `ssdev down` | Stop the environment; `-v` also removes volumes. |
+| `ssdev run -- <command>` | Run a command in a fresh container. |
+| `ssdev exec -- <command>` | Run a command in the running host container. |
+| `ssdev build` / `ssdev pull` | Build or pull container images. |
+| `ssdev print` | Print the generated Compose configuration. |
+| `ssdev init <path>` | Create a Silverstripe project with Composer. |
+| `ssdev update-module-deps` | Synchronize module-mode Composer dependencies. |
+
+## Topics
+
+- [Configuration](configuration.md): options and `package.json` settings.
+- [Host container](hostcontainer.md): custom images and Compose overrides.
+- [Custom services](services.md): additional Docker services.
+- [Composer dependencies](composer.md): dependency management.
+- [Module development](modules.md): module mode, development apps, and workflows.
+- [Executing tests](testing.md): PHPUnit, PHPStan, and other tools.
+- [Agent mode and parallel worktrees](agent-mode.md): isolated environments.
+- [Operating system prerequisites](os/): macOS, Linux, and Windows notes.

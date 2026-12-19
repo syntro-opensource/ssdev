@@ -1,0 +1,22 @@
+# Architecture
+
+## Request flow
+
+- `cli.js` is the executable entry point. It defines yargs options and commands, loads the `ssdev` package configuration, and proxies command exit statuses.
+- `commands/index.js` exports the command handlers. Most handlers use `docker/withComposeConfig.js` to discover the current instance and build a Compose configuration.
+- `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`.
+- `docker/withComposeConfig.js` handles instance discovery, Compose project selection, agent-mode overrides, and temporary-file cleanup.
+- `docker/execComposeWithTTY/` spawns `docker compose`, inherits standard streams, and can return exit codes and signals to the CLI.
+- `docker/instance.js` finds instances through Compose labels and the working-directory label, then inspects published ports and formats URLs.
+
+## Lifecycle
+
+`commands/serve.js` takes a per-directory lock, ensures module provisioning, starts the host service, and prints the discovered web URL. `run` also ensures provisioning but uses a fresh container; `exec` requires an already running container. `down` can discover stopped instances and optionally remove volumes.
+
+Module provisioning is implemented by `commands/moduleProvisioning.js` and `commands/moduleProvisioning.php`. The JavaScript side validates options and passes a base64-encoded JSON payload to PHP through `docker compose run`.
+
+## Agent isolation
+
+`docker/agentProjectName.js` derives a stable project name from the real working-directory path. `docker/withComposeConfig.js` adds agent-specific port and volume overrides. `docker/withInstanceLock.js` serializes startup for a working directory.
+
+See [Module mode](module-mode.md) for provisioning invariants and [Commands](commands.md) for handler-specific behavior.
