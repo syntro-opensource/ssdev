@@ -9,9 +9,9 @@ const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
 function proxyCommandStatus(command) {
   return command.then(({ exitCode, signal }) => {
     if (signal) {
-      // Keep the event loop alive long enough for cleanup signal handlers to run.
+      // Allow cleanup handlers to re-send the signal before falling back to an exit code.
       process.exitCode = 128 + constants.signals[signal];
-      setTimeout(() => {}, 0);
+      setTimeout(() => {}, 1000);
       process.kill(process.pid, signal);
     } else process.exitCode = exitCode;
   });

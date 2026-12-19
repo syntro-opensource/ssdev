@@ -256,6 +256,32 @@ describe('run and exec command proxying', () => {
     });
   });
 
+  test('waits for delayed signal delivery before exiting', () => {
+    const preload = path.join(directory, 'delay-signal.js');
+    fs.writeFileSync(preload, [
+      'const kill = process.kill;',
+      'let delayed = false;',
+      'process.kill = function (pid, signal) {',
+      '  if (!delayed && pid === process.pid && signal === "SIGTERM") {',
+      '    delayed = true;',
+      '    setTimeout(() => kill.call(process, pid, signal), 50).unref();',
+      '    return true;',
+      '  }',
+      '  return kill.call(process, pid, signal);',
+      '};',
+    ].join('\n'));
+
+    const result = spawnSync(process.execPath, ['--require', preload, cli, 'exec', '--', 'example'], {
+      cwd: directory,
+      encoding: 'utf8',
+      input: '',
+      env: { ...env, SSDEV_SIGNAL: 'SIGTERM' },
+    });
+
+    expect(result.status).toBeNull();
+    expect(result.signal).toBe('SIGTERM');
+  });
+
   test('preserves piped input for the requested command after module provisioning', () => {
     const result = spawnSync(process.execPath, [cli, 'run', '--mode', 'module', '--', 'example'], {
       cwd: directory,
