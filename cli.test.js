@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const YAML = require('yaml');
+const agentProjectName = require('./docker/agentProjectName');
 
 // Spawn the real CLI so parsing, package configuration and command wiring are tested together.
 const cli = path.join(__dirname, 'cli.js');
@@ -165,4 +166,151 @@ test('rejects unknown options', () => {
 
   expect(result.status).not.toBe(0);
   expect(result.stderr).toMatch(/Unknown argument|Unbekannte Argumente/);
+});
+
+describe('run and exec command proxying', () => {
+  let directory;
+  let env;
+  let captureFile;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-command-proxy-'));
+    const binDirectory = path.join(directory, 'bin');
+    captureFile = path.join(directory, 'docker-calls.jsonl');
+    fs.mkdirSync(binDirectory);
+    fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name: 'command-proxy-test' }));
+    fs.writeFileSync(path.join(binDirectory, 'docker'), [
+      '#!/usr/bin/env node',
+      "const fs = require('fs');",
+      "if (process.argv[2] === 'ps') {",
+      "  if (process.env.SSDEV_RUNNING) console.log(process.env.SSDEV_RUNNING + '\\thost\\t' + process.env.SSDEV_RUNNING);",
+      '  process.exit(0);',
+      '}',
+      'const args = process.argv.slice(2);',
+      "const provisioning = args.includes('php') && args.includes('--no-deps');",
+      "fs.appendFileSync(process.env.SSDEV_DOCKER_CALLS, JSON.stringify(args) + '\\n');",
+      'if (provisioning) {',
+      "  fs.writeFileSync(process.env.SSDEV_DOCKER_CALLS + '.stdin', fs.readFileSync(0, 'utf8'));",
+      '  process.exit(Number(process.env.SSDEV_PROVISION_EXIT || 0));',
+      '}',
+      "process.stdout.write('child stdout: ' + fs.readFileSync(0, 'utf8'));",
+      "process.stderr.write('child stderr\\n');",
+      'if (process.env.SSDEV_SIGNAL) process.kill(process.pid, process.env.SSDEV_SIGNAL);',
+      'else process.exit(Number(process.env.SSDEV_DOCKER_EXIT || 0));',
+    ].join('\n'), { mode: 0o755 });
+    env = {
+      ...process.env,
+      PATH: `${binDirectory}:${process.env.PATH}`,
+      SSDEV_DOCKER_CALLS: captureFile,
+      SSDEV_RUNNING: agentProjectName(directory),
+    };
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  ['run', 'exec'].forEach((command) => {
+    [0, 17, 127].forEach((exitCode) => {
+      test(`${command} forwards streams and exit status ${exitCode}`, () => {
+        const result = spawnSync(process.execPath, [cli, command, 'database', '--', 'example', 'argument with spaces', '--flag'], {
+          cwd: directory,
+          encoding: 'utf8',
+          input: 'child stdin\n',
+          env: { ...env, SSDEV_DOCKER_EXIT: String(exitCode) },
+        });
+        const calls = fs.readFileSync(captureFile, 'utf8').trim().split('\n').map(JSON.parse);
+        const args = calls[0];
+
+        expect(result.status).toBe(exitCode);
+        expect(result.signal).toBeNull();
+        expect(result.stdout).toBe('child stdout: child stdin\n');
+        expect(result.stderr).toBe('child stderr\n');
+        expect(calls).toHaveLength(1);
+        expect(args.slice(args.indexOf(command))).toEqual([
+          command, ...(command === 'run' ? ['--rm'] : []), 'database', 'example', 'argument with spaces', '--flag',
+        ]);
+        // Temporary Compose files must be cleaned up before returning the child's status.
+        const configFiles = args.flatMap((arg, index) => (arg === '-f' ? [args[index + 1]] : []));
+        expect(configFiles.length).toBeGreaterThan(0);
+        configFiles.forEach((file) => expect(fs.existsSync(file)).toBe(false));
+      });
+    });
+
+    test(`${command} forwards signal termination`, () => {
+      const result = spawnSync(process.execPath, [cli, command, '--', 'example'], {
+        cwd: directory,
+        encoding: 'utf8',
+        input: '',
+        env: { ...env, SSDEV_SIGNAL: 'SIGTERM' },
+      });
+      const args = JSON.parse(fs.readFileSync(captureFile, 'utf8').trim());
+
+      expect(result.status).toBeNull();
+      expect(result.signal).toBe('SIGTERM');
+      expect(result.stdout).toBe('child stdout: ');
+      expect(result.stderr).toBe('child stderr\n');
+      args.forEach((arg, index) => {
+        if (arg === '-f') expect(fs.existsSync(args[index + 1])).toBe(false);
+      });
+    });
+  });
+
+  test('preserves piped input for the requested command after module provisioning', () => {
+    const result = spawnSync(process.execPath, [cli, 'run', '--mode', 'module', '--', 'example'], {
+      cwd: directory,
+      encoding: 'utf8',
+      input: 'child stdin\n',
+      env,
+    });
+    const calls = fs.readFileSync(captureFile, 'utf8').trim().split('\n').map(JSON.parse);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('child stdout: child stdin\n');
+    expect(result.stderr).toBe('child stderr\n');
+    expect(fs.readFileSync(`${captureFile}.stdin`, 'utf8')).toBe('');
+    expect(calls).toHaveLength(2);
+  });
+
+  test('proxies a failing command after successful module provisioning', () => {
+    const result = spawnSync(process.execPath, [cli, 'run', '--mode', 'module', '--', 'example'], {
+      cwd: directory,
+      encoding: 'utf8',
+      input: 'child stdin\n',
+      env: { ...env, SSDEV_DOCKER_EXIT: '17' },
+    });
+    const calls = fs.readFileSync(captureFile, 'utf8').trim().split('\n').map(JSON.parse);
+
+    expect(result.status).toBe(17);
+    expect(result.stdout).toBe('child stdout: child stdin\n');
+    expect(result.stderr).toBe('child stderr\n');
+    expect(calls).toHaveLength(2);
+  });
+
+  test('reports provisioning failure without running the requested command', () => {
+    const result = spawnSync(process.execPath, [cli, 'run', '--mode', 'module', '--', 'example'], {
+      cwd: directory,
+      encoding: 'utf8',
+      env: { ...env, SSDEV_PROVISION_EXIT: '17' },
+    });
+    const calls = fs.readFileSync(captureFile, 'utf8').trim().split('\n').map(JSON.parse);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Docker Compose run failed with exit code 17');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('php');
+    expect(calls[0]).not.toContain('example');
+  });
+
+  test('reports a missing running instance for exec', () => {
+    const result = spawnSync(process.execPath, [cli, 'exec', '--', 'example'], {
+      cwd: directory,
+      encoding: 'utf8',
+      env: { ...env, SSDEV_RUNNING: '' },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('No running ssdev instance');
+    expect(fs.existsSync(captureFile)).toBe(false);
+  });
 });

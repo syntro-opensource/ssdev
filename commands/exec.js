@@ -9,10 +9,11 @@ const execComposeWithTTY = require('../docker/execComposeWithTTY');
  */
 function exec(args) {
   return withComposeConfig({ ...args, requireRunning: true }, (config) => {
+    if (!process.stdin.isTTY && process.stdout.isTTY) config.commandOptions.push('-T');
     const cmdArgs = [args.container].concat(args['--']);
     // console.log(config);
     // return compose.exec(args.container, args['--'], config);
-    return execComposeWithTTY('exec', cmdArgs, config);
+    return execComposeWithTTY('exec', cmdArgs, { ...config, returnStatus: true });
   });
 }
 module.exports = exec;
