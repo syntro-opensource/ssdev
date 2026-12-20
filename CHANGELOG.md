@@ -2,6 +2,17 @@
 ## [Unreleased]
 
 
+<a name="3.0.3"></a>
+## [3.0.3] - 2026-12-20
+### 🍰 Added
+- Documentation now explains how to install module dependencies for use with editors and agents
+
+### 🔧 Changed
+- exposed directories are handled during provisioning ([#209](https://github.com/syntro-opensource/ssdev/issues/209))
+- documentation
+- command execution doesn't treat failed host commands as failed ssdev calls ([#208](https://github.com/syntro-opensource/ssdev/issues/208))
+
+
 <a name="3.0.2"></a>
 ## [3.0.2] - 2026-12-09
 ### 🐞 Fixed
@@ -231,7 +242,8 @@ does only work with compose v2
 - initial release
 
 
-[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/3.0.2...HEAD
+[Unreleased]: https://github.com/syntro-opensource/ssdev/compare/3.0.3...HEAD
+[3.0.3]: https://github.com/syntro-opensource/ssdev/compare/3.0.2...3.0.3
 [3.0.2]: https://github.com/syntro-opensource/ssdev/compare/3.0.1...3.0.2
 [3.0.1]: https://github.com/syntro-opensource/ssdev/compare/3.0.0...3.0.1
 [3.0.0]: https://github.com/syntro-opensource/ssdev/compare/2.2.0...3.0.0
