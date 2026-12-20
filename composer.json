@@ -1,0 +1,9 @@
+{
+    "require-dev": {
+        "squizlabs/php_codesniffer": "^3.13"
+    },
+    "scripts": {
+        "phpcs": "phpcs --standard=phpcs.xml commands/moduleProvisioning.php",
+        "phpcbf": "phpcbf --standard=phpcs.xml commands/moduleProvisioning.php"
+    }
+}

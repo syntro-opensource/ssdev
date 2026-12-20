@@ -10,170 +10,261 @@
  * An existing installation is reused for the "ensure" action, while "update"
  * regenerates the root Composer configuration and updates its dependencies.
  */
-$payload = (array) json_decode(base64_decode($argv[1] ?? ''), false, 512, JSON_THROW_ON_ERROR);
-$root = $payload['root'] ?? '/var/www/html';
-$marker = $root . '/.ssdev-initialized';
-$moduleManifest = $payload['moduleManifest'] ?? '/workspace/module/composer.json';
-$moduleRoot = dirname($moduleManifest);
-$isInstalled = is_file($marker)
-    && is_file($root . '/composer.json')
-    && is_file($root . '/vendor/autoload.php');
+final class ModuleProvisioning
+{
+    private $payload;
+    private $root;
+    private $marker;
+    private $moduleManifest;
+    private $moduleRoot;
+    private $isInstalled;
+    private $appTarget = null;
+    private $module;
+    private $moduleName;
 
-/**
- * Run a command with inherited standard streams and without a shell.
- *
- * @param list<string> $command Executable and its arguments.
- * @param string|null $workingDirectory Working directory for the process.
- * @throws RuntimeException If the process cannot start or exits unsuccessfully.
- */
-$run = static function (array $command, ?string $workingDirectory = null): void {
-    $process = proc_open($command, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $workingDirectory);
-    if (!is_resource($process)) {
-        throw new RuntimeException('Unable to start: ' . implode(' ', $command));
+    /**
+     * Decode the payload and start module provisioning.
+     *
+     * @return void
+     * @throws JsonException If the payload is not valid JSON.
+     * @throws RuntimeException If provisioning cannot be completed.
+     */
+    public static function provisionModule(): void
+    {
+        global $argv;
+        $payload = (array) json_decode(base64_decode($argv[1] ?? ''), false, 512, JSON_THROW_ON_ERROR);
+        (new self($payload))->run();
     }
-    $exitCode = proc_close($process);
-    if ($exitCode !== 0) {
-        throw new RuntimeException('Command failed with exit code ' . $exitCode . ': ' . implode(' ', $command));
-    }
-};
 
-/**
- * Intersect two Composer constraints, preserving OR groups in both expressions.
- *
- * Composer gives AND higher precedence than OR and does not support grouping
- * parentheses, so distribute each alternative across the other expression.
- * Composer still parses and resolves the resulting constraints.
- *
- * @param string $left Recipe requirement.
- * @param string $right Additional development requirement.
- * @return string Composer constraint representing both requirements.
- */
-$intersectConstraints = static function (string $left, string $right): string {
-    $alternatives = [];
-    foreach (preg_split('/\s*\|\|?\s*/', trim($left)) as $leftGroup) {
-        foreach (preg_split('/\s*\|\|?\s*/', trim($right)) as $rightGroup) {
-            $alternatives[] = $leftGroup . ', ' . $rightGroup;
+    /**
+     * Create a provisioning runner from the decoded payload.
+     *
+     * @param array<string, mixed> $payload Provisioning options.
+     */
+    private function __construct(array $payload)
+    {
+        $this->payload = $payload;
+        $this->root = $payload['root'] ?? '/var/www/html';
+        $this->marker = $this->root . '/.ssdev-initialized';
+        $this->moduleManifest = $payload['moduleManifest'] ?? '/workspace/module/composer.json';
+        $this->moduleRoot = dirname($this->moduleManifest);
+        $root = $this->root;
+        $marker = $this->marker;
+        $this->isInstalled = is_file($marker)
+            && is_file($root . '/composer.json')
+            && is_file($root . '/vendor/autoload.php');
+    }
+
+    /**
+     * Execute the provisioning steps for the requested action.
+     *
+     * @return void
+     * @throws RuntimeException If a provisioning step fails.
+     */
+    private function run(): void
+    {
+        $isInstalled = $this->isInstalled;
+        $action = $this->payload['action'];
+        if ($action === 'build-config') {
+            $this->buildConfig();
+            return;
         }
-    }
-    return implode(' || ', $alternatives);
-};
 
-/**
- * Build the managed root Composer configuration from the original recipe.
- *
- * The local module is registered as a symlinked path repository. When the recipe
- * already requires it, Composer infers its version from the checkout and checks
- * it against the preserved recipe constraint. Otherwise the local package uses
- * the internal dev-ssdev version. Additional development requirements must not
- * overlap runtime requirements; overlaps with recipe development requirements
- * are combined so Composer can resolve any conflicts.
- *
- * @param stdClass $base Original recipe Composer configuration.
- * @param string $moduleName Composer package name of the local module.
- * @param array<string, string> $moduleDeps Additional development requirements.
- * @return stdClass The generated root Composer configuration.
- * @throws RuntimeException If the recipe configuration conflicts with the module.
- */
-$makeRootComposer = static function (stdClass $base, string $moduleName, array $moduleDeps) use ($intersectConstraints): stdClass {
-    $repositories = $base->repositories ?? [];
-    if (!is_array($repositories) && !is_object($repositories)) {
-        throw new RuntimeException('The recipe repositories setting must be an array or object.');
-    }
-    $base->require = $base->require ?? new stdClass();
-    if (!is_object($base->require) || (isset($base->{'require-dev'}) && !is_object($base->{'require-dev'}))) {
-        throw new RuntimeException('The recipe require and require-dev settings must be objects.');
-    }
-    $recipeRequirement = $base->require->$moduleName ?? $base->{'require-dev'}->$moduleName ?? null;
-    $pathOptions = [
-        'symlink' => true,
-        'reference' => 'config',
-    ];
-    if ($recipeRequirement === null) {
-        $pathOptions['versions'] = [$moduleName => 'dev-ssdev'];
-    }
-    $pathRepository = (object) [
-        'type' => 'path',
-        'url' => '/workspace/module',
-        'options' => (object) $pathOptions,
-    ];
-    if (is_object($repositories)) {
-        $name = 'ssdev-module';
-        while (property_exists($repositories, $name)) {
-            $name .= '-local';
+        // Resolve the source before touching the managed volume, including on retries.
+        $this->resolveAppTarget();
+        $this->loadModule();
+
+        if ($isInstalled && $action === 'ensure') {
+            $this->ensureInstalled();
+            return;
         }
-        $base->repositories = (object) ([$name => $pathRepository] + (array) $repositories);
-    } else {
-        $base->repositories = array_merge([$pathRepository], $repositories);
+
+        $this->prepareInstallation();
+        $this->updateDependencies();
+        $this->runCommand(['composer', 'vendor-expose', 'symlink'], $this->root);
+        $this->syncResources();
+        if (!$isInstalled) {
+            $this->prepareAssets();
+        }
+        $this->writeInitializationMarker();
+        $this->syncApp();
     }
 
-    if ($recipeRequirement === null) {
-        $base->require->$moduleName = 'dev-ssdev';
-    }
-
-    foreach ($moduleDeps as $name => $constraint) {
-        if (property_exists($base->require, $name)) {
-            throw new RuntimeException('Package ' . $name . ' is already a runtime requirement and cannot be specified in ssdev.module-deps.');
+    /**
+     * Run a command with inherited standard streams and without a shell.
+     *
+     * @param list<string> $command          Executable and its arguments.
+     * @param string|null  $workingDirectory Working directory for the process.
+     * @return void
+     * @throws RuntimeException If the process cannot start or exits unsuccessfully.
+     */
+    private function runCommand(array $command, ?string $workingDirectory = null): void
+    {
+        $process = proc_open($command, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $workingDirectory);
+        if (!is_resource($process)) {
+            throw new RuntimeException('Unable to start: ' . implode(' ', $command));
+        }
+        $exitCode = proc_close($process);
+        if ($exitCode !== 0) {
+            throw new RuntimeException('Command failed with exit code ' . $exitCode . ': ' . implode(' ', $command));
         }
     }
 
-    if ($moduleDeps !== [] && !isset($base->{'require-dev'})) {
-        $base->{'require-dev'} = new stdClass();
+    /**
+     * Intersect two Composer constraints, preserving OR groups in both expressions.
+     *
+     * Composer gives AND higher precedence than OR and does not support grouping
+     * parentheses, so distribute each alternative across the other expression.
+     * Composer still parses and resolves the resulting constraints.
+     *
+     * @param string $left  Recipe requirement.
+     * @param string $right Additional development requirement.
+     * @return string Composer constraint representing both requirements.
+     */
+    private function intersectConstraints(string $left, string $right): string
+    {
+        $alternatives = [];
+        foreach (preg_split('/\s*\|\|?\s*/', trim($left)) as $leftGroup) {
+            foreach (preg_split('/\s*\|\|?\s*/', trim($right)) as $rightGroup) {
+                $alternatives[] = $leftGroup . ', ' . $rightGroup;
+            }
+        }
+        return implode(' || ', $alternatives);
     }
-    foreach ($moduleDeps as $name => $constraint) {
-        if (isset($base->{'require-dev'}->$name) && $base->{'require-dev'}->$name !== $constraint) {
-            $base->{'require-dev'}->$name = $intersectConstraints($base->{'require-dev'}->$name, $constraint);
+
+    /**
+     * Build the managed root Composer configuration from the original recipe.
+     *
+     * The local module is registered as a symlinked path repository. When the recipe
+     * already requires it, Composer infers its version from the checkout and checks
+     * it against the preserved recipe constraint. Otherwise the local package uses
+     * the internal dev-ssdev version. Additional development requirements must not
+     * overlap runtime requirements; overlaps with recipe development requirements
+     * are combined so Composer can resolve any conflicts.
+     *
+     * @param stdClass              $base       Original recipe Composer configuration.
+     * @param string                $moduleName Composer package name of the local module.
+     * @param array<string, string> $moduleDeps Additional development requirements.
+     * @return stdClass The generated root Composer configuration.
+     * @throws RuntimeException If the recipe configuration conflicts with the module.
+     */
+    private function makeRootComposer(stdClass $base, string $moduleName, array $moduleDeps): stdClass
+    {
+        $repositories = $base->repositories ?? [];
+        if (!is_array($repositories) && !is_object($repositories)) {
+            throw new RuntimeException('The recipe repositories setting must be an array or object.');
+        }
+        $base->require = $base->require ?? new stdClass();
+        if (!is_object($base->require) || (isset($base->{'require-dev'}) && !is_object($base->{'require-dev'}))) {
+            throw new RuntimeException('The recipe require and require-dev settings must be objects.');
+        }
+        $recipeRequirement = $base->require->$moduleName ?? $base->{'require-dev'}->$moduleName ?? null;
+        $pathOptions = [
+            'symlink' => true,
+            'reference' => 'config',
+        ];
+        if ($recipeRequirement === null) {
+            $pathOptions['versions'] = [$moduleName => 'dev-ssdev'];
+        }
+        $pathRepository = (object) [
+            'type' => 'path',
+            'url' => '/workspace/module',
+            'options' => (object) $pathOptions,
+        ];
+        if (is_object($repositories)) {
+            $name = 'ssdev-module';
+            while (property_exists($repositories, $name)) {
+                $name .= '-local';
+            }
+            $base->repositories = (object) ([$name => $pathRepository] + (array) $repositories);
         } else {
-            $base->{'require-dev'}->$name = $constraint;
+            $base->repositories = array_merge([$pathRepository], $repositories);
         }
-    }
-    return $base;
-};
 
-$action = $payload['action'];
-if ($action === 'build-config') {
-    $configuration = $makeRootComposer($payload['base'], $payload['moduleName'], (array) $payload['moduleDeps']);
-    echo json_encode($configuration, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
-    exit(0);
-}
+        if ($recipeRequirement === null) {
+            $base->require->$moduleName = 'dev-ssdev';
+        }
 
-// Resolve the source before touching the managed volume, including on retries.
-$appPath = $payload['moduleApp'] ?? null;
-$appTarget = null;
-if ($appPath !== null) {
-    if (!is_string($appPath) || trim($appPath) === '' || str_contains($appPath, "\0")
-        || str_contains($appPath, '\\') || $appPath[0] === '/' || preg_match('/^[a-zA-Z]:/', $appPath)) {
-        throw new RuntimeException('ssdev.module-app must be a non-empty relative path within the module repository.');
-    }
-    $realModuleRoot = realpath($moduleRoot);
-    $realApp = realpath($moduleRoot . '/' . $appPath);
-    if ($realModuleRoot === false || $realApp === false || !is_dir($realApp)) {
-        throw new RuntimeException('ssdev.module-app must point to an existing directory inside the module repository.');
-    }
-    if (!str_starts_with($realApp, $realModuleRoot . '/')) {
-        throw new RuntimeException('ssdev.module-app must resolve to a subdirectory of the module repository.');
-    }
-    $appTarget = $moduleRoot . substr($realApp, strlen($realModuleRoot));
-}
+        foreach ($moduleDeps as $name => $constraint) {
+            if (property_exists($base->require, $name)) {
+                throw new RuntimeException('Package ' . $name . ' is already a runtime requirement and cannot be specified in ssdev.module-deps.');
+            }
+        }
 
-$appLink = $root . '/dev-app';
-$appOwner = $root . '/.ssdev-dev-app';
-/**
- * Synchronize the optional development-app symlink in the runtime volume.
- *
- * The ownership record identifies the link ssdev may update or remove. Files,
- * directories, and symlinks not matching that record are never replaced.
- *
- * @throws RuntimeException If a conflict or filesystem operation prevents synchronization.
- */
-$syncApp = static function () use ($root, $appTarget, $appLink, $appOwner): void {
+        if ($moduleDeps !== [] && !isset($base->{'require-dev'})) {
+            $base->{'require-dev'} = new stdClass();
+        }
+        foreach ($moduleDeps as $name => $constraint) {
+            if (isset($base->{'require-dev'}->$name) && $base->{'require-dev'}->$name !== $constraint) {
+                $base->{'require-dev'}->$name = $this->intersectConstraints($base->{'require-dev'}->$name, $constraint);
+            } else {
+                $base->{'require-dev'}->$name = $constraint;
+            }
+        }
+        return $base;
+    }
+
+    /**
+     * Synchronize the optional development-app symlink in the runtime volume.
+     *
+     * The ownership record identifies the link ssdev may update or remove. Files,
+     * directories, and symlinks not matching that record are never replaced.
+     *
+     * @return void
+     * @throws RuntimeException If a conflict or filesystem operation prevents synchronization.
+     */
+    private function syncApp(): void
+    {
+        $root = $this->root;
+        $appTarget = $this->appTarget;
+        $appLink = $root . '/dev-app';
+        $appOwner = $root . '/.ssdev-dev-app';
+        $owner = is_file($appOwner) && !is_link($appOwner) ? file_get_contents($appOwner) : false;
+        $isLink = is_link($appLink);
+        $owned = $isLink && $owner !== false && readlink($appLink) === $owner;
+        if ($appTarget === null) {
+            if ($owned && !unlink($appLink)) {
+                throw new RuntimeException('Unable to remove the managed dev-app link.');
+            }
+            if (!$isLink && !file_exists($appLink) && $owner !== false) {
+                @unlink($appOwner);
+            } elseif ($owned) {
+                @unlink($appOwner);
+            }
+            return;
+        }
+        if (($isLink || file_exists($appLink)) && !$owned) {
+            throw new RuntimeException('Cannot manage dev-app: /var/www/html/dev-app already exists and is not owned by ssdev.');
+        }
+        if ($owned && $owner === $appTarget) {
+            $this->prepareLink();
+            return;
+        }
+        if ($owned && !unlink($appLink)) {
+            throw new RuntimeException('Unable to replace the managed dev-app link.');
+        }
+        if (is_link($appOwner) || (file_exists($appOwner) && !is_file($appOwner))) {
+            throw new RuntimeException('Cannot record ownership of the dev-app link.');
+        }
+        if (file_put_contents($appOwner, $appTarget, LOCK_EX) === false) {
+            throw new RuntimeException('Unable to record ownership of the dev-app link.');
+        }
+        if (!symlink($appTarget, $appLink)) {
+            throw new RuntimeException('Unable to create the managed dev-app link.');
+        }
+        $this->prepareLink();
+    }
+
     /**
      * Adjust the managed symlink's ownership when required by Linux link protection.
      *
-     * Only the symlink is changed; its target and the module source are untouched.
-     *
+     * @return void
      * @throws RuntimeException If the link cannot be inspected or its ownership changed.
      */
-    $prepareLink = static function () use ($root, $appLink): void {
+    private function prepareLink(): void
+    {
+        $root = $this->root;
+        $appLink = $root . '/dev-app';
         clearstatcache(true, $appLink);
         $parent = stat($root);
         $link = lstat($appLink);
@@ -188,105 +279,81 @@ $syncApp = static function () use ($root, $appTarget, $appLink, $appOwner): void
                 throw new RuntimeException('Unable to set ownership of the managed dev-app symlink.');
             }
         }
-    };
-    $owner = is_file($appOwner) && !is_link($appOwner) ? file_get_contents($appOwner) : false;
-    $isLink = is_link($appLink);
-    $owned = $isLink && $owner !== false && readlink($appLink) === $owner;
-    if ($appTarget === null) {
-        if ($owned && !unlink($appLink)) {
-            throw new RuntimeException('Unable to remove the managed dev-app link.');
-        }
-        if (!$isLink && !file_exists($appLink) && $owner !== false) {
-            @unlink($appOwner);
-        } elseif ($owned) {
-            @unlink($appOwner);
-        }
-        return;
     }
-    if (($isLink || file_exists($appLink)) && !$owned) {
-        throw new RuntimeException('Cannot manage dev-app: /var/www/html/dev-app already exists and is not owned by ssdev.');
-    }
-    if ($owned && $owner === $appTarget) {
-        $prepareLink();
-        return;
-    }
-    if ($owned && !unlink($appLink)) {
-        throw new RuntimeException('Unable to replace the managed dev-app link.');
-    }
-    if (is_link($appOwner) || (file_exists($appOwner) && !is_file($appOwner))) {
-        throw new RuntimeException('Cannot record ownership of the dev-app link.');
-    }
-    if (file_put_contents($appOwner, $appTarget, LOCK_EX) === false) {
-        throw new RuntimeException('Unable to record ownership of the dev-app link.');
-    }
-    if (!symlink($appTarget, $appLink)) {
-        throw new RuntimeException('Unable to create the managed dev-app link.');
-    }
-    $prepareLink();
-};
 
-/**
- * Remove an incomplete installation path recursively without following symlinks.
- *
- * @param string $path File, directory, or symlink inside the runtime volume.
- * @throws RuntimeException If a path cannot be removed.
- */
-$removePath = static function (string $path) use (&$removePath): void {
-    if (is_link($path) || !is_dir($path)) {
-        if (!unlink($path)) {
-            throw new RuntimeException('Unable to remove incomplete installation path: ' . $path);
+    /**
+     * Remove an incomplete installation path recursively without following symlinks.
+     *
+     * @param string $path File, directory, or symlink inside the runtime volume.
+     * @return void
+     * @throws RuntimeException If a path cannot be removed.
+     */
+    private function removePath(string $path): void
+    {
+        if (is_link($path) || !is_dir($path)) {
+            if (!unlink($path)) {
+                throw new RuntimeException('Unable to remove incomplete installation path: ' . $path);
+            }
+            return;
         }
-        return;
-    }
-    foreach (scandir($path) as $entry) {
-        if ($entry !== '.' && $entry !== '..') {
-            $removePath($path . '/' . $entry);
+        foreach (scandir($path) as $entry) {
+            if ($entry !== '.' && $entry !== '..') {
+                $this->removePath($path . '/' . $entry);
+            }
+        }
+        if (!rmdir($path)) {
+            throw new RuntimeException('Unable to remove incomplete installation directory: ' . $path);
         }
     }
-    if (!rmdir($path)) {
-        throw new RuntimeException('Unable to remove incomplete installation directory: ' . $path);
-    }
-};
 
-/**
- * Prepare the managed asset tree for the configured Apache worker.
- *
- * Repairs ownership and owner permissions when the necessary POSIX functions
- * and privileges are available. Existing asset symlinks are not followed.
- *
- * @throws RuntimeException If the user cannot be resolved or assets cannot be prepared.
- */
-$prepareAssets = static function () use ($root): void {
-    // The default Apache image starts Composer as root but serves requests as www-data.
-    $webUser = getenv('APACHE_RUN_USER') ?: (is_file('/etc/apache2/envvars') ? 'www-data' : null);
-    if ($webUser === null || !function_exists('posix_getpwnam') || !function_exists('posix_geteuid')) {
-        return;
+    /**
+     * Prepare the managed asset tree for the configured Apache worker.
+     *
+     * Repairs ownership and owner permissions when the necessary POSIX functions
+     * and privileges are available. Existing asset symlinks are not followed.
+     *
+     * @return void
+     * @throws RuntimeException If the user cannot be resolved or assets cannot be prepared.
+     */
+    private function prepareAssets(): void
+    {
+        $root = $this->root;
+        // The default Apache image starts Composer as root but serves requests as www-data.
+        $webUser = getenv('APACHE_RUN_USER') ?: (is_file('/etc/apache2/envvars') ? 'www-data' : null);
+        if ($webUser === null || !function_exists('posix_getpwnam') || !function_exists('posix_geteuid')) {
+            return;
+        }
+        $user = posix_getpwnam($webUser);
+        if ($user === false) {
+            throw new RuntimeException('Unable to resolve Apache user ' . $webUser . ' for asset permissions.');
+        }
+        if (posix_geteuid() !== 0 && posix_geteuid() !== $user['uid']) {
+            return;
+        }
+        $public = $root . '/public';
+        $assets = $public . '/assets';
+        if (!is_dir($public) || is_link($public)) {
+            return;
+        }
+        if (is_link($assets)) {
+            throw new RuntimeException('Cannot adjust asset permissions: public/assets is a symlink.');
+        }
+        if (!is_dir($assets) && !mkdir($assets, 0775)) {
+            throw new RuntimeException('Unable to create public/assets.');
+        }
+        $this->repairAssetPermissions($assets, $user);
     }
-    $user = posix_getpwnam($webUser);
-    if ($user === false) {
-        throw new RuntimeException('Unable to resolve Apache user ' . $webUser . ' for asset permissions.');
-    }
-    if (posix_geteuid() !== 0 && posix_geteuid() !== $user['uid']) {
-        return;
-    }
-    $public = $root . '/public';
-    $assets = $public . '/assets';
-    if (!is_dir($public) || is_link($public)) {
-        return;
-    }
-    if (is_link($assets)) {
-        throw new RuntimeException('Cannot adjust asset permissions: public/assets is a symlink.');
-    }
-    if (!is_dir($assets) && !mkdir($assets, 0775)) {
-        throw new RuntimeException('Unable to create public/assets.');
-    }
+
     /**
      * Repair one asset path and its children, skipping symlinks.
      *
      * @param string $path Asset file or directory to inspect.
+     * @param array  $user Apache user account.
+     * @return void
      * @throws RuntimeException If ownership or permissions cannot be inspected or changed.
      */
-    $repair = static function (string $path) use (&$repair, $user): void {
+    private function repairAssetPermissions(string $path, array $user): void
+    {
         if (is_link($path)) {
             return;
         }
@@ -306,92 +373,303 @@ $prepareAssets = static function () use ($root): void {
         if ($directory) {
             foreach (scandir($path) as $entry) {
                 if ($entry !== '.' && $entry !== '..') {
-                    $repair($path . '/' . $entry);
+                    $this->repairAssetPermissions($path . '/' . $entry, $user);
                 }
             }
         }
-    };
-    $repair($assets);
-};
+    }
 
-$module = json_decode(file_get_contents($moduleManifest), true, 512, JSON_THROW_ON_ERROR);
-$moduleName = $module['name'] ?? null;
-if (!is_string($moduleName) || !preg_match('/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i', $moduleName)) {
-    throw new RuntimeException('The module composer.json must contain a valid package name.');
-}
+    /**
+     * Expose the module's configured resources in the managed instance.
+     *
+     * @return void
+     * @throws RuntimeException If resource paths or installed packages are invalid.
+     */
+    private function syncResources(): void
+    {
+        $root = $this->root;
+        $moduleRoot = $this->moduleRoot;
+        $moduleName = $this->moduleName;
+        $module = $this->module;
+        if (empty($module['extra']['expose'])) {
+            return;
+        }
 
-if ($isInstalled && $action === 'ensure') {
-    $syncApp();
-    exit(0);
-}
+        $installedFile = $root . '/vendor/composer/installed.php';
+        if (!is_file($installedFile)) {
+            throw new RuntimeException('Unable to read the installed Composer packages.');
+        }
+        $installed = require $installedFile;
+        $installedPath = $installed['versions'][$moduleName]['install_path'] ?? null;
+        $installedParent = $installedPath === null ? false : realpath(dirname($installedPath));
+        $realRoot = realpath($root);
+        if ($installedParent === false || $realRoot === false
+            || !str_starts_with($installedParent . '/', $realRoot . '/')
+            || realpath($installedPath) !== realpath($moduleRoot)) {
+            throw new RuntimeException('Unable to determine the installed path of the local module.');
+        }
 
-$baseComposer = $root . '/.ssdev-base-composer.json';
-if (!$isInstalled && is_file($marker)) {
-    throw new RuntimeException('The initialized module instance is incomplete; restore its missing files, or use ssdev down -v to reset it explicitly.');
-}
-if (!$isInstalled) {
-    // Never delete an unrelated file, directory, or symlink at dev-app during recovery.
-    if (is_link($appLink) || file_exists($appLink)) {
-        $owner = is_file($appOwner) && !is_link($appOwner) ? file_get_contents($appOwner) : false;
-        if (!is_link($appLink) || $owner === false || readlink($appLink) !== $owner) {
-            throw new RuntimeException('Cannot initialize: /var/www/html/dev-app exists and is not owned by ssdev.');
+        $relativePath = substr($installedParent . '/' . basename($installedPath), strlen($realRoot) + 1);
+        $rootComposer = json_decode(file_get_contents($root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+        $resourcesDir = $rootComposer['extra']['resources-dir'] ?? '_resources';
+        if (!is_string($resourcesDir) || !preg_match('/^[_\-a-z0-9]+$/i', $resourcesDir)) {
+            throw new RuntimeException('Invalid Silverstripe resources directory.');
+        }
+        $publicRoot = $realRoot . '/public/' . $resourcesDir;
+        // Vendor Plugin resolves the package symlink before stripping the project root.
+        $wrongRoot = $publicRoot . '/' . trim(substr(realpath($moduleRoot), strlen($realRoot)), '/\\');
+        $folders = $module['extra']['expose'];
+        if (!is_array($folders)) {
+            throw new RuntimeException('The module extra.expose setting must be an array.');
+        }
+        foreach ($folders as $folder) {
+            if (!is_string($folder) || $folder === '' || str_contains($folder, '.')
+                || $folder[0] === '/' || $folder[0] === '\\') {
+                throw new RuntimeException('Invalid module resource folder.');
+            }
+            $source = $moduleRoot . '/' . $folder;
+            $target = $publicRoot . '/' . $relativePath . '/' . $folder;
+            $wrongTarget = $wrongRoot . '/' . $folder;
+            $sourceRealPath = realpath($source);
+
+            if (is_link($target) || file_exists($target)) {
+                if (!$this->linkMatchesSource($target, $source, $sourceRealPath)) {
+                    throw new RuntimeException('Cannot expose module resources: path already exists: ' . $target);
+                }
+            } else {
+                $parent = dirname($target);
+                if (!is_dir($parent) && !mkdir($parent, 0777, true) && !is_dir($parent)) {
+                    throw new RuntimeException('Unable to create resource directory: ' . $parent);
+                }
+                if (!symlink($source, $target)) {
+                    throw new RuntimeException('Unable to expose module resources: ' . $target);
+                }
+            }
+
+            if ($wrongTarget !== $target && $this->linkMatchesSource($wrongTarget, $source, $sourceRealPath) && !unlink($wrongTarget)) {
+                throw new RuntimeException('Unable to remove incorrect module resource link: ' . $wrongTarget);
+            }
         }
     }
-    foreach (scandir($root) as $entry) {
-        if ($entry !== '.' && $entry !== '..') {
-            $removePath($root . '/' . $entry);
+
+    /**
+     * Normalize a slash-separated path without accessing the filesystem.
+     *
+     * @param string $path Path to normalize.
+     * @return string Normalized absolute path.
+     */
+    private function normalizePath(string $path): string
+    {
+        $parts = [];
+        foreach (explode('/', $path) as $part) {
+            if ($part === '..') {
+                array_pop($parts);
+            } elseif ($part !== '' && $part !== '.') {
+                $parts[] = $part;
+            }
+        }
+        return '/' . implode('/', $parts);
+    }
+
+    /**
+     * Check whether a symlink resolves to the expected module source.
+     *
+     * @param string       $link           Link to inspect.
+     * @param string       $source         Expected source path.
+     * @param string|false $sourceRealPath Real source path, or false when unavailable.
+     * @return bool Whether the link matches the source.
+     */
+    private function linkMatchesSource(string $link, string $source, $sourceRealPath): bool
+    {
+        if (!is_link($link)) {
+            return false;
+        }
+        if ($sourceRealPath !== false) {
+            return realpath($link) === $sourceRealPath;
+        }
+        $linkTarget = readlink($link);
+        $parent = realpath(dirname($link));
+        if ($linkTarget === false || $parent === false) {
+            return false;
+        }
+        $absoluteTarget = str_starts_with($linkTarget, '/') ? $linkTarget : $parent . '/' . $linkTarget;
+        return $this->normalizePath($absoluteTarget) === $this->normalizePath($source);
+    }
+
+    /**
+     * Print the generated root Composer configuration.
+     *
+     * @return void
+     * @throws RuntimeException If the configuration cannot be generated.
+     */
+    private function buildConfig(): void
+    {
+        $payload = $this->payload;
+        $configuration = $this->makeRootComposer($payload['base'], $payload['moduleName'], (array) $payload['moduleDeps']);
+        echo json_encode($configuration, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Resolve and validate the optional development-app target.
+     *
+     * @return void
+     * @throws RuntimeException If the development-app path is invalid.
+     */
+    private function resolveAppTarget(): void
+    {
+        $payload = $this->payload;
+        $moduleRoot = $this->moduleRoot;
+        $appPath = $payload['moduleApp'] ?? null;
+        $this->appTarget = null;
+        if ($appPath !== null) {
+            if (!is_string($appPath) || trim($appPath) === '' || str_contains($appPath, "\0")
+                || str_contains($appPath, '\\') || $appPath[0] === '/' || preg_match('/^[a-zA-Z]:/', $appPath)) {
+                throw new RuntimeException('ssdev.module-app must be a non-empty relative path within the module repository.');
+            }
+            $realModuleRoot = realpath($moduleRoot);
+            $realApp = realpath($moduleRoot . '/' . $appPath);
+            if ($realModuleRoot === false || $realApp === false || !is_dir($realApp)) {
+                throw new RuntimeException('ssdev.module-app must point to an existing directory inside the module repository.');
+            }
+            if (!str_starts_with($realApp, $realModuleRoot . '/')) {
+                throw new RuntimeException('ssdev.module-app must resolve to a subdirectory of the module repository.');
+            }
+            $this->appTarget = $moduleRoot . substr($realApp, strlen($realModuleRoot));
         }
     }
-    $recipe = $payload['recipe'];
-    $run(['composer', 'create-project', '--no-install', '--no-interaction', $recipe, '.'], $root);
-    if (!is_file($root . '/composer.json') || !copy($root . '/composer.json', $baseComposer)) {
-        throw new RuntimeException('Unable to retain the recipe composer.json.');
+
+    /**
+     * Load the local module manifest and its package name.
+     *
+     * @return void
+     * @throws RuntimeException If the module manifest is invalid.
+     */
+    private function loadModule(): void
+    {
+        $module = json_decode(file_get_contents($this->moduleManifest), true, 512, JSON_THROW_ON_ERROR);
+        $moduleName = $module['name'] ?? null;
+        if (!is_string($moduleName) || !preg_match('/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i', $moduleName)) {
+            throw new RuntimeException('The module composer.json must contain a valid package name.');
+        }
+        $this->module = $module;
+        $this->moduleName = $moduleName;
     }
-} elseif (!is_file($baseComposer)) {
-    throw new RuntimeException('The saved base recipe composer.json is missing; use ssdev down -v to reset module mode.');
-}
 
-$base = json_decode(file_get_contents($baseComposer), false, 512, JSON_THROW_ON_ERROR);
-$base = $makeRootComposer($base, $moduleName, (array) $payload['moduleDeps']);
-
-$candidate = $root . '/.ssdev-composer-candidate.json';
-$candidateLock = $root . '/.ssdev-composer-candidate.lock';
-$candidateJson = json_encode($base, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
-if (file_put_contents($candidate, $candidateJson, LOCK_EX) === false) {
-    throw new RuntimeException('Unable to write the generated composer.json.');
-}
-
-$previousComposer = getenv('COMPOSER');
-putenv('COMPOSER=' . basename($candidate));
-try {
-    $run(['composer', 'update', '--no-interaction'], $root);
-} catch (Throwable $error) {
-    @unlink($candidate);
-    @unlink($candidateLock);
-    if ($previousComposer === false) {
-        putenv('COMPOSER');
-    } else {
-        putenv('COMPOSER=' . $previousComposer);
+    /**
+     * Synchronize an existing installation without reinstalling it.
+     *
+     * @return void
+     * @throws RuntimeException If the existing installation cannot be synchronized.
+     */
+    private function ensureInstalled(): void
+    {
+        $this->syncResources();
+        $this->syncApp();
     }
-    throw $error;
-}
-if ($previousComposer === false) {
-    putenv('COMPOSER');
-} else {
-    putenv('COMPOSER=' . $previousComposer);
+
+    /**
+     * Prepare a clean runtime volume and create the base project.
+     *
+     * @return void
+     * @throws RuntimeException If the installation cannot be prepared.
+     */
+    private function prepareInstallation(): void
+    {
+        $payload = $this->payload;
+        $root = $this->root;
+        $marker = $this->marker;
+        $isInstalled = $this->isInstalled;
+        $baseComposer = $root . '/.ssdev-base-composer.json';
+        $appLink = $root . '/dev-app';
+        $appOwner = $root . '/.ssdev-dev-app';
+        if (!$isInstalled && is_file($marker)) {
+            throw new RuntimeException('The initialized module instance is incomplete; restore its missing files, or use ssdev down -v to reset it explicitly.');
+        }
+        if (!$isInstalled) {
+            // Never delete an unrelated file, directory, or symlink at dev-app during recovery.
+            if (is_link($appLink) || file_exists($appLink)) {
+                $owner = is_file($appOwner) && !is_link($appOwner) ? file_get_contents($appOwner) : false;
+                if (!is_link($appLink) || $owner === false || readlink($appLink) !== $owner) {
+                    throw new RuntimeException('Cannot initialize: /var/www/html/dev-app exists and is not owned by ssdev.');
+                }
+            }
+            foreach (scandir($root) as $entry) {
+                if ($entry !== '.' && $entry !== '..') {
+                    $this->removePath($root . '/' . $entry);
+                }
+            }
+            $recipe = $payload['recipe'];
+            $this->runCommand(['composer', 'create-project', '--no-install', '--no-interaction', $recipe, '.'], $root);
+            if (!is_file($root . '/composer.json') || !copy($root . '/composer.json', $baseComposer)) {
+                throw new RuntimeException('Unable to retain the recipe composer.json.');
+            }
+        } elseif (!is_file($baseComposer)) {
+            throw new RuntimeException('The saved base recipe composer.json is missing; use ssdev down -v to reset module mode.');
+        }
+    }
+
+    /**
+     * Generate the root Composer configuration and update dependencies.
+     *
+     * @return void
+     * @throws RuntimeException If dependencies cannot be updated.
+     */
+    private function updateDependencies(): void
+    {
+        $payload = $this->payload;
+        $root = $this->root;
+        $baseComposer = $root . '/.ssdev-base-composer.json';
+        $base = json_decode(file_get_contents($baseComposer), false, 512, JSON_THROW_ON_ERROR);
+        $base = $this->makeRootComposer($base, $this->moduleName, (array) $payload['moduleDeps']);
+
+        $candidate = $root . '/.ssdev-composer-candidate.json';
+        $candidateLock = $root . '/.ssdev-composer-candidate.lock';
+        $candidateJson = json_encode($base, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        if (file_put_contents($candidate, $candidateJson, LOCK_EX) === false) {
+            throw new RuntimeException('Unable to write the generated composer.json.');
+        }
+
+        $previousComposer = getenv('COMPOSER');
+        putenv('COMPOSER=' . basename($candidate));
+        try {
+            $this->runCommand(['composer', 'update', '--no-interaction'], $root);
+        } catch (Throwable $error) {
+            @unlink($candidate);
+            @unlink($candidateLock);
+            if ($previousComposer === false) {
+                putenv('COMPOSER');
+            } else {
+                putenv('COMPOSER=' . $previousComposer);
+            }
+            throw $error;
+        }
+        if ($previousComposer === false) {
+            putenv('COMPOSER');
+        } else {
+            putenv('COMPOSER=' . $previousComposer);
+        }
+
+        if (!rename($candidate, $root . '/composer.json')) {
+            throw new RuntimeException('Unable to activate the generated composer.json.');
+        }
+        if (is_file($candidateLock) && !rename($candidateLock, $root . '/composer.lock')) {
+            throw new RuntimeException('Unable to activate the generated composer.lock.');
+        }
+    }
+
+    /**
+     * Record that the managed instance has been initialized.
+     *
+     * @return void
+     * @throws RuntimeException If the initialization marker cannot be written.
+     */
+    private function writeInitializationMarker(): void
+    {
+        $marker = $this->marker;
+        if (file_put_contents($marker, "initialized\n", LOCK_EX) === false) {
+            throw new RuntimeException('Unable to write the initialization marker.');
+        }
+    }
 }
 
-if (!rename($candidate, $root . '/composer.json')) {
-    throw new RuntimeException('Unable to activate the generated composer.json.');
-}
-if (is_file($candidateLock) && !rename($candidateLock, $root . '/composer.lock')) {
-    throw new RuntimeException('Unable to activate the generated composer.lock.');
-}
-$run(['composer', 'vendor-expose', 'symlink'], $root);
-if (!$isInstalled) {
-    $prepareAssets();
-}
-if (file_put_contents($marker, "initialized\n", LOCK_EX) === false) {
-    throw new RuntimeException('Unable to write the initialization marker.');
-}
-$syncApp();
+ModuleProvisioning::provisionModule();
