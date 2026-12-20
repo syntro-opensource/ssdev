@@ -320,7 +320,96 @@ if (!is_string($moduleName) || !preg_match('/^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i', $m
     throw new RuntimeException('The module composer.json must contain a valid package name.');
 }
 
+$syncResources = static function () use ($root, $moduleRoot, $moduleName, $module): void {
+    if (empty($module['extra']['expose'])) {
+        return;
+    }
+
+    $installedFile = $root . '/vendor/composer/installed.php';
+    if (!is_file($installedFile)) {
+        throw new RuntimeException('Unable to read the installed Composer packages.');
+    }
+    $installed = require $installedFile;
+    $installedPath = $installed['versions'][$moduleName]['install_path'] ?? null;
+    $installedParent = $installedPath === null ? false : realpath(dirname($installedPath));
+    $realRoot = realpath($root);
+    if ($installedParent === false || $realRoot === false
+        || !str_starts_with($installedParent . '/', $realRoot . '/')
+        || realpath($installedPath) !== realpath($moduleRoot)) {
+        throw new RuntimeException('Unable to determine the installed path of the local module.');
+    }
+
+    $relativePath = substr($installedParent . '/' . basename($installedPath), strlen($realRoot) + 1);
+    $rootComposer = json_decode(file_get_contents($root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+    $resourcesDir = $rootComposer['extra']['resources-dir'] ?? '_resources';
+    if (!is_string($resourcesDir) || !preg_match('/^[_\-a-z0-9]+$/i', $resourcesDir)) {
+        throw new RuntimeException('Invalid Silverstripe resources directory.');
+    }
+    $publicRoot = $realRoot . '/public/' . $resourcesDir;
+    // Vendor Plugin resolves the package symlink before stripping the project root.
+    $wrongRoot = $publicRoot . '/' . trim(substr(realpath($moduleRoot), strlen($realRoot)), '/\\');
+    $folders = $module['extra']['expose'];
+    if (!is_array($folders)) {
+        throw new RuntimeException('The module extra.expose setting must be an array.');
+    }
+    $normalizePath = static function (string $path): string {
+        $parts = [];
+        foreach (explode('/', $path) as $part) {
+            if ($part === '..') {
+                array_pop($parts);
+            } elseif ($part !== '' && $part !== '.') {
+                $parts[] = $part;
+            }
+        }
+        return '/' . implode('/', $parts);
+    };
+    foreach ($folders as $folder) {
+        if (!is_string($folder) || $folder === '' || str_contains($folder, '.')
+            || $folder[0] === '/' || $folder[0] === '\\') {
+            throw new RuntimeException('Invalid module resource folder.');
+        }
+        $source = $moduleRoot . '/' . $folder;
+        $target = $publicRoot . '/' . $relativePath . '/' . $folder;
+        $wrongTarget = $wrongRoot . '/' . $folder;
+        $sourceRealPath = realpath($source);
+        $matchesSource = static function (string $link) use ($source, $sourceRealPath, $normalizePath): bool {
+            if (!is_link($link)) {
+                return false;
+            }
+            if ($sourceRealPath !== false) {
+                return realpath($link) === $sourceRealPath;
+            }
+            $linkTarget = readlink($link);
+            $parent = realpath(dirname($link));
+            if ($linkTarget === false || $parent === false) {
+                return false;
+            }
+            $absoluteTarget = str_starts_with($linkTarget, '/') ? $linkTarget : $parent . '/' . $linkTarget;
+            return $normalizePath($absoluteTarget) === $normalizePath($source);
+        };
+
+        if (is_link($target) || file_exists($target)) {
+            if (!$matchesSource($target)) {
+                throw new RuntimeException('Cannot expose module resources: path already exists: ' . $target);
+            }
+        } else {
+            $parent = dirname($target);
+            if (!is_dir($parent) && !mkdir($parent, 0777, true) && !is_dir($parent)) {
+                throw new RuntimeException('Unable to create resource directory: ' . $parent);
+            }
+            if (!symlink($source, $target)) {
+                throw new RuntimeException('Unable to expose module resources: ' . $target);
+            }
+        }
+
+        if ($wrongTarget !== $target && $matchesSource($wrongTarget) && !unlink($wrongTarget)) {
+            throw new RuntimeException('Unable to remove incorrect module resource link: ' . $wrongTarget);
+        }
+    }
+};
+
 if ($isInstalled && $action === 'ensure') {
+    $syncResources();
     $syncApp();
     exit(0);
 }
@@ -388,6 +477,7 @@ if (is_file($candidateLock) && !rename($candidateLock, $root . '/composer.lock')
     throw new RuntimeException('Unable to activate the generated composer.lock.');
 }
 $run(['composer', 'vendor-expose', 'symlink'], $root);
+$syncResources();
 if (!$isInstalled) {
     $prepareAssets();
 }

@@ -46,8 +46,10 @@ database remains in its separate `db_data` volume. Composer installs the module
 from `/workspace/module` using a path repository with symlinks, so PHP source,
 configuration, templates, and other module files remain directly editable in the
 repository. Composer's autoloader and Silverstripe's module discovery use that
-installed package link. The Vendor Plugin exposes the module's frontend resources
-using symlinks.
+installed package link. Exposed frontend resources are symlinked according to
+the installed package path, normally under
+`public/_resources/vendor/<vendor>/<module>/`. The generated project's
+`extra.resources-dir` can change `_resources`.
 
 > **Important: `/var/www/html` is exclusively managed by ssdev in module mode.**
 > Do not override its `module_data` mount or add bind mounts or other volumes
@@ -201,8 +203,10 @@ ssdev up
 `up`, `serve`, and `run` ensure the instance has been initialized before using
 it. ssdev creates a completion marker only after Composer dependency installation
 and resource exposure succeed. Later starts reuse the instance without reinstalling
-dependencies. `exec` still requires a running host container. `print`, `pull`,
-`build`, and `down` do not initialize the instance.
+dependencies. They also repair resource links created at the wrong path by older
+versions of ssdev. If the correct resource path contains an unrelated file or link,
+ssdev reports a conflict rather than replacing it. `exec` still requires a running
+host container. `print`, `pull`, `build`, and `down` do not initialize the instance.
 
 The generated Silverstripe instance, database, and stored assets persist in Docker
 volumes. `ssdev down` preserves them. `ssdev down -v` removes both the managed
