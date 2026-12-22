@@ -97,6 +97,26 @@ describe('module provisioning helpers', () => {
     });
   });
 
+  test('prepares the module volume for the non-root agent', async () => {
+    execComposeWithTTY.mockResolvedValue(0);
+    const config = { config: ['compose.yml'] };
+
+    await provisionModule.prepareAgentVolume({ mode: 'module' }, config);
+
+    const [command, argumentsList, composeConfig] = execComposeWithTTY.mock.calls[0];
+    expect(command).toBe('run');
+    expect(argumentsList.slice(0, 5)).toEqual(['--rm', '--no-deps', 'host', 'php', '-r']);
+    expect(composeConfig).toBe(config);
+    expect(JSON.parse(Buffer.from(argumentsList[6], 'base64').toString('utf8'))).toEqual({
+      action: 'prepare-agent',
+    });
+  });
+
+  test('does not prepare volumes in project mode', async () => {
+    await expect(provisionModule.prepareAgentVolume({ mode: 'project' }, {})).resolves.toBeUndefined();
+    expect(execComposeWithTTY).not.toHaveBeenCalled();
+  });
+
   test('propagates failed module provisioning', async () => {
     execComposeWithTTY.mockRejectedValue(new Error('Composer failed'));
 

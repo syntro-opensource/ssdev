@@ -45,6 +45,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+COPY commands/moduleProvisioning.php /opt/ssdev/moduleProvisioning.php
+COPY docker/agents/ssdev-update-module-deps.js /usr/local/bin/ssdev-update-module-deps
+RUN chmod 0755 /usr/local/bin/ssdev-update-module-deps
 
 RUN curl -LsSf https://astral.sh/uv/0.14.0/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
  && uv --version \

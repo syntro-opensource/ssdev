@@ -4,7 +4,7 @@
 
 - `cli.js` is the executable entry point. It defines yargs options and commands, loads the `ssdev` package configuration, and proxies command exit statuses.
 - `commands/index.js` exports the command handlers. Most handlers use `docker/withComposeConfig.js` to discover the current instance and build a Compose configuration.
-- `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`.
+- `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`. Coding-agent commands add a dedicated `agent` service with mode-specific mounts, working directory, and a `host` dependency; module agents also receive the container-internal dependency updater.
 - `docker/withComposeConfig.js` handles instance discovery, Compose project selection, agent-mode overrides, and temporary-file cleanup.
 - `docker/execComposeWithTTY/` spawns `docker compose`, inherits standard streams, and can return exit codes and signals to the CLI.
 - `docker/instance.js` finds instances through Compose labels and the working-directory label, then inspects published ports and formats URLs.

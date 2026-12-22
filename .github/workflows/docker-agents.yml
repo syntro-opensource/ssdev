@@ -7,6 +7,7 @@ on:
       - add-coding-agents
     paths:
       - 'docker/agents/**'
+      - 'commands/moduleProvisioning.php'
       - '.github/workflows/docker-agents.yml'
   workflow_dispatch:
   schedule:
@@ -33,7 +34,7 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/build-push-action@v7
         with:
-          context: docker/agents
+          context: .
           file: docker/agents/base.Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
@@ -70,7 +71,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v7
         with:
-          context: docker/agents
+          context: .
           file: docker/agents/${{ matrix.agent }}.Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true

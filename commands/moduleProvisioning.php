@@ -65,6 +65,10 @@ final class ModuleProvisioning
     {
         $isInstalled = $this->isInstalled;
         $action = $this->payload['action'];
+        if ($action === 'prepare-agent') {
+            $this->prepareAgentVolume();
+            return;
+        }
         if ($action === 'build-config') {
             $this->buildConfig();
             return;
@@ -88,6 +92,46 @@ final class ModuleProvisioning
         }
         $this->writeInitializationMarker();
         $this->syncApp();
+    }
+
+    /**
+     * Make the managed instance writable by the non-root agent and webserver group.
+     *
+     * The agent joins GID 33 through its Compose service. Setgid directories keep
+     * newly created files in that group. Symlinks are deliberately not followed.
+     *
+     * @return void
+     * @throws RuntimeException If the instance or its permissions cannot be prepared.
+     */
+    private function prepareAgentVolume(): void
+    {
+        $root = $this->root;
+        if (!is_dir($root)) {
+            throw new RuntimeException('The managed Silverstripe instance is missing.');
+        }
+        $paths = [$root];
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::SELF_FIRST
+        );
+        foreach ($iterator as $path => $info) {
+            if (!$info->isLink()) {
+                $paths[] = $path;
+            }
+        }
+        foreach ($paths as $path) {
+            $permissions = fileperms($path);
+            if ($permissions === false || !chgrp($path, 33)) {
+                throw new RuntimeException('Unable to assign the agent group to ' . $path);
+            }
+            $mode = ($permissions & 07777) | 0060;
+            if (is_dir($path)) {
+                $mode |= 02010;
+            }
+            if (!chmod($path, $mode)) {
+                throw new RuntimeException('Unable to prepare permissions for ' . $path);
+            }
+        }
     }
 
     /**

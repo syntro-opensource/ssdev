@@ -164,6 +164,30 @@ parser
     },
     (argv) => proxyCommandStatus(commands.exec(argv)),
   )
+// run a coding agent in its own Compose service
+  .command(
+    'agent <name> [args..]',
+    'run Pi, Copilot CLI, or OpenCode interactively, or pass arguments for unattended execution',
+    (yargs) => yargs
+      .positional('name', {
+        describe: 'The coding agent to run',
+        choices: ['pi', 'copilot', 'opencode'],
+        type: 'string',
+      })
+      .positional('args', {
+        describe: 'Arguments passed to the agent',
+        type: 'array',
+      })
+      .option('--', {
+        describe: 'Arguments passed to the agent after --',
+        type: 'array',
+      })
+      .parserConfiguration({
+        'populate--': true,
+        'unknown-options-as-args': true,
+      }),
+    (argv) => proxyCommandStatus(commands.agent(argv)),
+  )
 // Initialize a new project
   .command(
     'init <path>',

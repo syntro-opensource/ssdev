@@ -32,6 +32,11 @@ or exposed resources are applied with:
 ssdev update-module-deps
 ```
 
+A module-mode coding agent can instead run `ssdev-update-module-deps` inside its
+own container. That command updates the mounted `/var/www/html` instance using
+the mounted `/workspace/module` checkout, without access to the host Docker
+socket. It is unavailable in project mode.
+
 Additional environment-only tools and compatibility dependencies belong in
 `ssdev.module-deps` in the module repository's `package.json`. They are generated
 as `require-dev` dependencies of the managed instance. Additions, removals, and

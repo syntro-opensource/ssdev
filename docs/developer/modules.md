@@ -189,7 +189,7 @@ ssdev up
 # Run a development tool
 ssdev run -- vendor/bin/phpstan analyse /workspace/module/src
 
-# Update dependencies
+# Update dependencies from the host
 ssdev update-module-deps
 
 # Stop the environment
@@ -222,9 +222,11 @@ cache flushing automatically.
 
 The managed application's dependencies live in a Docker volume, so editors such
 as VS Code with Intelephense cannot resolve framework classes like
-`SilverStripe\ORM\DataObject`, and coding agents limited to the workspace cannot
-read their implementations. For local development, run a second Composer install
-in the module repository from the module checkout:
+`SilverStripe\ORM\DataObject` from the module checkout alone. Coding agents
+started with `ssdev agent <name>` in module mode also receive the managed
+instance at `/var/www/html` and can run `ssdev-update-module-deps` inside their
+container to update it without host Docker access. For local IDE development,
+run a second Composer install in the module repository from the module checkout:
 
 ```sh
 ssdev up

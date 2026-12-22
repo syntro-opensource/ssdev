@@ -26,6 +26,8 @@ Base image: `node:24-trixie-slim` (Node 24, npm) with Debian Trixie packages:
 - Playwright CLI (`playwright@1.66.1`) with Chromium and system dependencies in
   `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`). `xvfb` is included for headed runs.
 - `gh` (`gh@2.108.0`) in `/usr/local/bin`.
+- The PHP module provisioner and container-internal `ssdev-update-module-deps`
+  command in module-mode agent containers.
 - `git`, `ripgrep`, `jq`, `make`, `curl`, `wget`, `openssh-client`, `unzip`, `zip`,
   `procps`, and runtime libraries for native agent binaries.
 
@@ -41,15 +43,18 @@ Base image: `node:24-trixie-slim` (Node 24, npm) with Debian Trixie packages:
   version is `OPENCODE_VERSION`.
 
 Credentials should be passed at runtime (environment variables or a mounted
-config volume) and never baked into images.
+config volume) and never baked into images. `ssdev agent <name>` runs these
+images through a dedicated Compose service; see [usage](../developer/coding-agents.md#run-with-ssdev).
 
 ## Local build
 
 ```sh
-docker build -f docker/agents/base.Dockerfile -t syntrocontainer/ssdev-agent-base:latest docker/agents
-docker build -f docker/agents/pi.Dockerfile -t syntrocontainer/ssdev-agent-pi:latest docker/agents
-docker build -f docker/agents/copilot.Dockerfile -t syntrocontainer/ssdev-agent-copilot:latest docker/agents
-docker build -f docker/agents/opencode.Dockerfile -t syntrocontainer/ssdev-agent-opencode:latest docker/agents
+# The repository root is the build context because the base image copies
+# commands/moduleProvisioning.php and the container-internal dependency updater.
+docker build -f docker/agents/base.Dockerfile -t syntrocontainer/ssdev-agent-base:latest .
+docker build -f docker/agents/pi.Dockerfile -t syntrocontainer/ssdev-agent-pi:latest .
+docker build -f docker/agents/copilot.Dockerfile -t syntrocontainer/ssdev-agent-copilot:latest .
+docker build -f docker/agents/opencode.Dockerfile -t syntrocontainer/ssdev-agent-opencode:latest .
 ```
 
 ## Publishing

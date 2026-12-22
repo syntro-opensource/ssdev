@@ -44,7 +44,22 @@ function provisionModule(args, config, action) {
   ], config);
 }
 
+function prepareAgentVolume(args, config) {
+  if (args.mode !== 'module') return Promise.resolve();
+  const encodedPayload = Buffer.from(JSON.stringify({ action: 'prepare-agent' })).toString('base64');
+  return execComposeWithTTY('run', [
+    '--rm',
+    '--no-deps',
+    'host',
+    'php',
+    '-r',
+    PHP_SCRIPT,
+    encodedPayload,
+  ], config);
+}
+
 provisionModule.validateModuleDeps = validateModuleDeps;
+provisionModule.prepareAgentVolume = prepareAgentVolume;
 provisionModule.phpScript = PHP_SCRIPT;
 provisionModule.defaultRecipe = DEFAULT_MODULE_RECIPE;
 module.exports = provisionModule;
