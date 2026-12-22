@@ -63,9 +63,10 @@ to initialize an incomplete instance. It uses the same locked PHP provisioner
 as the host command and needs neither host Docker access nor a Docker socket.
 Host and agent provisioning share `.ssdev-provision.lock`; locks are released
 after failures and do not remain held for the agent session. Successful updates
-prepare managed Composer metadata and `vendor/` files for the non-root agent
-without changing unrelated asset permissions or removing the managed `dev-app`
-link. The current provisioner and configuration helper are mounted read-only at
+prepare managed Composer metadata, `vendor/` files, and the configured
+Silverstripe resources directory for the non-root agent without following
+resource symlinks, changing unrelated asset permissions, or removing the managed
+`dev-app` link. The current provisioner and configuration helper are mounted read-only at
 runtime, so updates do not depend on the mutable `latest` image tag.
 
 The command refuses to run in project mode. The host-side

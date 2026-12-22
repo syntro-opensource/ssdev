@@ -229,8 +229,9 @@ started with `ssdev agent <name>` in module mode also receive the managed
 instance at `/var/www/html` and can run `ssdev-update-module-deps` inside their
 container to update it without host Docker access. Agent preparation clears the
 managed root's sticky bit so the non-root agent can replace Composer metadata;
-only managed Composer metadata and `vendor/` paths are changed, not unrelated
-assets. The container command reads the current module `package.json` on every
+only managed Composer metadata, `vendor/` paths, and the configured Silverstripe
+resources directory are changed, without following resource symlinks or changing
+unrelated assets. The container command reads the current module `package.json` on every
 update, honors explicit CLI overrides, and preserves a managed development-app
 link when a module has no `package.json` and no explicit `module-app` override.
 Host-side provisioning follows the same rule.

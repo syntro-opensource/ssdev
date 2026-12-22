@@ -354,6 +354,58 @@ describe('module provisioning helpers', () => {
     }
   });
 
+  (posixAvailable ? test : test.skip)('prepares custom resources without following symlinks', () => {
+    const { directory, root } = appFixture();
+    const resources = path.join(root, 'public', 'resources-test');
+    const nested = path.join(resources, 'nested');
+    const resourceFile = path.join(nested, 'resource.txt');
+    const outside = path.join(directory, 'outside');
+    const outsideFile = path.join(outside, 'file.txt');
+    const asset = path.join(root, 'public', 'assets', 'keep.txt');
+    const nonRoot = typeof process.getuid === 'function' && process.getuid() !== 0;
+    try {
+      const composer = { extra: { 'resources-dir': 'resources-test' } };
+      fs.writeFileSync(path.join(root, 'composer.json'), JSON.stringify(composer));
+      fs.mkdirSync(nested, { recursive: true });
+      fs.mkdirSync(outside, { recursive: true });
+      fs.mkdirSync(path.dirname(asset), { recursive: true });
+      fs.writeFileSync(resourceFile, 'resource');
+      fs.writeFileSync(outsideFile, 'outside');
+      fs.writeFileSync(asset, 'asset');
+      fs.symlinkSync(outside, path.join(resources, 'linked'));
+      fs.chmodSync(resourceFile, 0o400);
+      fs.chmodSync(nested, 0o500);
+      fs.chmodSync(resources, 0o500);
+      fs.chmodSync(outsideFile, 0o400);
+      fs.chmodSync(outside, 0o500);
+      fs.chmodSync(asset, 0o400);
+      const result = spawnSync('php', ['-r', provisionModule.phpScript, Buffer.from(JSON.stringify({
+        action: 'prepare-agent',
+        root,
+      })).toString('base64')], { encoding: 'utf8' });
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      if (nonRoot) {
+        expect(fs.statSync(resources).mode & 0o700).toBe(0o700); // eslint-disable-line no-bitwise
+        expect(fs.statSync(nested).mode & 0o700).toBe(0o700); // eslint-disable-line no-bitwise
+        // eslint-disable-next-line no-bitwise
+        expect(fs.statSync(resourceFile).mode & 0o600).toBe(0o600);
+      } else {
+        expect(fs.statSync(resources).mode & 0o070).toBe(0o070); // eslint-disable-line no-bitwise
+        expect(fs.statSync(nested).mode & 0o070).toBe(0o070); // eslint-disable-line no-bitwise
+        // eslint-disable-next-line no-bitwise
+        expect(fs.statSync(resourceFile).mode & 0o060).toBe(0o060);
+      }
+      expect(fs.statSync(outside).mode & 0o777).toBe(0o500); // eslint-disable-line no-bitwise
+      expect(fs.statSync(outsideFile).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.statSync(asset).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.readlinkSync(path.join(resources, 'linked'))).toBe(outside);
+    } finally {
+      [resources, nested, outside].forEach((directoryPath) => fs.chmodSync(directoryPath, 0o700));
+      [resourceFile, outsideFile, asset].forEach((filePath) => fs.chmodSync(filePath, 0o600));
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   (phpAvailable ? test : test.skip)('refuses an uninitialized instance before running Composer', () => {
     const {
       directory, root, moduleRoot,

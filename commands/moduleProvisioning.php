@@ -185,7 +185,7 @@ final class ModuleProvisioning
     /**
      * List only paths the non-root agent needs to manage or replace.
      *
-     * @return list<string> Managed Composer metadata and vendor paths.
+     * @return list<string> Managed Composer, vendor, and Silverstripe resource paths.
      */
     private function agentPaths(): array
     {
@@ -211,6 +211,21 @@ final class ModuleProvisioning
             foreach ($iterator as $path => $info) {
                 if (!$info->isLink()) {
                     $paths[] = $path;
+                }
+            }
+        }
+        if (is_file($root . '/composer.json')) {
+            $resources = $root . '/public/' . $this->resourcesDir();
+            if (is_dir($resources) && !is_link($resources)) {
+                $paths[] = $resources;
+                $iterator = new RecursiveIteratorIterator(
+                    new RecursiveDirectoryIterator($resources, FilesystemIterator::SKIP_DOTS),
+                    RecursiveIteratorIterator::SELF_FIRST
+                );
+                foreach ($iterator as $path => $info) {
+                    if (!$info->isLink()) {
+                        $paths[] = $path;
+                    }
                 }
             }
         }
@@ -571,6 +586,22 @@ final class ModuleProvisioning
     }
 
     /**
+     * Read and validate the managed root's Silverstripe resources directory.
+     *
+     * @return string
+     * @throws RuntimeException If the configured directory is invalid.
+     */
+    private function resourcesDir(): string
+    {
+        $rootComposer = json_decode(file_get_contents($this->root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+        $resourcesDir = $rootComposer['extra']['resources-dir'] ?? '_resources';
+        if (!is_string($resourcesDir) || !preg_match('/^[_\-a-z0-9]+$/i', $resourcesDir)) {
+            throw new RuntimeException('Invalid Silverstripe resources directory.');
+        }
+        return $resourcesDir;
+    }
+
+    /**
      * Expose the module's configured resources in the managed instance.
      *
      * @return void
@@ -601,12 +632,7 @@ final class ModuleProvisioning
         }
 
         $relativePath = substr($installedParent . '/' . basename($installedPath), strlen($realRoot) + 1);
-        $rootComposer = json_decode(file_get_contents($root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
-        $resourcesDir = $rootComposer['extra']['resources-dir'] ?? '_resources';
-        if (!is_string($resourcesDir) || !preg_match('/^[_\-a-z0-9]+$/i', $resourcesDir)) {
-            throw new RuntimeException('Invalid Silverstripe resources directory.');
-        }
-        $publicRoot = $realRoot . '/public/' . $resourcesDir;
+        $publicRoot = $realRoot . '/public/' . $this->resourcesDir();
         // Vendor Plugin resolves the package symlink before stripping the project root.
         $wrongRoot = $publicRoot . '/' . trim(substr(realpath($moduleRoot), strlen($realRoot)), '/\\');
         $folders = $module['extra']['expose'];

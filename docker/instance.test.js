@@ -42,6 +42,36 @@ test('ignores an unrelated project with a database service', async () => {
   await expect(findInstance()).resolves.toBeNull();
 });
 
+test('ignores an unrelated project alongside a labeled ssdev instance', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  const marker = agentProjectName(directory);
+  reply(`website\thost\t${marker}\t${directory}\tuser\tproject\ntools\tdatabase\t\t${directory}`);
+  reply('{"name":"website"}');
+  await expect(findInstance(directory)).resolves.toEqual({ project: 'website', agent: false, mode: 'project' });
+});
+
+test('ignores an unrelated project alongside a legacy ssdev instance', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  reply(`website\tdatabase\t\t${directory}\ntools\thost\t\t${directory}`);
+  reply('{"name":"website"}');
+  await expect(findInstance(directory)).resolves.toEqual({ project: 'website', agent: false });
+});
+
+test('rejects multiple genuine ssdev instances alongside unrelated projects', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  const marker = agentProjectName(directory);
+  reply(`first\thost\t${marker}\t${directory}\nsecond\tdatabase\t${marker}\t${directory}\ntools\thost\t\t${directory}`);
+  reply('{"name":"first"}');
+  await expect(findInstance(directory)).rejects.toThrow('Multiple Compose projects');
+});
+
+test('ignores multiple unrelated projects without an ssdev instance', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  reply(`tools\tdatabase\t\t${directory}\nother\thost\t\t${directory}`);
+  reply('{"name":"website"}');
+  await expect(findInstance(directory)).resolves.toBeNull();
+});
+
 test('accepts a legacy user project matching the effective Compose name', async () => {
   reply(`website\tdatabase\t\t${fs.realpathSync(process.cwd())}`);
   reply('{"name":"website"}');

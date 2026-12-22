@@ -43,10 +43,6 @@ async function findInstance(directory = process.cwd(), args = {}, includeStopped
     const owned = label === marker || project === marker;
     return resolvedDirectory(workingDirectory) === resolved && (owned || !label);
   });
-  const candidateProjects = [...new Set(candidates.map(([project]) => project))];
-  if (candidateProjects.length > 1 && !candidateProjects.includes(marker)) {
-    throw new Error('Multiple Compose projects are running in this directory; stop the extra instance before continuing.');
-  }
   let legacyProject;
   if (candidates.some(([project, , label]) => !label && project !== marker)) {
     const root = getRootComposeFile(args);
