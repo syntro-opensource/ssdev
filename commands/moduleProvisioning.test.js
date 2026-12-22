@@ -406,6 +406,118 @@ describe('module provisioning helpers', () => {
     }
   });
 
+  (posixAvailable ? test : test.skip)('rejects public assets as agent resources without changing uploads', () => {
+    const { directory, root } = appFixture();
+    const assets = path.join(root, 'public', 'assets');
+    const nested = path.join(assets, 'existing');
+    const upload = path.join(nested, 'upload.txt');
+    try {
+      fs.writeFileSync(path.join(root, 'composer.json'), JSON.stringify({
+        extra: { 'resources-dir': 'assets' },
+      }));
+      fs.mkdirSync(nested, { recursive: true });
+      fs.writeFileSync(upload, 'keep upload');
+      fs.chmodSync(upload, 0o400);
+      fs.chmodSync(nested, 0o500);
+      fs.chmodSync(assets, 0o500);
+      const result = spawnSync('php', ['-r', provisionModule.phpScript, Buffer.from(JSON.stringify({
+        action: 'prepare-agent',
+        root,
+      })).toString('base64')], { encoding: 'utf8' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('public/assets');
+      expect(fs.statSync(assets).mode & 0o777).toBe(0o500); // eslint-disable-line no-bitwise
+      expect(fs.statSync(nested).mode & 0o777).toBe(0o500); // eslint-disable-line no-bitwise
+      expect(fs.statSync(upload).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.readFileSync(upload, 'utf8')).toBe('keep upload');
+    } finally {
+      [assets, nested].forEach((directoryPath) => fs.chmodSync(directoryPath, 0o700));
+      fs.chmodSync(upload, 0o600);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (posixAvailable ? test : test.skip)('rejects a symlinked public directory without changing external files', () => {
+    const { directory, root } = appFixture();
+    const outsidePublic = path.join(directory, 'outside-public');
+    const outsideResources = path.join(outsidePublic, '_resources');
+    const nested = path.join(outsideResources, 'nested');
+    const resource = path.join(nested, 'resource.txt');
+    const unrelated = path.join(outsidePublic, 'unrelated.txt');
+    const upload = path.join(outsidePublic, 'assets', 'upload.txt');
+    try {
+      fs.mkdirSync(nested, { recursive: true });
+      fs.mkdirSync(path.dirname(upload), { recursive: true });
+      fs.writeFileSync(resource, 'external resource');
+      fs.writeFileSync(unrelated, 'unrelated');
+      fs.writeFileSync(upload, 'keep upload');
+      [resource, unrelated, upload].forEach((file) => fs.chmodSync(file, 0o400));
+      [nested, outsideResources, path.dirname(upload), outsidePublic].forEach((directoryPath) => {
+        fs.chmodSync(directoryPath, 0o500);
+      });
+      fs.symlinkSync(outsidePublic, path.join(root, 'public'), 'dir');
+      const result = spawnSync('php', ['-r', provisionModule.phpScript, Buffer.from(JSON.stringify({
+        action: 'prepare-agent',
+        root,
+      })).toString('base64')], { encoding: 'utf8' });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('public is a symlink');
+      expect(fs.statSync(resource).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.statSync(unrelated).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.statSync(upload).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.readFileSync(resource, 'utf8')).toBe('external resource');
+      expect(fs.readFileSync(upload, 'utf8')).toBe('keep upload');
+      expect(fs.lstatSync(path.join(root, 'public')).isSymbolicLink()).toBe(true);
+    } finally {
+      [nested, outsideResources, path.dirname(upload), outsidePublic].forEach((directoryPath) => {
+        fs.chmodSync(directoryPath, 0o700);
+      });
+      [resource, unrelated, upload].forEach((file) => fs.chmodSync(file, 0o600));
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (posixAvailable ? test : test.skip)('rejects unsafe agent resources before running Composer updates', () => {
+    const {
+      directory, root, moduleRoot,
+    } = appFixture();
+    const composerMarker = path.join(directory, 'composer-invoked');
+    const upload = path.join(root, 'public', 'assets', 'upload.txt');
+    try {
+      fs.writeFileSync(path.join(root, 'composer.json'), JSON.stringify({
+        extra: { 'resources-dir': 'assets' },
+      }));
+      fs.writeFileSync(path.join(root, '.ssdev-base-composer.json'), '{}');
+      fs.mkdirSync(path.dirname(upload), { recursive: true });
+      fs.writeFileSync(upload, 'keep upload');
+      fs.chmodSync(upload, 0o400);
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        `touch '${composerMarker}'`,
+        'exit 73',
+      ].join('\n'), { mode: 0o755 });
+      const result = spawnSync('php', ['-r', provisionModule.phpScript, Buffer.from(JSON.stringify({
+        action: 'update',
+        root,
+        moduleManifest: path.join(moduleRoot, 'composer.json'),
+        moduleDeps: {},
+        requireInitialized: true,
+        agent: true,
+      })).toString('base64')], {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH}` },
+      });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain('public/assets');
+      expect(fs.existsSync(composerMarker)).toBe(false);
+      expect(fs.statSync(upload).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.readFileSync(upload, 'utf8')).toBe('keep upload');
+    } finally {
+      fs.chmodSync(upload, 0o600);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   (phpAvailable ? test : test.skip)('refuses an uninitialized instance before running Composer', () => {
     const {
       directory, root, moduleRoot,

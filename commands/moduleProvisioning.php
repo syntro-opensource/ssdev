@@ -112,6 +112,9 @@ final class ModuleProvisioning
             $this->buildConfig();
             return;
         }
+        if (!empty($this->payload['agent'])) {
+            $this->agentResources();
+        }
         if (!empty($this->payload['requireInitialized'])) {
             $requiredFiles = [
                 '.ssdev-initialized',
@@ -139,6 +142,9 @@ final class ModuleProvisioning
         }
 
         $this->prepareInstallation();
+        if (!empty($this->payload['agent'])) {
+            $this->agentResources();
+        }
         $this->updateDependencies();
         $this->runCommand(['composer', 'vendor-expose', 'symlink'], $this->root);
         $this->syncResources();
@@ -190,6 +196,7 @@ final class ModuleProvisioning
     private function agentPaths(): array
     {
         $root = $this->root;
+        $resources = $this->agentResources();
         $paths = [
             $root,
             $root . '/composer.json',
@@ -214,22 +221,46 @@ final class ModuleProvisioning
                 }
             }
         }
-        if (is_file($root . '/composer.json')) {
-            $resources = $root . '/public/' . $this->resourcesDir();
-            if (is_dir($resources) && !is_link($resources)) {
-                $paths[] = $resources;
-                $iterator = new RecursiveIteratorIterator(
-                    new RecursiveDirectoryIterator($resources, FilesystemIterator::SKIP_DOTS),
-                    RecursiveIteratorIterator::SELF_FIRST
-                );
-                foreach ($iterator as $path => $info) {
-                    if (!$info->isLink()) {
-                        $paths[] = $path;
-                    }
+        if ($resources !== null && is_dir($resources) && !is_link($resources)) {
+            $paths[] = $resources;
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($resources, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST
+            );
+            foreach ($iterator as $path => $info) {
+                if (!$info->isLink()) {
+                    $paths[] = $path;
                 }
             }
         }
         return array_values(array_unique($paths));
+    }
+
+    /**
+     * Return the resource path after validating agent filesystem boundaries.
+     *
+     * @return string|null Null before the managed Composer configuration exists.
+     * @throws RuntimeException If resources overlap assets or public is a symlink.
+     */
+    private function agentResources(): ?string
+    {
+        $root = $this->root;
+        if (!is_file($root . '/composer.json')) {
+            return null;
+        }
+        $public = $root . '/public';
+        if (is_link($public)) {
+            throw new RuntimeException('Cannot prepare agent resources: public is a symlink.');
+        }
+        $resourcesDir = $this->resourcesDir();
+        $resources = $public . '/' . $resourcesDir;
+        $resourcesRealPath = realpath($resources);
+        $assetsRealPath = realpath($public . '/assets');
+        if (strcasecmp($resourcesDir, 'assets') === 0
+            || ($resourcesRealPath !== false && $resourcesRealPath === $assetsRealPath)) {
+            throw new RuntimeException('Cannot prepare agent resources in public/assets.');
+        }
+        return $resources;
     }
 
     /**

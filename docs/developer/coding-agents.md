@@ -66,7 +66,9 @@ after failures and do not remain held for the agent session. Successful updates
 prepare managed Composer metadata, `vendor/` files, and the configured
 Silverstripe resources directory for the non-root agent without following
 resource symlinks, changing unrelated asset permissions, or removing the managed
-`dev-app` link. The current provisioner and configuration helper are mounted read-only at
+`dev-app` link. Agent preparation rejects a resources directory that resolves to
+`public/assets` and refuses a symlinked `public` directory before recursive
+permission changes. The current provisioner and configuration helper are mounted read-only at
 runtime, so updates do not depend on the mutable `latest` image tag.
 
 The command refuses to run in project mode. The host-side
