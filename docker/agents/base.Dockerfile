@@ -55,6 +55,25 @@ RUN npm install -g playwright@1.66.1 \
  && chmod -R a+rX /ms-playwright \
  && npm cache clean --force
 
+ARG GH_VERSION=2.108.0
+RUN set -eu; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64|arm64) ;; \
+      *) echo "Unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac; \
+    asset="gh_${GH_VERSION}_linux_${arch}.tar.gz"; \
+    base="https://github.com/cli/cli/releases/download/v${GH_VERSION}"; \
+    workdir="$(mktemp -d)"; \
+    cd "$workdir"; \
+    curl -fsSL --retry 5 --retry-all-errors -o "$asset" "${base}/${asset}"; \
+    curl -fsSL --retry 5 --retry-all-errors -o checksums.txt "${base}/gh_${GH_VERSION}_checksums.txt"; \
+    grep " ${asset}$" checksums.txt | sha256sum -c -; \
+    tar -xzf "$asset" --strip-components=2 "gh_${GH_VERSION}_linux_${arch}/bin/gh"; \
+    install -m 0755 gh /usr/local/bin/gh; \
+    rm -rf "$workdir"; \
+    gh --version
+
 RUN groupmod -n agent node \
  && usermod -l agent -d /home/agent -m node \
  && mkdir -p /workspace \

@@ -2,7 +2,7 @@
 
 ssdev publishes isolated containers for coding agents. Each image includes PHP 8.4
 and Composer, Node.js 24 and npm, Python 3, `uv`/`uvx`, `make`, Playwright with
-Chromium, `jq`, `git`, `ripgrep`, and the agent CLI. Images run as the non-root user `agent`
+Chromium, `jq`, `git`, `gh`, `ripgrep`, and the agent CLI. Images run as the non-root user `agent`
 (UID/GID 1000) and work in `/workspace`.
 
 | Agent | Image | Default command |

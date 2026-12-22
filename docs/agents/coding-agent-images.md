@@ -25,6 +25,7 @@ Base image: `node:24-trixie-slim` (Node 24, npm) with Debian Trixie packages:
 - `uv` and `uvx` (`uv@0.14.0`) in `/usr/local/bin`.
 - Playwright CLI (`playwright@1.66.1`) with Chromium and system dependencies in
   `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`). `xvfb` is included for headed runs.
+- `gh` (`gh@2.108.0`) in `/usr/local/bin`.
 - `git`, `ripgrep`, `jq`, `make`, `curl`, `wget`, `openssh-client`, `unzip`, `zip`,
   `procps`, and runtime libraries for native agent binaries.
 
