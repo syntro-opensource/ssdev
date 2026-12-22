@@ -12,6 +12,7 @@ ssdev provides a Docker-based development environment for Silverstripe applicati
 - Project and module modes for applications and standalone modules.
 - Custom host/database images, Compose services, and Composer dependencies.
 - Agent mode for isolated parallel worktrees with dynamic ports.
+- Isolated Docker images for Pi, GitHub Copilot CLI, and OpenCode coding agents.
 - Commands for startup, inspection, execution, builds, and cleanup.
 
 ## Prerequisites
@@ -66,6 +67,7 @@ Then follow the [module development guide](docs/developer/modules.md).
 - [Module development](docs/developer/modules.md)
 - [Executing tests](docs/developer/testing.md)
 - [Agent mode and parallel worktrees](docs/developer/agent-mode.md)
+- [Coding agent containers](docs/developer/coding-agents.md)
 
 For a new Silverstripe project, see [`syntro/ssto`](https://github.com/syntro-opensource/silverstripe-ssto).
 

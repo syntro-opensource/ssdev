@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+
+ARG BASE_IMAGE=syntrocontainer/ssdev-agent-base:latest
+FROM ${BASE_IMAGE}
+
+ARG PI_VERSION=1.11.0
+
+USER root
+RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION} \
+ && npm cache clean --force \
+ && chown -R agent:agent /home/agent
+
+USER agent
+RUN pi --version
+ENV PI_SKIP_VERSION_CHECK=1
+WORKDIR /workspace
+
+CMD ["pi"]

@@ -44,4 +44,5 @@ Use `npx ssdev --help` to try ssdev without a global installation. For a standal
 - [Module development](modules.md): module mode, development apps, and workflows.
 - [Executing tests](testing.md): PHPUnit, PHPStan, and other tools.
 - [Agent mode and parallel worktrees](agent-mode.md): isolated environments.
+- [Coding agent containers](coding-agents.md): isolated Pi, Copilot, and OpenCode images.
 - [Operating system prerequisites](os/): macOS, Linux, and Windows notes.
