@@ -1,4 +1,6 @@
 /* eslint-env jest */
+const os = require('os');
+const path = require('path');
 const agentService = require('./agentService');
 
 const args = {
@@ -35,6 +37,78 @@ test('module agents work in the mounted module checkout', () => {
   expect(service.volumes).toContainEqual({
     type: 'volume', source: 'module_data', target: '/var/www/html',
   });
+});
+
+test('uses the host user without Apache or host passwd configuration on Linux', () => {
+  const platform = jest.spyOn(os, 'platform').mockReturnValue('linux');
+  const uid = jest.spyOn(process, 'getuid').mockReturnValue(501);
+  const gid = jest.spyOn(process, 'getgid').mockReturnValue(20);
+  try {
+    const service = agentService({ ...args, mode: 'project', codingAgent: 'pi' });
+    expect(service.user).toBe('501:20');
+    expect(service.environment.HOME).toBe('/tmp');
+    expect(service.environment.APACHE_RUN_USER).toBeUndefined();
+    expect(service.volumes).not.toContain('/etc/passwd:/etc/passwd:ro');
+  } finally {
+    platform.mockRestore();
+    uid.mockRestore();
+    gid.mockRestore();
+  }
+});
+
+test('rejects a root Linux host instead of starting an agent with unwritable bind mounts', () => {
+  const platform = jest.spyOn(os, 'platform').mockReturnValue('linux');
+  const uid = jest.spyOn(process, 'getuid').mockReturnValue(0);
+  const gid = jest.spyOn(process, 'getgid').mockReturnValue(0);
+  try {
+    expect(() => agentService({ ...args, mode: 'project', codingAgent: 'pi' }))
+      .toThrow('non-root Linux host user');
+  } finally {
+    platform.mockRestore();
+    uid.mockRestore();
+    gid.mockRestore();
+  }
+});
+
+test('provides current module configuration and read-only provisioning helpers', () => {
+  const service = agentService({
+    ...args,
+    mode: 'module',
+    codingAgent: 'pi',
+    recipe: 'example/recipe:^1',
+    'module-deps': { 'example/package': '^2' },
+    'module-app': 'development/app',
+    agentOverrides: { recipe: 'example/cli-recipe:^3' },
+  });
+  const commands = path.join(__dirname, '..', '..', 'commands');
+  expect(JSON.parse(service.environment.SSDEV_MODULE_CONFIG)).toEqual({
+    recipe: 'example/recipe:^1',
+    moduleDeps: { 'example/package': '^2' },
+    moduleApp: 'development/app',
+  });
+  expect(JSON.parse(service.environment.SSDEV_MODULE_CLI_OVERRIDES)).toEqual({
+    recipe: 'example/cli-recipe:^3',
+  });
+  expect(service.volumes).toEqual(expect.arrayContaining([
+    {
+      type: 'bind',
+      source: path.join(commands, 'moduleProvisioning.php'),
+      target: '/opt/ssdev/moduleProvisioning.php',
+      read_only: true,
+    },
+    {
+      type: 'bind',
+      source: path.join(commands, 'moduleConfig.js'),
+      target: '/opt/ssdev/moduleConfig.js',
+      read_only: true,
+    },
+    {
+      type: 'bind',
+      source: path.join(__dirname, '..', '..', 'docker', 'agents', 'ssdev-update-module-deps.js'),
+      target: '/usr/local/bin/ssdev-update-module-deps',
+      read_only: true,
+    },
+  ]));
 });
 
 test('rejects unknown agents', () => {

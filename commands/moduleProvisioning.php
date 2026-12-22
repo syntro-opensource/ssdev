@@ -63,6 +63,45 @@ final class ModuleProvisioning
      */
     private function run(): void
     {
+        // Building a configuration string does not touch shared instance state.
+        if ($this->payload['action'] === 'build-config') {
+            $this->runLocked();
+            return;
+        }
+        $lockPath = $this->root . '/.ssdev-provision.lock';
+        $lock = @fopen($lockPath, 'c');
+        if ($lock === false) {
+            $lock = @fopen($lockPath, 'r');
+        }
+        if ($lock === false) {
+            throw new RuntimeException('Unable to open the module provisioning lock.');
+        }
+        if (!flock($lock, LOCK_EX)) {
+            fclose($lock);
+            throw new RuntimeException('Unable to acquire the module provisioning lock.');
+        }
+        try {
+            $root = $this->root;
+            $marker = $this->marker;
+            $this->isInstalled = is_file($marker)
+                && is_file($root . '/composer.json')
+                && is_file($root . '/vendor/autoload.php');
+            $this->runLocked();
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * Execute one provisioning operation while the shared lock is held.
+     *
+     * @return void
+     * @throws RuntimeException If a provisioning step fails.
+     */
+    private function runLocked(): void
+    {
+        $root = $this->root;
         $isInstalled = $this->isInstalled;
         $action = $this->payload['action'];
         if ($action === 'prepare-agent') {
@@ -72,6 +111,22 @@ final class ModuleProvisioning
         if ($action === 'build-config') {
             $this->buildConfig();
             return;
+        }
+        if (!empty($this->payload['requireInitialized'])) {
+            $requiredFiles = [
+                '.ssdev-initialized',
+                '.ssdev-base-composer.json',
+                'composer.json',
+                'vendor/autoload.php',
+            ];
+            $missing = array_values(array_filter($requiredFiles, function (string $file) use ($root): bool {
+                return !is_file($root . '/' . $file);
+            }));
+            if ($missing !== []) {
+                throw new RuntimeException(
+                    'The Silverstripe instance is not initialized (missing ' . implode(', ', $missing) . ').'
+                );
+            }
         }
 
         // Resolve the source before touching the managed volume, including on retries.
@@ -91,7 +146,12 @@ final class ModuleProvisioning
             $this->prepareAssets();
         }
         $this->writeInitializationMarker();
-        $this->syncApp();
+        if (empty($this->payload['preserveModuleApp'])) {
+            $this->syncApp();
+        }
+        if (!$isInstalled || $action === 'update') {
+            $this->prepareUpdatedAgentFiles();
+        }
     }
 
     /**
@@ -119,12 +179,70 @@ final class ModuleProvisioning
                 $paths[] = $path;
             }
         }
+        $this->prepareAgentPaths($paths);
+    }
+
+    /**
+     * Prepare Composer-generated files without changing unrelated user assets.
+     *
+     * @return void
+     * @throws RuntimeException If an owned path cannot be prepared.
+     */
+    private function prepareUpdatedAgentFiles(): void
+    {
+        $root = $this->root;
+        $paths = [
+            $root,
+            $root . '/composer.json',
+            $root . '/composer.lock',
+            $root . '/.ssdev-initialized',
+            $root . '/.ssdev-provision.lock',
+        ];
+        $vendor = $root . '/vendor';
+        if (is_dir($vendor) && !is_link($vendor)) {
+            $paths[] = $vendor;
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($vendor, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST
+            );
+            foreach ($iterator as $path => $info) {
+                if (!$info->isLink()) {
+                    $paths[] = $path;
+                }
+            }
+        }
+        // A non-root agent can only change ownership of files it owns. Other
+        // files were already prepared by the host-side provisioning pass.
+        $this->prepareAgentPaths(array_values(array_unique($paths)), true);
+    }
+
+    /**
+     * Assign the agent group and group write permissions to managed paths.
+     *
+     * @param list<string> $paths     Paths to prepare.
+     * @param bool         $ownedOnly Skip paths owned by another non-root user.
+     * @return void
+     * @throws RuntimeException If a path cannot be prepared.
+     */
+    private function prepareAgentPaths(array $paths, bool $ownedOnly = false): void
+    {
+        $currentUser = function_exists('posix_geteuid') ? posix_geteuid() : null;
         foreach ($paths as $path) {
-            $permissions = fileperms($path);
-            if ($permissions === false || !chgrp($path, 33)) {
+            if (is_link($path) || !file_exists($path)) {
+                continue;
+            }
+            $stat = lstat($path);
+            if ($stat === false) {
+                throw new RuntimeException('Unable to inspect permissions for ' . $path);
+            }
+            if ($ownedOnly && $currentUser !== null && $currentUser !== 0 && $stat['uid'] !== $currentUser) {
+                continue;
+            }
+            $permissions = $stat['mode'] & 07777;
+            if (!chgrp($path, 33)) {
                 throw new RuntimeException('Unable to assign the agent group to ' . $path);
             }
-            $mode = ($permissions & 07777) | 0060;
+            $mode = $permissions | 0060;
             if (is_dir($path)) {
                 $mode |= 02010;
             }
@@ -608,7 +726,9 @@ final class ModuleProvisioning
     private function ensureInstalled(): void
     {
         $this->syncResources();
-        $this->syncApp();
+        if (empty($this->payload['preserveModuleApp'])) {
+            $this->syncApp();
+        }
     }
 
     /**
@@ -638,7 +758,7 @@ final class ModuleProvisioning
                 }
             }
             foreach (scandir($root) as $entry) {
-                if ($entry !== '.' && $entry !== '..') {
+                if ($entry !== '.' && $entry !== '..' && $entry !== '.ssdev-provision.lock') {
                     $this->removePath($root . '/' . $entry);
                 }
             }

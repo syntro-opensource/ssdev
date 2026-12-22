@@ -1,3 +1,5 @@
+const fs = require('fs');
+const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const agentProjectName = require('./agentProjectName');
@@ -19,16 +21,28 @@ async function projectName(config) {
   return JSON.parse(resolved).name;
 }
 
+function resolvedDirectory(directory) {
+  try {
+    return fs.realpathSync(directory);
+  } catch (error) {
+    return path.resolve(directory);
+  }
+}
+
 async function findInstance(directory = process.cwd(), args = {}, includeStopped = false) {
+  const resolved = resolvedDirectory(directory);
+  const marker = agentProjectName(resolved);
   const output = await docker([
-    'ps', ...(includeStopped ? ['--all'] : []), '--filter', `label=com.docker.compose.project.working_dir=${directory}`,
+    'ps', ...(includeStopped ? ['--all'] : []), '--filter', 'label=com.docker.compose.project.working_dir',
     '--filter', 'label=com.docker.compose.oneoff=False',
-    '--format', '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.syntro.ssdev.instance"}}',
+    '--format', '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.syntro.ssdev.instance"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.syntro.ssdev.mode"}}\t{{.Label "com.syntro.ssdev.development-mode"}}',
   ]);
-  const marker = agentProjectName(directory);
-  const candidates = output.split('\n').map((line) => line.split('\t'))
-    .filter(([project, service, label]) => project && ['host', 'database'].includes(service)
-      && (!label || label === marker));
+  const rows = output.split('\n').filter((line) => line.trim()).map((line) => line.split('\t'));
+  const candidates = rows.filter(([project, service, label, workingDirectory]) => {
+    if (!project || !workingDirectory || !['host', 'database'].includes(service)) return false;
+    const owned = label === marker || project === marker;
+    return resolvedDirectory(workingDirectory) === resolved && (owned || !label);
+  });
   let legacyProject;
   if (candidates.some(([, , label]) => !label)) {
     const root = getRootComposeFile(args);
@@ -39,25 +53,36 @@ async function findInstance(directory = process.cwd(), args = {}, includeStopped
       root.removeCallback();
     }
   }
-  const projects = [...new Set(candidates.filter(([project, , label]) => label === marker
-    || project === marker || (!label && project === legacyProject)).map(([project]) => project))];
+  const projects = [...new Set(candidates.filter(([project, , label, workingDirectory]) => (
+    label === marker || project === marker || (!label && project === legacyProject && workingDirectory
+      && resolvedDirectory(workingDirectory) === resolved)
+  )).map(([project]) => project))];
   if (projects.length > 1) {
     throw new Error('Multiple Compose projects are running in this directory; stop the extra instance before continuing.');
   }
   if (!projects.length) return null;
-  return { project: projects[0], agent: projects[0] === agentProjectName(directory) };
+  const selected = candidates.find(([project]) => project === projects[0]);
+  const agent = selected[4] === 'agent' || (selected[4] !== 'user'
+    && (selected[2] === marker || projects[0] === marker));
+  const mode = selected[5];
+  return { project: projects[0], agent, ...(mode ? { mode } : {}) };
 }
 
 async function bindings(instance, service, directory = process.cwd()) {
-  const ids = await docker([
-    'ps', '--filter', `label=com.docker.compose.project.working_dir=${directory}`,
+  const resolved = resolvedDirectory(directory);
+  const output = await docker([
+    'ps', '--filter', 'label=com.docker.compose.project.working_dir',
     '--filter', `label=com.docker.compose.project=${instance.project}`,
     '--filter', `label=com.docker.compose.service=${service}`,
-    '--filter', 'label=com.docker.compose.oneoff=False', '--format', '{{.ID}}',
+    '--filter', 'label=com.docker.compose.oneoff=False',
+    '--format', '{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}',
   ]);
-  if (!ids) throw new Error(`No running ${service} service found in this directory.`);
-  const output = await docker(['inspect', '--format', '{{json .NetworkSettings.Ports}}', ...ids.split('\n')]);
-  const addresses = output.split('\n').flatMap((line) => Object.entries(JSON.parse(line) || {})
+  const ids = output.split('\n').filter(Boolean).map((line) => line.split('\t'))
+    .filter(([, workingDirectory]) => workingDirectory && resolvedDirectory(workingDirectory) === resolved)
+    .map(([id]) => id);
+  if (!ids.length) throw new Error(`No running ${service} service found in this directory.`);
+  const ports = await docker(['inspect', '--format', '{{json .NetworkSettings.Ports}}', ...ids]);
+  const addresses = ports.split('\n').flatMap((line) => Object.entries(JSON.parse(line) || {})
     .flatMap(([target, published]) => (published || []).map(({ HostIp, HostPort }) => ({
       host: HostIp, port: HostPort, target: Number(target.split('/')[0]), protocol: target.split('/')[1],
     }))));
@@ -93,7 +118,9 @@ async function assertProjectAvailable(config, directory = process.cwd()) {
   const output = await docker(['ps', '--filter', `label=com.docker.compose.project=${name}`,
     '--filter', 'label=com.docker.compose.oneoff=False',
     '--format', '{{.Label "com.docker.compose.project.working_dir"}}']);
-  if (output && output.split('\n').some((workingDirectory) => workingDirectory !== directory)) {
+  const resolved = resolvedDirectory(directory);
+  if (output && output.split('\n').filter(Boolean)
+    .some((workingDirectory) => resolvedDirectory(workingDirectory) !== resolved)) {
     throw new Error(`Compose project ${name} is already running in another directory. Use ssdev up --agent to isolate this worktree.`);
   }
 }

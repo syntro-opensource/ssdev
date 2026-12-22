@@ -124,6 +124,47 @@ test('passes module-deps package names intact and reports Docker failures', () =
   }
 });
 
+test('merges dotted CLI dependency overrides with package configuration', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-dotted-deps-'));
+  const binDirectory = path.join(directory, 'bin');
+  const captureFile = path.join(directory, 'docker-args.json');
+  fs.mkdirSync(binDirectory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'dotted-deps-test',
+    ssdev: {
+      mode: 'module',
+      'module-deps': { 'phpunit/phpunit': '^11', 'example/package': '^3' },
+    },
+  }));
+  fs.writeFileSync(path.join(binDirectory, 'docker'), [
+    '#!/usr/bin/env node',
+    "if (process.argv[2] === 'ps') process.exit(0);",
+    "require('fs').writeFileSync(process.env.SSDEV_DOCKER_ARGS, JSON.stringify(process.argv.slice(2)));",
+  ].join('\n'), { mode: 0o755 });
+  try {
+    const result = spawnSync(process.execPath, [
+      cli, 'update-module-deps', '--module-deps.example/package=^2',
+    ], {
+      cwd: directory,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${binDirectory}:${process.env.PATH}`,
+        SSDEV_DOCKER_ARGS: captureFile,
+      },
+    });
+    expect(result.status).toBe(0);
+    const args = JSON.parse(fs.readFileSync(captureFile, 'utf8'));
+    const payload = JSON.parse(Buffer.from(args[args.indexOf('php') + 3], 'base64').toString('utf8'));
+    expect(payload.moduleDeps).toEqual({
+      'phpunit/phpunit': '^11',
+      'example/package': '^2',
+    });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('update-module-deps is a no-op in project mode', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-project-mode-'));
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
@@ -132,7 +173,11 @@ test('update-module-deps is a no-op in project mode', () => {
   }));
 
   try {
-    const result = spawnSync(process.execPath, [cli, 'update-module-deps'], { cwd: directory, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [cli, 'update-module-deps'], {
+      cwd: directory,
+      encoding: 'utf8',
+      env: { ...process.env, PATH: directory },
+    });
     expect(result.status).toBe(0);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -183,7 +228,7 @@ describe('run and exec command proxying', () => {
       '#!/usr/bin/env node',
       "const fs = require('fs');",
       "if (process.argv[2] === 'ps') {",
-      "  if (process.env.SSDEV_RUNNING) console.log(process.env.SSDEV_RUNNING + '\\thost\\t' + process.env.SSDEV_RUNNING);",
+      "  if (process.env.SSDEV_RUNNING) console.log(process.env.SSDEV_RUNNING + '\\thost\\t' + process.env.SSDEV_RUNNING + '\\t' + process.cwd());",
       '  process.exit(0);',
       '}',
       'const args = process.argv.slice(2);',

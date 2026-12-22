@@ -42,6 +42,7 @@ function fixture() {
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       PHP_ARGS: payloadFile,
       SSDEV_MODULE_MODE: '1',
+      HOME: '/home/agent',
       SSDEV_MODULE_ROOT: moduleRoot,
       SSDEV_INSTANCE_ROOT: instanceRoot,
     },
@@ -69,6 +70,101 @@ test('updates the mounted Silverstripe instance with the module configuration', 
       recipe: 'silverstripe/installer:^6',
       moduleDeps: { 'phpunit/phpunit': '^11' },
       moduleApp: 'development/app',
+      requireInitialized: true,
+    });
+  } finally {
+    fs.rmSync(fixtureData.directory, { recursive: true, force: true });
+  }
+});
+
+test('re-reads package.json for every dependency update', () => {
+  const fixtureData = fixture();
+  try {
+    expect(run(fixtureData.env).status).toBe(0);
+    fs.writeFileSync(path.join(fixtureData.moduleRoot, 'package.json'), JSON.stringify({
+      ssdev: {
+        recipe: 'example/changed-recipe:^2',
+        'module-deps': { 'example/changed': '^3' },
+      },
+    }));
+    expect(run(fixtureData.env).status).toBe(0);
+    const invocation = fixtureData.payload();
+    const payload = JSON.parse(Buffer.from(invocation.args[1], 'base64').toString('utf8'));
+    expect(payload.recipe).toBe('example/changed-recipe:^2');
+    expect(payload.moduleDeps).toEqual({ 'example/changed': '^3' });
+    expect(payload.moduleApp).toBeUndefined();
+  } finally {
+    fs.rmSync(fixtureData.directory, { recursive: true, force: true });
+  }
+});
+
+test('supports a module without package.json and preserves its managed app link', () => {
+  const fixtureData = fixture();
+  try {
+    fs.rmSync(path.join(fixtureData.moduleRoot, 'package.json'));
+    const result = run({
+      ...fixtureData.env,
+      SSDEV_MODULE_CONFIG: JSON.stringify({ recipe: 'example/fallback:^1', moduleDeps: {} }),
+    });
+    expect(result.status).toBe(0);
+    const invocation = fixtureData.payload();
+    const payload = JSON.parse(Buffer.from(invocation.args[1], 'base64').toString('utf8'));
+    expect(payload.recipe).toBe('example/fallback:^1');
+    expect(payload.moduleDeps).toEqual({});
+    expect(payload.preserveModuleApp).toBe(true);
+    expect(payload.moduleApp).toBeUndefined();
+  } finally {
+    fs.rmSync(fixtureData.directory, { recursive: true, force: true });
+  }
+});
+
+test('keeps explicit CLI module overrides ahead of package.json', () => {
+  const fixtureData = fixture();
+  try {
+    const result = run({
+      ...fixtureData.env,
+      SSDEV_MODULE_CLI_OVERRIDES: JSON.stringify({
+        recipe: 'example/cli-recipe:^4',
+        moduleDeps: { 'example/cli': '^5' },
+      }),
+    });
+    expect(result.status).toBe(0);
+    const invocation = fixtureData.payload();
+    const payload = JSON.parse(Buffer.from(invocation.args[1], 'base64').toString('utf8'));
+    expect(payload.recipe).toBe('example/cli-recipe:^4');
+    expect(payload.moduleDeps).toEqual({ 'example/cli': '^5' });
+    expect(payload.moduleApp).toBe('development/app');
+  } finally {
+    fs.rmSync(fixtureData.directory, { recursive: true, force: true });
+  }
+});
+
+test('merges dotted CLI dependency overrides with fresh package settings', () => {
+  const fixtureData = fixture();
+  try {
+    fs.writeFileSync(path.join(fixtureData.moduleRoot, 'package.json'), JSON.stringify({
+      ssdev: {
+        recipe: 'silverstripe/installer:^6',
+        'module-deps': {
+          'phpunit/phpunit': '^11',
+          'example/fresh': '^6',
+          'example/cli': '^1',
+        },
+      },
+    }));
+    const result = run({
+      ...fixtureData.env,
+      SSDEV_MODULE_CLI_OVERRIDES: JSON.stringify({
+        moduleDepsDotted: { 'example/cli': '^5' },
+      }),
+    });
+    expect(result.status).toBe(0);
+    const invocation = fixtureData.payload();
+    const payload = JSON.parse(Buffer.from(invocation.args[1], 'base64').toString('utf8'));
+    expect(payload.moduleDeps).toEqual({
+      'phpunit/phpunit': '^11',
+      'example/fresh': '^6',
+      'example/cli': '^5',
     });
   } finally {
     fs.rmSync(fixtureData.directory, { recursive: true, force: true });
@@ -81,14 +177,15 @@ test('refuses to update outside a module-mode agent', () => {
   expect(result.stderr).toContain('only for agents started by ssdev in module mode');
 });
 
-test('requires an initialized Silverstripe installation', () => {
+test('delegates the initialized-installation check to the locked provisioner', () => {
   const fixtureData = fixture();
   try {
     fs.rmSync(path.join(fixtureData.instanceRoot, '.ssdev-initialized'));
     const result = run(fixtureData.env);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('not initialized');
-    expect(fs.existsSync(fixtureData.env.PHP_ARGS)).toBe(false);
+    expect(result.status).toBe(0);
+    const invocation = fixtureData.payload();
+    const payload = JSON.parse(Buffer.from(invocation.args[1], 'base64').toString('utf8'));
+    expect(payload.requireInitialized).toBe(true);
   } finally {
     fs.rmSync(fixtureData.directory, { recursive: true, force: true });
   }

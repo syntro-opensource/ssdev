@@ -34,5 +34,6 @@ npm run phpcbf
 - `commands/*.test.js` covers command and provisioning behavior.
 - `docker/**/*.test.js` covers Compose generation, instance discovery, agent naming, locking, and command proxying.
 - Tests use temporary directories and fake Docker executables where isolation is needed.
+- The deterministic real Docker scenario in `docker/agent.integration.test.js` starts a module-mode agent, runs successful and failing non-root dependency updates, and checks the shared dependency/autoloader and managed development-app link. Run it explicitly with `SSDEV_DOCKER_INTEGRATION=1 npx jest docker/agent.integration.test.js --runInBand -t 'real Docker updates module dependencies as the non-root agent'`.
 
 When changing behavior, update the relevant user documentation in `docs/developer/` and these agent notes when the implementation flow changes.

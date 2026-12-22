@@ -46,6 +46,7 @@ RUN apt-get update \
 
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY commands/moduleProvisioning.php /opt/ssdev/moduleProvisioning.php
+COPY commands/moduleConfig.js /opt/ssdev/moduleConfig.js
 COPY docker/agents/ssdev-update-module-deps.js /usr/local/bin/ssdev-update-module-deps
 RUN chmod 0755 /usr/local/bin/ssdev-update-module-deps
 

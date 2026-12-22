@@ -26,7 +26,9 @@ ssdev agent opencode -- run "Explain this module"
 ```
 
 Without arguments, the image's default interactive command is used. Arguments
-can also be given directly after the agent name. The agent is added to the
+can also be given directly after the agent name. Put global ssdev options before
+`agent`; after the agent name, only `--tty` and `--no-tty` are ssdev controls and
+all other arguments are forwarded to the agent. The agent is added to the
 Compose stack and started with `docker compose run --rm`; its `host` dependency
 starts the web and database services on the same Compose network, so Playwright
 can reach the host. In project mode the repository is mounted at `/var/www/html`,
@@ -34,14 +36,43 @@ which is also the agent's working directory. In module mode the checkout is
 mounted at `/workspace/module`, which is the working directory; the generated
 Silverstripe instance is mounted from the `module_data` volume at `/var/www/html`.
 Module mode runs the existing `ensure` provisioning before starting the agent.
+An existing ssdev instance for the real working-directory path is reused with
+its current project/module mode. Otherwise the agent starts an isolated
+agent-mode Compose project; paths are resolved before deriving its name, so
+parallel checkouts with the same directory name do not share projects or volumes.
+Instances owned by another directory are never adopted.
+
+Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
+one explicitly or `--no-tty` to disable it; native agent arguments do not force
+TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
+not consume their piped input, and the agent's exit code and signals are
+propagated.
 
 Inside a module-mode agent, run `ssdev-update-module-deps` to synchronize the
-mounted Silverstripe installation with the module's `ssdev.module-deps` settings.
-It uses the same PHP provisioner as the host command and needs neither host
-Docker access nor a Docker socket. The command refuses to run in project mode.
-The host-side `ssdev update-module-deps` command remains available separately.
-Credentials can be supplied through a Compose override for the `agent` service;
-do not bake them into an image.
+mounted Silverstripe installation with the module's current `ssdev.module-deps`
+settings. The updater re-reads `package.json` on every invocation, preserves
+explicit CLI overrides, supports modules without a `package.json`, and refuses
+to initialize an incomplete instance. It uses the same locked PHP provisioner
+as the host command and needs neither host Docker access nor a Docker socket.
+Host and agent provisioning share `.ssdev-provision.lock`; locks are released
+after failures and do not remain held for the agent session. Successful updates
+prepare managed Composer metadata and `vendor/` files for the non-root agent
+without changing unrelated asset permissions or removing the managed `dev-app`
+link. The current provisioner and configuration helper are mounted read-only at
+runtime, so updates do not depend on the mutable `latest` image tag.
+
+The command refuses to run in project mode. The host-side
+`ssdev update-module-deps` command remains available separately. On Linux the
+agent uses the host UID/GID and supplementary GID 33 in module mode; it does not
+receive the host `/etc/passwd`, Docker socket, or home directory. On Linux, ssdev
+refuses to start an agent when launched as root; use a regular user so bind-mounted
+files remain writable. Credentials can
+be supplied through a Compose override for the `agent` service; do not bake them
+into an image.
+
+A Git worktree's `.git` file points outside the mounted checkout. ssdev warns
+when starting an agent in one; Git commands inside the agent require a regular
+checkout. Instance isolation itself still works for worktrees.
 
 ## Direct Docker usage
 

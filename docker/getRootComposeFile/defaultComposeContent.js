@@ -2,7 +2,7 @@ const volumeDefinition = require('./volumeDefinition');
 const hostVolumes = require('./hostVolumes');
 // const hostUser = require('./hostUser');
 const hostEnv = require('./hostEnv');
-const agentProjectName = require('../agentProjectName');
+const instanceLabels = require('../instanceLabels');
 const agentService = require('./agentService');
 
 /**
@@ -15,7 +15,7 @@ module.exports = (args) => {
     services: {
       host: {
         image: args['image-host'],
-        labels: { 'com.syntro.ssdev.instance': agentProjectName(process.cwd()) },
+        labels: instanceLabels(args),
         ...hostEnv(args),
         // ...hostUser(args),
         ...hostVolumes(args),
@@ -26,7 +26,7 @@ module.exports = (args) => {
       },
       database: {
         image: args['image-db'],
-        labels: { 'com.syntro.ssdev.instance': agentProjectName(process.cwd()) },
+        labels: instanceLabels(args),
         environment: {
           MYSQL_ROOT_PASSWORD: 'silverstripe',
           MYSQL_DATABASE: 'ss_default',

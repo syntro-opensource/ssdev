@@ -312,3 +312,96 @@ integration('starts a proxy-only web service without a direct URL', async () => 
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }, 300000);
+
+integration('real Docker updates module dependencies as the non-root agent', () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-update-')));
+  const volume = `${agentProjectName(directory)}_module_data`;
+  const fixture = path.join(directory, 'fixture');
+  const bin = path.join(fixture, 'bin');
+  fs.mkdirSync(path.join(directory, 'development', 'app'), { recursive: true });
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    ssdev: {
+      mode: 'module',
+      recipe: 'example/recipe:^1',
+      'module-deps': { 'example/dependency': '^1' },
+      'module-app': 'development/app',
+    },
+  }));
+  fs.writeFileSync(path.join(directory, 'composer.json'), JSON.stringify({ name: 'ssdev/test-module' }));
+  fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
+    services: {
+      agent: {
+        image: 'syntrocontainer/ssdev-agent-base:latest',
+        entrypoint: ['/bin/sh'],
+        environment: {
+          PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        },
+        volumes: [{
+          type: 'bind', source: fixture, target: '/fixture', read_only: true,
+        }],
+      },
+    },
+  }));
+  fs.writeFileSync(path.join(bin, 'composer'), `#!/bin/sh
+set -eu
+case "$1" in
+  update)
+    if grep -q '\\^fail' "$COMPOSER"; then exit 42; fi
+    constraint=$(php -r '$j=json_decode(file_get_contents(getenv("COMPOSER")), true); echo $j["require-dev"]["example/dependency"] ?? "";')
+    mkdir -p vendor/example/dependency
+    printf '%s\\n' "$constraint" > vendor/example/dependency/constraint.txt
+    printf '<?php // %s\\n' "$constraint" > vendor/autoload.php
+    ;;
+  vendor-expose) : ;;
+  *) exit 82 ;;
+esac
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(directory, 'pi'), `#!/bin/sh
+set -eu
+test "$(id -u)" -ne 0
+id -G | tr ' ' '\\n' | grep -qx 33
+set_dependency() {
+  php -r '$p=json_decode(file_get_contents("package.json"), true); $p["ssdev"]["module-deps"]["example/dependency"]=$argv[1]; file_put_contents("package.json", json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));' "$1"
+}
+assert_constraint() {
+  php -r '$j=json_decode(file_get_contents("/var/www/html/composer.json"), true); $a=file_get_contents("/var/www/html/vendor/autoload.php"); if (($j["require-dev"]["example/dependency"] ?? "") !== $argv[1] || strpos($a, $argv[1]) === false) exit(1);' "$1"
+}
+ssdev-update-module-deps
+assert_constraint '^1'
+set_dependency '^fail'
+if ssdev-update-module-deps; then
+  echo 'failing dependency update unexpectedly succeeded' >&2
+  exit 1
+fi
+assert_constraint '^1'
+set_dependency '^2'
+ssdev-update-module-deps
+assert_constraint '^2'
+test -L /var/www/html/dev-app
+test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
+`, { mode: 0o755 });
+  try {
+    const seed = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${volume}:/app`,
+      'syntrocontainer/silverstripe-dev:8.4-apache', '-c',
+      'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json && printf "{}" > /app/.ssdev-base-composer.json && ln -s /workspace/module/development/app /app/dev-app && printf /workspace/module/development/app > /app/.ssdev-dev-app'], directory);
+    expect(seed.status).toBe(0);
+    const result = run(process.execPath, [cli, 'agent', 'pi'], directory);
+    expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    const host = run('docker', ['ps', '--filter', `label=com.docker.compose.project.working_dir=${directory}`,
+      '--filter', 'label=com.docker.compose.service=host', '--format', '{{.ID}}'], directory);
+    expect(host.status).toBe(0);
+    const hostId = host.stdout.trim();
+    const check = run('docker', ['exec', hostId, 'php', '-r',
+      '$j=json_decode(file_get_contents("/var/www/html/composer.json"), true); $a=file_get_contents("/var/www/html/vendor/autoload.php"); $d=file_get_contents("/var/www/html/vendor/example/dependency/constraint.txt"); if (($j["require-dev"]["example/dependency"] ?? "") !== "^2" || strpos($a, "^2") === false || trim($d) !== "^2") exit(1);'], directory);
+    expect(check.status).toBe(0);
+    expect(run('docker', ['exec', hostId, 'sh', '-c',
+      'test -L /var/www/html/dev-app && test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app'], directory).status).toBe(0);
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    run('docker', ['volume', 'rm', volume], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 600000);

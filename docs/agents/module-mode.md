@@ -7,12 +7,14 @@
 - `serve` and `run` request `ensure` before using the instance.
 - The host `update-module-deps` command requests `update`; normal startup does not update dependencies.
 - `agent <name>` requests `ensure`, prepares the module volume for the non-root agent, and starts an `agent` Compose service depending on `host`.
-- Inside a module-mode agent, `ssdev-update-module-deps` requests the same `update` action using the mounted module checkout and `module_data` volume. It refuses outside module-mode agents and does not require host Docker access.
+- Inside a module-mode agent, `ssdev-update-module-deps` requests the same `update` action using the mounted module checkout and `module_data` volume. It refuses outside module-mode agents and does not require host Docker access. It re-reads `package.json` for every update, applies explicit CLI overrides, supports a missing `package.json`, and requires an initialized instance.
+- Host and agent provisioning share the `.ssdev-provision.lock` `flock()` around initialization, updates, and permission preparation. The lock is released in `finally` or by process termination and is never held for the whole agent session.
+- The agent receives read-only mounts of the current PHP provisioner, configuration helper, and updater. This keeps provisioning compatible with the installed ssdev version instead of relying on the mutable `latest` image tag.
 - `exec`, `print`, `pull`, `build`, and `down` do not provision the module instance.
 
 ## Storage and mounts
 
-The module checkout is bind-mounted at `/workspace/module`. The generated Silverstripe instance is stored in the persistent `module_data` volume at `/var/www/html`; the database uses `db_data`. Module-mode agents receive both mounts, with `/workspace/module` as their working directory. The host prepares `module_data` for the agent's supplementary GID 33 so the non-root agent can update the instance.
+The module checkout is bind-mounted at `/workspace/module`. The generated Silverstripe instance is stored in the persistent `module_data` volume at `/var/www/html`; the database uses `db_data`. Module-mode agents receive both mounts, with `/workspace/module` as their working directory. The host prepares `module_data` for the agent's supplementary GID 33 so the non-root agent can update the instance. After dependency updates, only managed Composer metadata and `vendor/` paths are prepared again; unrelated assets and the managed `dev-app` link are preserved. Linux agents use the host UID/GID and do not receive the host `/etc/passwd`, Docker socket, or home directory. A root Linux host is rejected because it cannot guarantee writable bind mounts for the non-root agent.
 
 `/var/www/html` is exclusively ssdev-managed in module mode. Do not override its mount or add mounts beneath it: provisioning and recovery can recursively remove their contents. Keep `/workspace/module` separate and intact. See [Module development](../developer/modules.md) for the complete user workflow and development-app layout.
 

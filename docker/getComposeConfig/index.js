@@ -11,19 +11,20 @@ const process = require('process');
  * @return {Object}                 description
  */
 function getComposeConfig(args, rootComposeFile) {
+  const directory = fs.realpathSync(process.cwd());
   const options = {
-    cwd: path.join(process.cwd()),
+    cwd: directory,
     log: true,
     config: [
       rootComposeFile.name,
     ],
     composeOptions: [
-      ['--project-directory', path.join(process.cwd())],
+      ['--project-directory', directory],
     ],
     commandOptions: [],
   };
-  if (fs.existsSync(path.join(process.cwd(), 'docker-compose.yml'))) {
-    options.config.push(path.join(process.cwd(), 'docker-compose.yml'));
+  if (fs.existsSync(path.join(directory, 'docker-compose.yml'))) {
+    options.config.push(path.join(directory, 'docker-compose.yml'));
   }
   return options;
 }

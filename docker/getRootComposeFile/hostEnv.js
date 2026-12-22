@@ -5,7 +5,7 @@ const os = require('os');
  * @param  {object} args the arguments from the cli
  * @return {object}      the volume list with the 'environment' key
  */
-function hostEnv(args) {
+function hostEnv(args, { includeApache = true } = {}) {
   const env = {
     environment: {
       SS_DEFAULT_ADMIN_USERNAME: 'admin',
@@ -18,7 +18,7 @@ function hostEnv(args) {
       TZ: args.tz,
     },
   };
-  if (os.platform() !== 'darwin' && os.platform() !== 'win32') {
+  if (includeApache && os.platform() !== 'darwin' && os.platform() !== 'win32') {
     env.environment = {
       ...env.environment,
       APACHE_RUN_USER: os.userInfo().username,

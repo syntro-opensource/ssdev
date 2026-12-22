@@ -2,6 +2,7 @@
 const { constants } = require('os');
 const commands = require('./commands');
 const DEFAULT_MODULE_RECIPE = require('./commands/moduleProvisioning').defaultRecipe;
+const { cliOverrides, validateModuleDeps } = require('./commands/moduleConfig');
 
 const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.4-apache';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
@@ -17,7 +18,65 @@ function proxyCommandStatus(command) {
   });
 }
 
-const parser = require('yargs')(process.argv.slice(2)); // eslint-disable-line
+const GLOBAL_VALUE_OPTIONS = new Set([
+  '--image-host', '-h', '--image-db', '-d', '--tz', '--ss-env-type', '--mode', '--recipe',
+  '--module-deps', '--module-app', '--ports-host', '--ports-db',
+]);
+
+function agentCommandIndex(args) {
+  const doubleDash = args.indexOf('--');
+  const end = doubleDash === -1 ? args.length : doubleDash;
+  for (let index = 0; index < end; index += 1) {
+    const argument = args[index];
+    if (argument === 'agent') return index;
+    if (argument.startsWith('--')) {
+      const option = argument.split('=')[0];
+      const takesValue = !argument.includes('=') && (GLOBAL_VALUE_OPTIONS.has(option)
+        || option.startsWith('--module-deps.'));
+      if (takesValue && index + 1 < end && !args[index + 1].startsWith('--')) index += 1;
+    } else if (argument === '-h' || argument === '-d') {
+      if (index + 1 < end && !args[index + 1].startsWith('--')) index += 1;
+    } else if (!argument.startsWith('-')) return -1;
+  }
+  return -1;
+}
+
+function withoutDottedAgentOverrides(args, agentIndex) {
+  if (agentIndex === -1) return args;
+  const normalized = [];
+  for (let index = 0; index < agentIndex; index += 1) {
+    const argument = args[index];
+    if (argument.startsWith('--module-deps.')) {
+      if (!argument.includes('=') && index + 1 < agentIndex && !args[index + 1].startsWith('--')) index += 1;
+    } else normalized.push(argument);
+  }
+  return [...normalized, ...args.slice(agentIndex)];
+}
+
+function agentParserArgs(args, agentIndex) {
+  if (agentIndex === -1) return args;
+  const nameIndex = agentIndex + 1;
+  if (nameIndex >= args.length || args[nameIndex].startsWith('-')) return args;
+  const ttyArgs = [];
+  const nativeArgs = [];
+  const trailingArgs = args.slice(nameIndex + 1);
+  for (let index = 0; index < trailingArgs.length; index += 1) {
+    const argument = trailingArgs[index];
+    if (argument === '--') {
+      nativeArgs.push(...trailingArgs.slice(index + 1));
+      break;
+    }
+    if (argument === '--tty' || argument === '--no-tty') {
+      ttyArgs.push(argument);
+    } else nativeArgs.push(argument);
+  }
+  return [...args.slice(0, nameIndex + 1), ...ttyArgs, '--', ...nativeArgs];
+}
+
+const rawArgs = process.argv.slice(2);
+const agentIndex = agentCommandIndex(rawArgs);
+const normalizedArgs = withoutDottedAgentOverrides(rawArgs, agentIndex);
+const parser = require('yargs')(agentParserArgs(normalizedArgs, agentCommandIndex(normalizedArgs))); // eslint-disable-line
 
 parser
   .option('image-host', {
@@ -182,11 +241,18 @@ parser
         describe: 'Arguments passed to the agent after --',
         type: 'array',
       })
+      .option('tty', {
+        describe: 'Allocate a TTY for the agent (defaults to stdin detection)',
+        type: 'boolean',
+      })
       .parserConfiguration({
         'populate--': true,
         'unknown-options-as-args': true,
       }),
-    (argv) => proxyCommandStatus(commands.agent(argv)),
+    (argv) => proxyCommandStatus(commands.agent({
+      ...argv,
+      agentOverrides: cliOverrides(rawArgs, { command: 'agent', commandIndex: agentIndex }),
+    })),
   )
 // Initialize a new project
   .command(
@@ -233,6 +299,28 @@ parser
   .demandCommand()
   .pkgConf('ssdev')
   .middleware((argv) => {
+    const overrides = cliOverrides(rawArgs, { command: 'agent', commandIndex: agentIndex });
+    if (overrides.recipe !== undefined) argv.recipe = overrides.recipe;
+    if (overrides.moduleDeps !== undefined) {
+      const moduleDeps = {
+        ...overrides.moduleDeps,
+        ...(overrides.moduleDepsDotted || {}),
+      };
+      argv['module-deps'] = moduleDeps;
+      argv.moduleDeps = moduleDeps;
+    } else if (overrides.moduleDepsDotted !== undefined) {
+      const moduleDeps = {
+        ...validateModuleDeps(argv['module-deps']),
+        ...overrides.moduleDepsDotted,
+      };
+      argv['module-deps'] = moduleDeps;
+      argv.moduleDeps = moduleDeps;
+    }
+    if (overrides.moduleApp !== undefined) {
+      argv['module-app'] = overrides.moduleApp;
+      argv.moduleApp = overrides.moduleApp;
+    }
+    if (Object.keys(overrides).length > 0) return {};
     if (argv['module-app'] !== undefined) return {};
     const configs = parser.getOptions().configObjects || [];
     const config = [...configs].reverse().find((item) => Object.prototype.hasOwnProperty.call(item, 'module-app'));
