@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - add-coding-agents
     paths:
       - 'docker/agents/**'
       - '.github/workflows/docker-agents.yml'

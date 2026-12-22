@@ -60,5 +60,5 @@ published base. Agent images are tagged `latest`, `sha-<commit>`, and the
 version read from the `*_VERSION` build arg in their Dockerfile (for example
 `1.11.0` for Pi). Docker Hub login uses the
 `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets. It runs on pushes to
-`master` affecting the agent Dockerfiles, on manual dispatch, and weekly to pick
-up base OS security updates.
+`master` (and temporarily `add-coding-agents`) affecting the agent Dockerfiles,
+on manual dispatch, and weekly to pick up base OS security updates.
