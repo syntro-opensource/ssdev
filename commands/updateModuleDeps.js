@@ -2,8 +2,9 @@ const withComposeConfig = require('../docker/withComposeConfig');
 const provisionModule = require('./moduleProvisioning');
 
 function updateModuleDeps(args) {
-  if (args.mode !== 'module') return Promise.resolve();
-  return withComposeConfig(args, (config) => provisionModule(args, config, 'update'));
+  return withComposeConfig({ ...args, skipIfNoInstance: args.mode !== 'module' }, (config, effectiveArgs = args) => (
+    effectiveArgs.mode === 'module' ? provisionModule(effectiveArgs, config, 'update') : Promise.resolve()
+  ));
 }
 
 module.exports = updateModuleDeps;

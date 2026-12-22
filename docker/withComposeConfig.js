@@ -25,8 +25,15 @@ const agentProjectName = require('./agentProjectName');
  * @param  {commandCallback} callback the function executed with the generated config
  */
 async function withComposeConfig(args, callback) {
-  let instance = await findInstance(process.cwd(), args);
-  if (!instance && args.allowStopped) instance = await findInstance(process.cwd(), args, true);
+  let instance;
+  try {
+    instance = await findInstance(process.cwd(), args);
+    if (!instance && args.allowStopped) instance = await findInstance(process.cwd(), args, true);
+  } catch (error) {
+    if (args.skipIfNoInstance && error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+  if (args.skipIfNoInstance && !instance) return undefined;
   if ((args.requireRunning || args.allowStopped) && !instance) {
     throw new Error(`No ${args.allowStopped ? '' : 'running '}ssdev instance found in this directory. Run ssdev up first.`);
   }
@@ -34,8 +41,11 @@ async function withComposeConfig(args, callback) {
     throw new Error('An instance is already running in the other mode. Run ssdev down before switching modes.');
   }
   const agent = instance ? instance.agent : !!args.agent;
-  const rootComposeFile = getRootComposeFile(args);
-  const config = getComposeConfig(args, rootComposeFile);
+  const effectiveArgs = instance
+    ? { ...args, agent, ...(instance.mode ? { mode: instance.mode } : {}) }
+    : { ...args, agent };
+  const rootComposeFile = getRootComposeFile(effectiveArgs);
+  const config = getComposeConfig(effectiveArgs, rootComposeFile);
   let override;
   try {
     if (args.starting && !instance && !agent) await assertProjectAvailable(config);
@@ -45,12 +55,12 @@ async function withComposeConfig(args, callback) {
     if (agent) {
       override = tmp.fileSync();
       const project = instance ? instance.project : agentProjectName(process.cwd());
-      const moduleVolume = args.mode === 'module'
+      const moduleVolume = effectiveArgs.mode === 'module'
         ? `  module_data:\n    name: ${project}_module_data\n    external: false\n` : '';
       fs.writeFileSync(override.name, `services:\n  host:\n    ports: !override\n      - target: 80\n        host_ip: 127.0.0.1\n  database:\n    ports: !override\n      - target: 3306\n        host_ip: 127.0.0.1\nvolumes:\n  db_data:\n    name: ${project}_db_data\n    external: false\n${moduleVolume}`);
       config.config.push(override.name);
     }
-    return await callback(config);
+    return await callback(config, effectiveArgs);
   } finally {
     if (override) override.removeCallback();
     rootComposeFile.removeCallback();

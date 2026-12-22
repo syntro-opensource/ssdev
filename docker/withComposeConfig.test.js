@@ -63,10 +63,28 @@ test('refuses to switch modes without stopping the running instance', async () =
   await expect(withComposeConfig({ ...args, agent: false, starting: true }, jest.fn())).rejects.toThrow('ssdev down');
 });
 
+test('passes the existing instance mode to the callback', async () => {
+  findInstance.mockResolvedValue({ project: 'existing-agent', agent: true, mode: 'module' });
+  const callback = jest.fn();
+  await withComposeConfig({ ...args, mode: 'project', agent: true }, callback);
+  expect(callback).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
+    agent: true,
+    mode: 'module',
+  }));
+});
+
 test('requires a current-directory instance when requested', async () => {
   findInstance.mockResolvedValue(null);
   const callback = jest.fn();
   await expect(withComposeConfig({ ...args, requireRunning: true }, callback)).rejects.toThrow('No running ssdev instance');
+  expect(callback).not.toHaveBeenCalled();
+});
+
+test('skips optional project-mode work when no instance exists', async () => {
+  findInstance.mockResolvedValue(null);
+  const callback = jest.fn();
+  await expect(withComposeConfig({ ...args, mode: 'project', skipIfNoInstance: true }, callback))
+    .resolves.toBeUndefined();
   expect(callback).not.toHaveBeenCalled();
 });
 

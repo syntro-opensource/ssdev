@@ -63,11 +63,73 @@ final class ModuleProvisioning
      */
     private function run(): void
     {
+        // Building a configuration string does not touch shared instance state.
+        if ($this->payload['action'] === 'build-config') {
+            $this->runLocked();
+            return;
+        }
+        $lockPath = $this->root . '/.ssdev-provision.lock';
+        $lock = @fopen($lockPath, 'c');
+        if ($lock === false) {
+            $lock = @fopen($lockPath, 'r');
+        }
+        if ($lock === false) {
+            throw new RuntimeException('Unable to open the module provisioning lock.');
+        }
+        if (!flock($lock, LOCK_EX)) {
+            fclose($lock);
+            throw new RuntimeException('Unable to acquire the module provisioning lock.');
+        }
+        try {
+            $root = $this->root;
+            $marker = $this->marker;
+            $this->isInstalled = is_file($marker)
+                && is_file($root . '/composer.json')
+                && is_file($root . '/vendor/autoload.php');
+            $this->runLocked();
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * Execute one provisioning operation while the shared lock is held.
+     *
+     * @return void
+     * @throws RuntimeException If a provisioning step fails.
+     */
+    private function runLocked(): void
+    {
+        $root = $this->root;
         $isInstalled = $this->isInstalled;
         $action = $this->payload['action'];
+        if ($action === 'prepare-agent') {
+            $this->prepareAgentVolume();
+            return;
+        }
         if ($action === 'build-config') {
             $this->buildConfig();
             return;
+        }
+        if (!empty($this->payload['agent'])) {
+            $this->agentResources();
+        }
+        if (!empty($this->payload['requireInitialized'])) {
+            $requiredFiles = [
+                '.ssdev-initialized',
+                '.ssdev-base-composer.json',
+                'composer.json',
+                'vendor/autoload.php',
+            ];
+            $missing = array_values(array_filter($requiredFiles, function (string $file) use ($root): bool {
+                return !is_file($root . '/' . $file);
+            }));
+            if ($missing !== []) {
+                throw new RuntimeException(
+                    'The Silverstripe instance is not initialized (missing ' . implode(', ', $missing) . ').'
+                );
+            }
         }
 
         // Resolve the source before touching the managed volume, including on retries.
@@ -80,6 +142,9 @@ final class ModuleProvisioning
         }
 
         $this->prepareInstallation();
+        if (!empty($this->payload['agent'])) {
+            $this->agentResources();
+        }
         $this->updateDependencies();
         $this->runCommand(['composer', 'vendor-expose', 'symlink'], $this->root);
         $this->syncResources();
@@ -87,7 +152,179 @@ final class ModuleProvisioning
             $this->prepareAssets();
         }
         $this->writeInitializationMarker();
-        $this->syncApp();
+        if (empty($this->payload['preserveModuleApp'])) {
+            $this->syncApp();
+        }
+        if (!empty($this->payload['agent']) && (!$isInstalled || $action === 'update')) {
+            $this->prepareUpdatedAgentFiles();
+        }
+    }
+
+    /**
+     * Make the managed instance writable by the non-root agent and webserver group.
+     *
+     * The agent joins GID 33 through its Compose service. Setgid directories keep
+     * newly created files in that group. Symlinks are deliberately not followed.
+     *
+     * @return void
+     * @throws RuntimeException If the instance or its permissions cannot be prepared.
+     */
+    private function prepareAgentVolume(): void
+    {
+        if (!is_dir($this->root)) {
+            throw new RuntimeException('The managed Silverstripe instance is missing.');
+        }
+        $this->prepareAgentPaths($this->agentPaths());
+    }
+
+    /**
+     * Prepare Composer-generated files without changing unrelated user assets.
+     *
+     * @return void
+     * @throws RuntimeException If an owned path cannot be prepared.
+     */
+    private function prepareUpdatedAgentFiles(): void
+    {
+        $this->prepareAgentPaths($this->agentPaths());
+    }
+
+    /**
+     * List only paths the non-root agent needs to manage or replace.
+     *
+     * @return list<string> Managed Composer, vendor, and Silverstripe resource paths.
+     */
+    private function agentPaths(): array
+    {
+        $root = $this->root;
+        $resources = $this->agentResources();
+        $paths = [
+            $root,
+            $root . '/composer.json',
+            $root . '/composer.lock',
+            $root . '/.ssdev-initialized',
+            $root . '/.ssdev-base-composer.json',
+            $root . '/.ssdev-dev-app',
+            $root . '/.ssdev-composer-candidate.json',
+            $root . '/.ssdev-composer-candidate.lock',
+            $root . '/.ssdev-provision.lock',
+        ];
+        $vendor = $root . '/vendor';
+        if (is_dir($vendor) && !is_link($vendor)) {
+            $paths[] = $vendor;
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($vendor, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST
+            );
+            foreach ($iterator as $path => $info) {
+                if (!$info->isLink()) {
+                    $paths[] = $path;
+                }
+            }
+        }
+        if ($resources !== null && is_dir($resources) && !is_link($resources)) {
+            $paths[] = $resources;
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($resources, FilesystemIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST
+            );
+            foreach ($iterator as $path => $info) {
+                if (!$info->isLink()) {
+                    $paths[] = $path;
+                }
+            }
+        }
+        return array_values(array_unique($paths));
+    }
+
+    /**
+     * Return the resource path after validating agent filesystem boundaries.
+     *
+     * @return string|null Null before the managed Composer configuration exists.
+     * @throws RuntimeException If resources overlap assets or public is a symlink.
+     */
+    private function agentResources(): ?string
+    {
+        $root = $this->root;
+        if (!is_file($root . '/composer.json')) {
+            return null;
+        }
+        $public = $root . '/public';
+        if (is_link($public)) {
+            throw new RuntimeException('Cannot prepare agent resources: public is a symlink.');
+        }
+        $resourcesDir = $this->resourcesDir();
+        $resources = $public . '/' . $resourcesDir;
+        $resourcesRealPath = realpath($resources);
+        $assetsRealPath = realpath($public . '/assets');
+        if (strcasecmp($resourcesDir, 'assets') === 0
+            || ($resourcesRealPath !== false && $resourcesRealPath === $assetsRealPath)) {
+            throw new RuntimeException('Cannot prepare agent resources in public/assets.');
+        }
+        return $resources;
+    }
+
+    /**
+     * Prepare managed paths for the agent without requiring group membership.
+     *
+     * Root can assign GID 33. A non-root owner can instead grant its own user
+     * read/write access; the agent uses the same host UID on Linux. Files owned
+     * by another user must already be writable through GID 33 or provisioning
+     * fails rather than silently leaving the agent unable to update them.
+     *
+     * @param list<string> $paths Paths to prepare.
+     * @return void
+     * @throws RuntimeException If a path cannot be prepared.
+     */
+    private function prepareAgentPaths(array $paths): void
+    {
+        $currentUser = function_exists('posix_geteuid') ? posix_geteuid() : null;
+        foreach ($paths as $path) {
+            if (is_link($path) || !file_exists($path)) {
+                continue;
+            }
+            $stat = lstat($path);
+            if ($stat === false) {
+                throw new RuntimeException('Unable to inspect permissions for ' . $path);
+            }
+            $directory = is_dir($path);
+            $permissions = $stat['mode'] & 07777;
+            // A sticky managed root prevents the agent from replacing Composer
+            // metadata owned by the webserver user. It is not needed for this
+            // private runtime volume; clear it only for agent preparation.
+            if ($path === $this->root && $directory && ($permissions & 01000)) {
+                $mode = $permissions & 06777;
+                if (!@chmod($path, $mode)) {
+                    throw new RuntimeException('Unable to prepare the managed agent root.');
+                }
+                $permissions = $mode;
+            }
+            $groupRequired = $directory ? 02070 : 0060;
+            $owner = $currentUser !== null && $currentUser !== 0 && $stat['uid'] === $currentUser;
+            if (!$owner && $stat['gid'] === 33 && ($permissions & $groupRequired) === $groupRequired) {
+                continue;
+            }
+            if ($owner) {
+                $ownerRequired = $directory ? 0700 : 0600;
+                $mode = $permissions | $ownerRequired;
+                if ($stat['gid'] === 33) {
+                    $mode |= $directory ? 0070 : 0060;
+                }
+                if ($mode !== $permissions && !@chmod($path, $mode)) {
+                    throw new RuntimeException('Unable to prepare permissions for ' . $path);
+                }
+                continue;
+            }
+            if ($currentUser !== null && $currentUser !== 0) {
+                throw new RuntimeException('Unable to prepare agent permissions for another user\'s path: ' . $path);
+            }
+            if ($stat['gid'] !== 33 && !@chgrp($path, 33)) {
+                throw new RuntimeException('Unable to assign the agent group to ' . $path);
+            }
+            $mode = $permissions | $groupRequired;
+            if ($mode !== $permissions && !@chmod($path, $mode)) {
+                throw new RuntimeException('Unable to prepare permissions for ' . $path);
+            }
+        }
     }
 
     /**
@@ -380,6 +617,22 @@ final class ModuleProvisioning
     }
 
     /**
+     * Read and validate the managed root's Silverstripe resources directory.
+     *
+     * @return string
+     * @throws RuntimeException If the configured directory is invalid.
+     */
+    private function resourcesDir(): string
+    {
+        $rootComposer = json_decode(file_get_contents($this->root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
+        $resourcesDir = $rootComposer['extra']['resources-dir'] ?? '_resources';
+        if (!is_string($resourcesDir) || !preg_match('/^[_\-a-z0-9]+$/i', $resourcesDir)) {
+            throw new RuntimeException('Invalid Silverstripe resources directory.');
+        }
+        return $resourcesDir;
+    }
+
+    /**
      * Expose the module's configured resources in the managed instance.
      *
      * @return void
@@ -410,12 +663,7 @@ final class ModuleProvisioning
         }
 
         $relativePath = substr($installedParent . '/' . basename($installedPath), strlen($realRoot) + 1);
-        $rootComposer = json_decode(file_get_contents($root . '/composer.json'), true, 512, JSON_THROW_ON_ERROR);
-        $resourcesDir = $rootComposer['extra']['resources-dir'] ?? '_resources';
-        if (!is_string($resourcesDir) || !preg_match('/^[_\-a-z0-9]+$/i', $resourcesDir)) {
-            throw new RuntimeException('Invalid Silverstripe resources directory.');
-        }
-        $publicRoot = $realRoot . '/public/' . $resourcesDir;
+        $publicRoot = $realRoot . '/public/' . $this->resourcesDir();
         // Vendor Plugin resolves the package symlink before stripping the project root.
         $wrongRoot = $publicRoot . '/' . trim(substr(realpath($moduleRoot), strlen($realRoot)), '/\\');
         $folders = $module['extra']['expose'];
@@ -564,7 +812,9 @@ final class ModuleProvisioning
     private function ensureInstalled(): void
     {
         $this->syncResources();
-        $this->syncApp();
+        if (empty($this->payload['preserveModuleApp'])) {
+            $this->syncApp();
+        }
     }
 
     /**
@@ -582,6 +832,8 @@ final class ModuleProvisioning
         $baseComposer = $root . '/.ssdev-base-composer.json';
         $appLink = $root . '/dev-app';
         $appOwner = $root . '/.ssdev-dev-app';
+        $preserveApp = !empty($payload['preserveModuleApp'])
+            && (is_link($appLink) || file_exists($appOwner));
         if (!$isInstalled && is_file($marker)) {
             throw new RuntimeException('The initialized module instance is incomplete; restore its missing files, or use ssdev down -v to reset it explicitly.');
         }
@@ -594,12 +846,40 @@ final class ModuleProvisioning
                 }
             }
             foreach (scandir($root) as $entry) {
-                if ($entry !== '.' && $entry !== '..') {
+                if ($entry !== '.' && $entry !== '..' && $entry !== '.ssdev-provision.lock'
+                    && !($preserveApp && ($entry === 'dev-app' || $entry === '.ssdev-dev-app'))) {
                     $this->removePath($root . '/' . $entry);
                 }
             }
             $recipe = $payload['recipe'];
-            $this->runCommand(['composer', 'create-project', '--no-install', '--no-interaction', $recipe, '.'], $root);
+            $temporary = $root . '/.ssdev-create-project-' . bin2hex(random_bytes(8));
+            if (!mkdir($temporary, 0700)) {
+                throw new RuntimeException('Unable to create a temporary project directory.');
+            }
+            // Composer cannot use `.` as its target: it tries to remove that directory.
+            // Create a named child so the active lock remains untouched in the root.
+            $project = $temporary . '/project';
+            $this->runCommand(['composer', 'create-project', '--no-install', '--no-interaction', $recipe, 'project'], $temporary);
+            foreach (scandir($project) as $entry) {
+                if ($entry === '.' || $entry === '..') {
+                    continue;
+                }
+                $source = $project . '/' . $entry;
+                if ($entry === '.ssdev-provision.lock') {
+                    $this->removePath($source);
+                    continue;
+                }
+                if ($preserveApp && ($entry === 'dev-app' || $entry === '.ssdev-dev-app')) {
+                    $this->removePath($source);
+                    continue;
+                }
+                if (!rename($source, $root . '/' . $entry)) {
+                    throw new RuntimeException('Unable to move the initialized project into the managed volume.');
+                }
+            }
+            if (!rmdir($project) || !rmdir($temporary)) {
+                throw new RuntimeException('Unable to remove the temporary project directory.');
+            }
             if (!is_file($root . '/composer.json') || !copy($root . '/composer.json', $baseComposer)) {
                 throw new RuntimeException('Unable to retain the recipe composer.json.');
             }

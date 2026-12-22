@@ -9,6 +9,7 @@ const print = require('./print');
 const updateModuleDeps = require('./updateModuleDeps');
 const url = require('./url');
 const ports = require('./ports');
+const agent = require('./agent');
 
 module.exports = {
   serve,
@@ -20,6 +21,7 @@ module.exports = {
   print,
   init,
   updateModuleDeps,
+  agent,
   url,
   ports,
 };

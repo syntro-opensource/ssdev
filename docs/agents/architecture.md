@@ -4,16 +4,16 @@
 
 - `cli.js` is the executable entry point. It defines yargs options and commands, loads the `ssdev` package configuration, and proxies command exit statuses.
 - `commands/index.js` exports the command handlers. Most handlers use `docker/withComposeConfig.js` to discover the current instance and build a Compose configuration.
-- `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`.
+- `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`. Coding-agent commands add a dedicated `agent` service with mode-specific mounts, working directory, and a `host` dependency; module agents also receive the container-internal dependency updater.
 - `docker/withComposeConfig.js` handles instance discovery, Compose project selection, agent-mode overrides, and temporary-file cleanup.
 - `docker/execComposeWithTTY/` spawns `docker compose`, inherits standard streams, and can return exit codes and signals to the CLI.
-- `docker/instance.js` finds instances through Compose labels and the working-directory label, then inspects published ports and formats URLs.
+- `docker/instance.js` finds instances through Compose ownership/mode labels and the real working-directory path, ignores unrelated Compose projects before ambiguity checks, rejects another directory's project, then inspects published ports and formats URLs. Labels distinguish user/agent instances from project/module development mode. When mode metadata is absent, the previous project-name detection determines agent mode while ownership and canonical path are still validated; unlabeled legacy projects also require their effective Compose name to match. An ownership marker alone never implies agent mode.
 
 ## Lifecycle
 
 `commands/serve.js` takes a per-directory lock, ensures module provisioning, starts the host service, and prints the discovered web URL. `run` also ensures provisioning but uses a fresh container; `exec` requires an already running container. `down` can discover stopped instances and optionally remove volumes.
 
-Module provisioning is implemented by `commands/moduleProvisioning.js` and `commands/moduleProvisioning.php`. The JavaScript side validates options and passes a base64-encoded JSON payload to PHP through `docker compose run`.
+Module provisioning is implemented by `commands/moduleProvisioning.js` and `commands/moduleProvisioning.php`. The JavaScript side validates options and passes a base64-encoded JSON payload to PHP through `docker compose run`. PHP serializes host and agent provisioning with `.ssdev-provision.lock`; startup serialization in `docker/withInstanceLock.js` is separate and is not held for an agent session.
 
 ## Agent isolation
 

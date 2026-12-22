@@ -6,12 +6,14 @@
 | `down` | `commands/down.js` | Allows stopped-instance discovery; `-v`/`--volumes` removes volumes. |
 | `run` | `commands/run.js`, `commands/executeCommand.js` | Ensures provisioning and runs with `--rm` in a fresh container. |
 | `exec` | `commands/exec.js`, `commands/executeCommand.js` | Requires a running instance and executes in that container. |
+| `agent <name> [args..]` | `commands/agent.js`, `docker/getRootComposeFile/agentService.js` | Adds an `agent` Compose service depending on `host`, ensures module provisioning, and forwards agent arguments/status. |
 | `url` | `commands/url.js` | Requires a running instance and prints the selected web URL. |
 | `ports` | `commands/ports.js` | Requires a running instance and prints host/database bindings. |
 | `print` | `commands/print.js` | Prints the generated default Compose YAML without starting anything. |
 | `pull`, `build` | `commands/pull.js`, `commands/build.js` | Pull or build all configured services. |
 | `init` | `commands/init.js` | Runs Composer `create-project` in the selected container. |
-| `update-module-deps` | `commands/updateModuleDeps.js` | No-op in project mode; requests an `update` provisioning action in module mode. |
+| `update-module-deps` | `commands/updateModuleDeps.js` | Host-side no-op in project mode; requests an `update` provisioning action in module mode. |
+| `ssdev-update-module-deps` (inside module agents) | `docker/agents/ssdev-update-module-deps.js` | Updates the mounted Silverstripe instance without host Docker access; refuses outside module-mode agents. |
 
 `run` and `exec` pass commands after `--` to Docker Compose. `cli.js` forwards their exit codes and signals without adding an ssdev error message for the child command. Provisioning or instance-discovery failures are reported by ssdev before the child command starts.
 

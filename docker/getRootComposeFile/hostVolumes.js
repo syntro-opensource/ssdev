@@ -7,7 +7,7 @@ const os = require('os');
  * @param  {object} args the arguments from the cli
  * @return {object}      the volume list with the 'volumes' key
  */
-function hostVolumes(args) { // eslint-disable-line no-unused-vars
+function hostVolumes(args, { includeHostUser = true } = {}) { // eslint-disable-line no-unused-vars
   const moduleMode = args.mode === 'module';
   const volumes = moduleMode
     ? {
@@ -30,7 +30,7 @@ function hostVolumes(args) { // eslint-disable-line no-unused-vars
         '${PWD}:/var/www/html', // eslint-disable-line no-template-curly-in-string
       ],
     };
-  if (os.platform() !== 'darwin' && os.platform() !== 'win32') {
+  if (includeHostUser && os.platform() !== 'darwin' && os.platform() !== 'win32') {
     volumes.volumes = [
       ...volumes.volumes,
       '/etc/passwd:/etc/passwd:ro',

@@ -5,12 +5,17 @@
 `commands/moduleProvisioning.js` is a no-op outside module mode. In module mode it validates configuration and invokes `commands/moduleProvisioning.php` through the host container with an `ensure` or `update` action.
 
 - `serve` and `run` request `ensure` before using the instance.
-- `update-module-deps` requests `update`; normal startup does not update dependencies.
+- The host `update-module-deps` command requests `update`; normal startup does not update dependencies.
+- `agent <name>` requests `ensure`, prepares the module volume for the non-root agent, and starts an `agent` Compose service depending on `host`.
+- Inside a module-mode agent, `ssdev-update-module-deps` requests the same `update` action using the mounted module checkout and `module_data` volume. It refuses outside module-mode agents and does not require host Docker access. It re-reads `package.json` for every update, applies explicit CLI overrides, supports a missing `package.json`, and requires an initialized instance.
+- Fresh initialization runs Composer in a named `project` child of a temporary directory inside the managed volume, then moves all files, including dotfiles, into the root. The active `.ssdev-provision.lock` is never removed or replaced, and Composer never receives a non-empty target.
+- Host and agent provisioning share the `.ssdev-provision.lock` `flock()` around initialization, updates, and permission preparation. The lock is released in `finally` or by process termination and is never held for the whole agent session.
+- The agent receives read-only mounts of the current PHP provisioner, configuration helper, and updater. This keeps provisioning compatible with the installed ssdev version instead of relying on the mutable `latest` image tag.
 - `exec`, `print`, `pull`, `build`, and `down` do not provision the module instance.
 
 ## Storage and mounts
 
-The module checkout is bind-mounted at `/workspace/module`. The generated Silverstripe instance is stored in the persistent `module_data` volume at `/var/www/html`; the database uses `db_data`.
+The module checkout is bind-mounted at `/workspace/module`. The generated Silverstripe instance is stored in the persistent `module_data` volume at `/var/www/html`; the database uses `db_data`. Module-mode agents receive both mounts, with `/workspace/module` as their working directory. The host prepares `module_data` for the agent's supplementary GID 33 so the non-root agent can update the instance. Agent preparation clears the managed root's sticky bit, which otherwise prevents replacing webserver-owned Composer files. After dependency updates, only managed Composer metadata, `vendor/` paths, and the configured Silverstripe resources directory are prepared again; resource symlinks are not followed. Configurations resolving to `public/assets` and symlinked `public` directories are rejected before recursive permission changes, and unrelated assets and the managed `dev-app` link are preserved. Agent services retain the Silverstripe environment variables while excluding Apache-specific settings and host passwd mounts. Linux agents use the host UID/GID and do not receive the host `/etc/passwd`, Docker socket, or home directory. A root Linux host is rejected because it cannot guarantee writable bind mounts for the non-root agent.
 
 `/var/www/html` is exclusively ssdev-managed in module mode. Do not override its mount or add mounts beneath it: provisioning and recovery can recursively remove their contents. Keep `/workspace/module` separate and intact. See [Module development](../developer/modules.md) for the complete user workflow and development-app layout.
 

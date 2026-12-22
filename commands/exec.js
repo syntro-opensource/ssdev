@@ -8,8 +8,8 @@ const executeCommand = require('./executeCommand');
  * @return {void}
  */
 function exec(args) {
-  return withComposeConfig({ ...args, requireRunning: true }, (config) => (
-    executeCommand('exec', args, config)
+  return withComposeConfig({ ...args, requireRunning: true }, (config, effectiveArgs = args) => (
+    executeCommand('exec', effectiveArgs, config)
   ));
 }
 module.exports = exec;

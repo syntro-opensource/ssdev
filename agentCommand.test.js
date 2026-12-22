@@ -1,0 +1,267 @@
+/* eslint-env jest */
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const YAML = require('yaml');
+
+const cli = path.join(__dirname, 'cli.js');
+const agentProjectName = require('./docker/agentProjectName');
+
+function fixture(mode = 'project') {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-command-'));
+  const binDirectory = path.join(directory, 'bin');
+  const callsFile = path.join(directory, 'docker-calls.jsonl');
+  fs.mkdirSync(binDirectory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-command-test',
+    ssdev: { mode, 'module-deps': { 'phpunit/phpunit': '^11' } },
+  }));
+  fs.writeFileSync(path.join(binDirectory, 'docker'), [
+    '#!/usr/bin/env node',
+    "const fs = require('fs');",
+    "if (process.argv[2] === 'ps') {",
+    '  if (process.env.SSDEV_INSTANCE_ROW) console.log(process.env.SSDEV_INSTANCE_ROW);',
+    '  process.exit(0);',
+    '}',
+    'const args = process.argv.slice(2);',
+    'fs.appendFileSync(process.env.SSDEV_DOCKER_CALLS, JSON.stringify(args) + \'\\n\');',
+    "if (args.includes('run') && args.includes('agent')) {",
+    "  const file = args[args.indexOf('-f') + 1];",
+    '  fs.copyFileSync(file, process.env.SSDEV_DOCKER_CALLS + \'.compose\');',
+    '}',
+    "if (args.includes('php') && args.includes('--no-deps')) {",
+    "  const index = args.indexOf('php');",
+    "  fs.appendFileSync(process.env.SSDEV_DOCKER_CALLS + '.payloads', args[index + 3] + '\\n');",
+    '  process.exit(Number(process.env.SSDEV_PROVISION_EXIT || 0));',
+    '}',
+    'process.exit(Number(process.env.SSDEV_DOCKER_EXIT || 0));',
+  ].join('\n'), { mode: 0o755 });
+  return {
+    directory,
+    env: {
+      ...process.env,
+      PATH: `${binDirectory}:${process.env.PATH}`,
+      SSDEV_DOCKER_CALLS: callsFile,
+    },
+    calls: () => (fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf8').trim().split('\n')
+      .filter(Boolean)
+      .map(JSON.parse) : []),
+    payloads: () => (fs.existsSync(`${callsFile}.payloads`)
+      ? fs.readFileSync(`${callsFile}.payloads`, 'utf8').trim().split('\n').filter(Boolean)
+        .map((payload) => JSON.parse(Buffer.from(payload, 'base64').toString('utf8'))) : []),
+  };
+}
+
+function run(directory, env, command, args, options = {}) {
+  return spawnSync(process.execPath, [command, ...args], {
+    cwd: directory, encoding: 'utf8', env, input: '', ...options,
+  });
+}
+
+function runWithTty(directory, env, args) {
+  const preload = path.join(directory, 'tty.js');
+  fs.writeFileSync(preload, 'Object.defineProperty(process.stdin, "isTTY", { value: true });');
+  return spawnSync(process.execPath, ['--require', preload, cli, ...args], {
+    cwd: directory, encoding: 'utf8', env, input: '',
+  });
+}
+
+test('runs an interactive agent in its own Compose service', () => {
+  const { directory, env, calls } = fixture();
+  try {
+    const result = runWithTty(directory, env, ['agent', 'copilot']);
+    expect(result.status).toBe(0);
+    expect(calls()).toHaveLength(1);
+    const args = calls()[0];
+    expect(args).toContain(agentProjectName(directory));
+    expect(args.slice(args.indexOf('run'))).toEqual([
+      'run', '--rm', 'agent', 'copilot',
+    ]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('reuses an existing regular instance for an agent', () => {
+  const { directory, env, calls } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  const directoryReal = fs.realpathSync(directory);
+  const row = [
+    'website', 'host', agentProjectName(directoryReal), directoryReal, 'user', 'project',
+  ].join('\t');
+  try {
+    const result = runWithTty(directory, { ...env, SSDEV_INSTANCE_ROW: row }, ['agent', 'copilot']);
+    expect(result.status).toBe(0);
+    expect(calls()).toHaveLength(1);
+    expect(calls()[0]).toContain('website');
+    expect(calls()[0]).not.toContain(agentProjectName(directoryReal));
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.agent.labels['com.syntro.ssdev.mode']).toBe('user');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ['direct', ['agent', 'copilot', '--prompt', 'implement the feature']],
+  ['after --', ['agent', 'copilot', '--', '--prompt', 'implement the feature']],
+])('passes unattended agent arguments %s and forwards its exit status', (label, agentArgs) => {
+  const { directory, env, calls } = fixture();
+  try {
+    const result = runWithTty(directory, { ...env, SSDEV_DOCKER_EXIT: '23' }, agentArgs);
+    expect(result.status).toBe(23);
+    const args = calls()[0];
+    expect(args).not.toContain('-T');
+    expect(args.slice(-4)).toEqual(['agent', 'copilot', '--prompt', 'implement the feature']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('disables the TTY only when stdin is not interactive', () => {
+  const { directory, env, calls } = fixture();
+  try {
+    const result = run(directory, env, cli, ['agent', 'copilot', '--prompt', 'implement the feature']);
+    expect(result.status).toBe(0);
+    expect(calls()[0]).toContain('-T');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ['--tty', false],
+  ['--no-tty', true],
+])('honors explicit %s without forwarding it to the agent', (flag, noTty) => {
+  const { directory, env, calls } = fixture();
+  try {
+    const result = run(directory, env, cli, ['agent', 'pi', flag]);
+    expect(result.status).toBe(0);
+    expect(calls()[0].includes('-T')).toBe(noTty);
+    expect(calls()[0].slice(-2)).toEqual(['agent', 'pi']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('accepts dotted global dependency overrides without consuming native agent arguments', () => {
+  const {
+    directory, env, calls, payloads,
+  } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  try {
+    const result = run(directory, env, cli, [
+      '--mode', 'module', '--module-deps.example/global=^2',
+      '--module-deps.example/other', '^3',
+      'agent', 'pi', '--module-deps.example/native-before=^4', '--', '--module-deps.example/native-after=^3',
+    ]);
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(JSON.parse(compose.services.agent.environment.SSDEV_MODULE_CLI_OVERRIDES)).toEqual({
+      moduleDepsDotted: { 'example/global': '^2', 'example/other': '^3' },
+    });
+    expect(payloads()[0].moduleDeps).toEqual({
+      'phpunit/phpunit': '^11', 'example/global': '^2', 'example/other': '^3',
+    });
+    const agentArgs = calls().find((args) => args.includes('agent'));
+    expect(agentArgs.slice(-2)).toEqual([
+      '--module-deps.example/native-before=^4', '--module-deps.example/native-after=^3',
+    ]);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('does not consume native ssdev-style options after the agent command', () => {
+  const {
+    directory, env, calls, payloads,
+  } = fixture('module');
+  const nativeArgs = [
+    '--module-deps', '{"example/native":"^5"}',
+    '--recipe', 'native/recipe:^1',
+    '--module-app', 'native-app',
+    '--prompt', 'review',
+  ];
+  try {
+    const result = runWithTty(directory, env, ['agent', 'pi', ...nativeArgs]);
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(payloads()[0].moduleDeps).toEqual({ 'phpunit/phpunit': '^11' });
+    expect(payloads()[0].recipe).not.toBe('native/recipe:^1');
+    const agentArgs = calls().find((args) => args.includes('agent'));
+    expect(agentArgs.slice(-nativeArgs.length)).toEqual(nativeArgs);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('does not confuse an agent option value with the agent command', () => {
+  const { directory, env, calls } = fixture();
+  try {
+    const result = run(directory, env, cli, [
+      '--module-app', 'agent', '--module-deps.example/global=^2', 'agent', 'pi',
+    ]);
+    expect(result.status).toBe(0);
+    expect(calls().find((args) => args.includes('agent')).slice(-2)).toEqual(['agent', 'pi']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('passes explicit module CLI overrides to the agent container', () => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  try {
+    const result = run(directory, env, cli, [
+      '--mode', 'module',
+      '--recipe', 'example/cli-recipe:^1',
+      '--module-deps', '{"example/cli":"^2"}',
+      '--module-app', 'cli-app',
+      'agent', 'pi', '--', '--prompt', 'review',
+    ]);
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    const { environment } = compose.services.agent;
+    expect(JSON.parse(environment.SSDEV_MODULE_CLI_OVERRIDES)).toEqual({
+      recipe: 'example/cli-recipe:^1',
+      moduleDeps: { 'example/cli': '^2' },
+      moduleApp: 'cli-app',
+    });
+    expect(JSON.parse(environment.SSDEV_MODULE_CONFIG).recipe).toBe('example/cli-recipe:^1');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('warns that Git worktree metadata is not mounted into the agent', () => {
+  const { directory, env } = fixture();
+  try {
+    fs.writeFileSync(path.join(directory, '.git'), 'gitdir: /tmp/main/.git/worktrees/agent\n');
+    const result = runWithTty(directory, env, ['agent', 'copilot']);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toContain('Git worktree detected');
+    expect(result.stderr).toContain('Git commands');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('ensures existing module provisioning before starting the agent', () => {
+  const {
+    directory, env, calls, payloads,
+  } = fixture('module');
+  try {
+    const result = run(directory, env, cli, ['agent', 'pi', 'review the module']);
+    expect(result.status).toBe(0);
+    expect(calls()).toHaveLength(3);
+    expect(payloads()[0].action).toBe('ensure');
+    expect(payloads()[0].moduleDeps).toEqual({ 'phpunit/phpunit': '^11' });
+    expect(payloads()[1].action).toBe('prepare-agent');
+    const agentArgs = calls()[2];
+    expect(agentArgs).not.toContain('--no-deps');
+    expect(agentArgs.slice(-3)).toEqual(['agent', 'pi', 'review the module']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});

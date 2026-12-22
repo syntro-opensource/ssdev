@@ -30,10 +30,11 @@ Use `npx ssdev --help` to try ssdev without a global installation. For a standal
 | `ssdev down` | Stop the environment; `-v` also removes volumes. |
 | `ssdev run -- <command>` | Run a command in a fresh container. |
 | `ssdev exec -- <command>` | Run a command in the running host container. |
+| `ssdev agent <pi\|copilot\|opencode> [-- <args>]` | Run a coding agent interactively or unattended. |
 | `ssdev build` / `ssdev pull` | Build or pull container images. |
 | `ssdev print` | Print the generated Compose configuration. |
 | `ssdev init <path>` | Create a Silverstripe project with Composer. |
-| `ssdev update-module-deps` | Synchronize module-mode Composer dependencies. |
+| `ssdev update-module-deps` | Synchronize module-mode Composer dependencies from the host. |
 
 ## Topics
 
@@ -44,4 +45,5 @@ Use `npx ssdev --help` to try ssdev without a global installation. For a standal
 - [Module development](modules.md): module mode, development apps, and workflows.
 - [Executing tests](testing.md): PHPUnit, PHPStan, and other tools.
 - [Agent mode and parallel worktrees](agent-mode.md): isolated environments.
+- [Coding agent containers](coding-agents.md): isolated Pi, Copilot, and OpenCode images.
 - [Operating system prerequisites](os/): macOS, Linux, and Windows notes.

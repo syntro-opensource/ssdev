@@ -189,7 +189,7 @@ ssdev up
 # Run a development tool
 ssdev run -- vendor/bin/phpstan analyse /workspace/module/src
 
-# Update dependencies
+# Update dependencies from the host
 ssdev update-module-deps
 
 # Stop the environment
@@ -201,8 +201,10 @@ ssdev up
 ```
 
 `up`, `serve`, and `run` ensure the instance has been initialized before using
-it. ssdev creates a completion marker only after Composer dependency installation
-and resource exposure succeed. Later starts reuse the instance without reinstalling
+it. Fresh initialization uses a temporary named Composer target inside the
+managed volume and moves all project files, including dotfiles, into place while
+preserving the shared provisioning lock. ssdev creates a completion marker only
+after Composer dependency installation and resource exposure succeed. Later starts reuse the instance without reinstalling
 dependencies. They also repair resource links created at the wrong path by older
 versions of ssdev. If the correct resource path contains an unrelated file or link,
 ssdev reports a conflict rather than replacing it. `exec` still requires a running
@@ -222,9 +224,21 @@ cache flushing automatically.
 
 The managed application's dependencies live in a Docker volume, so editors such
 as VS Code with Intelephense cannot resolve framework classes like
-`SilverStripe\ORM\DataObject`, and coding agents limited to the workspace cannot
-read their implementations. For local development, run a second Composer install
-in the module repository from the module checkout:
+`SilverStripe\ORM\DataObject` from the module checkout alone. Coding agents
+started with `ssdev agent <name>` in module mode also receive the managed
+instance at `/var/www/html` and can run `ssdev-update-module-deps` inside their
+container to update it without host Docker access. Agent preparation clears the
+managed root's sticky bit so the non-root agent can replace Composer metadata;
+only managed Composer metadata, `vendor/` paths, and the configured Silverstripe
+resources directory are changed, without following resource symlinks or changing
+unrelated assets. The container command reads the current module `package.json` on every
+update, honors explicit CLI overrides, and preserves a managed development-app
+link when a module has no `package.json` and no explicit `module-app` override.
+Host-side provisioning follows the same rule.
+It requires an initialized instance and uses the same provisioning lock and
+post-update permission preparation as host provisioning. For local IDE
+development, run a second Composer install in the module repository from the
+module checkout:
 
 ```sh
 ssdev up
@@ -267,6 +281,8 @@ new dependency set.
 - Updating dependencies can update any package within its allowed constraints.
 - The module's development-only Composer settings are not imported into the
   generated project.
+- Git worktrees are isolated by ssdev, but their `.git` metadata is not mounted
+  into coding agents; use a regular checkout for Git commands inside an agent.
 
 The module itself remains independent of ssdev and its repository structure does
 not need to change when developers use another environment.
