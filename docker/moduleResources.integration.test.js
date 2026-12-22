@@ -29,7 +29,7 @@ integration.each(['_resources', 'resources-test'])(
     fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
       '#!/bin/sh',
       'if [ "$1" = create-project ]; then',
-      '  cp /fixture/base.json composer.json',
+      '  mkdir project; cp /fixture/base.json project/composer.json',
       'else',
       '  exec /usr/bin/composer "$@"',
       'fi',

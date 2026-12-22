@@ -405,3 +405,156 @@ test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }, 600000);
+
+integration('real Docker provisions a fresh module with Composer and updates it as the agent', () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-fresh-')));
+  const volume = `${agentProjectName(directory)}_module_data`;
+  const fixture = path.join(directory, 'fixture');
+  const bin = path.join(fixture, 'bin');
+  const recipe = path.join(fixture, 'recipe');
+  const dependencyV1 = path.join(fixture, 'dependency-v1');
+  const dependencyV2 = path.join(fixture, 'dependency-v2');
+  [bin, recipe, dependencyV1, dependencyV2, path.join(directory, 'development', 'app')]
+    .forEach((folder) => fs.mkdirSync(folder, { recursive: true }));
+  const writeJson = (file, value) => fs.writeFileSync(file, JSON.stringify(value));
+  writeJson(path.join(directory, 'package.json'), {
+    ssdev: {
+      mode: 'module',
+      recipe: 'example/recipe:^1',
+      'module-deps': { 'example/dependency': '^1' },
+      'module-app': 'development/app',
+    },
+  });
+  writeJson(path.join(directory, 'composer.json'), { name: 'ssdev/test-module' });
+  writeJson(path.join(recipe, 'composer.json'), {
+    name: 'example/recipe',
+    version: '1.0.0',
+    description: 'Offline ssdev integration fixture',
+    require: { php: '>=8.1' },
+    repositories: [
+      {
+        type: 'path', url: '/fixture/dependency-v1', canonical: false, options: { symlink: true },
+      },
+      {
+        type: 'path', url: '/fixture/dependency-v2', canonical: false, options: { symlink: true },
+      },
+      { packagist: false },
+    ],
+  });
+  fs.mkdirSync(path.join(recipe, '.recipe-hidden'));
+  fs.writeFileSync(path.join(recipe, '.recipe-hidden', 'file'), 'hidden recipe file');
+  [dependencyV1, dependencyV2].forEach((dependency, index) => {
+    const version = index === 0 ? '1.0.0' : '2.0.0';
+    writeJson(path.join(dependency, 'composer.json'), {
+      name: 'example/dependency',
+      version,
+      autoload: { 'psr-4': { 'Example\\Dependency\\': 'src/' } },
+    });
+    fs.mkdirSync(path.join(dependency, 'src'));
+    fs.writeFileSync(path.join(dependency, 'src', 'Dependency.php'), `<?php
+namespace Example\\Dependency;
+class Dependency { public const VERSION = '${version}'; }
+`);
+  });
+  const environment = {
+    PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    HOME: '/fixture/home',
+    COMPOSER_CACHE_DIR: '/tmp/ssdev-composer-cache',
+    COMPOSER_DISABLE_NETWORK: '1',
+  };
+  const fixtureVolume = {
+    type: 'bind', source: fixture, target: '/fixture', read_only: true,
+  };
+  fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
+    services: {
+      host: { environment, volumes: [fixtureVolume] },
+      agent: {
+        image: 'syntrocontainer/ssdev-agent-base:latest',
+        entrypoint: ['/bin/sh'],
+        environment,
+        volumes: [fixtureVolume],
+        ...(typeof process.getuid === 'function'
+          ? { user: `${process.getuid()}:${process.getgid()}` } : {}),
+      },
+    },
+  }));
+  fs.writeFileSync(path.join(bin, 'composer'), [
+    '#!/bin/sh',
+    'set -eu',
+    'if [ "$1" = vendor-expose ]; then exit 0; fi',
+    'real=/usr/bin/composer',
+    'if [ -x /usr/local/bin/composer ]; then real=/usr/local/bin/composer; fi',
+    'if [ "$1" = create-project ]; then',
+    '  exec "$real" create-project --no-install --no-interaction \\',
+    '    --repository=\'{"type":"path","url":"/fixture/recipe","options":{"symlink":false}}\' \\',
+    '    --repository=\'{"packagist":false}\' "$4" "$5"',
+    'fi',
+    'exec "$real" "$@"',
+  ].join('\n'), { mode: 0o755 });
+  fs.writeFileSync(path.join(directory, 'pi'), `#!/bin/sh
+set -eu
+test "$(id -u)" -ne 0
+id -G | tr ' ' '\\n' | grep -qx 33
+test "$SS_DEFAULT_ADMIN_USERNAME" = admin
+test "$SS_DEFAULT_ADMIN_PASSWORD" = admin
+test "$SS_DATABASE_SERVER" = database
+test "$SS_DATABASE_NAME" = ss_default
+test "$SS_DATABASE_USERNAME" = root
+test "$SS_DATABASE_PASSWORD" = silverstripe
+test "$SS_ENVIRONMENT_TYPE" = dev
+test "$TZ" = Europe/Zurich
+test -f /var/www/html/.recipe-hidden/file
+assert_dependency() {
+  php -r '$j=json_decode(file_get_contents("/var/www/html/vendor/example/dependency/composer.json"), true); if (($j["version"] ?? "") !== $argv[1] || !is_file("/var/www/html/vendor/autoload.php")) exit(1); require "/var/www/html/vendor/autoload.php"; if (!class_exists("Example\\\\Dependency\\\\Dependency")) exit(1);' "$1"
+}
+assert_assets() {
+  test "$(stat -c '%a' /var/www/html/public/assets/existing)" = 755
+  test "$(stat -c '%a' /var/www/html/public/assets/existing/upload.txt)" = 644
+}
+set_dependency() {
+  php -r '$p=json_decode(file_get_contents("package.json"), true); $p["ssdev"]["module-deps"]["example/dependency"]=$argv[1]; file_put_contents("package.json", json_encode($p, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));' "$1"
+}
+assert_dependency 1.0.0
+assert_assets
+set_dependency '^fail'
+if ssdev-update-module-deps; then
+  echo 'failing dependency update unexpectedly succeeded' >&2
+  exit 1
+fi
+assert_dependency 1.0.0
+assert_assets
+set_dependency '^2'
+ssdev-update-module-deps
+assert_dependency 2.0.0
+assert_assets
+test -L /var/www/html/dev-app
+test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
+`, { mode: 0o755 });
+  try {
+    const up = run(process.execPath, [cli, 'up', '--agent'], directory);
+    expect({ status: up.status, stdout: up.stdout, stderr: up.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    const host = run('docker', ['ps', '--filter', `label=com.docker.compose.project.working_dir=${directory}`,
+      '--filter', 'label=com.docker.compose.service=host', '--format', '{{.ID}}'], directory);
+    expect(host.status).toBe(0);
+    const hostId = host.stdout.trim();
+    expect(hostId).not.toBe('');
+    const seed = run('docker', ['exec', hostId, 'sh', '-c',
+      'mkdir -p /var/www/html/public/assets/existing && printf keep > /var/www/html/public/assets/existing/upload.txt && chmod 755 /var/www/html/public/assets/existing && chmod g-s /var/www/html/public/assets/existing && chmod 644 /var/www/html/public/assets/existing/upload.txt'], directory);
+    expect(seed.status).toBe(0);
+    const result = run(process.execPath, [cli, 'agent', 'pi'], directory);
+    expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    const check = run('docker', ['exec', hostId, 'php', '-r',
+      '$j=json_decode(file_get_contents("/var/www/html/vendor/example/dependency/composer.json"), true); require "/var/www/html/vendor/autoload.php"; if (($j["version"] ?? "") !== "2.0.0" || !class_exists("Example\\\\Dependency\\\\Dependency")) exit(1);'], directory);
+    expect(check.status).toBe(0);
+    expect(run('docker', ['exec', hostId, 'sh', '-c',
+      'test -L /var/www/html/dev-app && test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app && test "$(stat -c \'%a\' /var/www/html/public/assets/existing/upload.txt)" = 644'], directory).status).toBe(0);
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    run('docker', ['volume', 'rm', volume], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 600000);

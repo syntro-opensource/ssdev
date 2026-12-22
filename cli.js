@@ -300,35 +300,36 @@ parser
   .pkgConf('ssdev')
   .middleware((argv) => {
     const overrides = cliOverrides(rawArgs, { command: 'agent', commandIndex: agentIndex });
-    if (overrides.recipe !== undefined) argv.recipe = overrides.recipe;
+    const result = {};
+    if (overrides.recipe !== undefined) result.recipe = overrides.recipe;
     if (overrides.moduleDeps !== undefined) {
       const moduleDeps = {
         ...overrides.moduleDeps,
         ...(overrides.moduleDepsDotted || {}),
       };
-      argv['module-deps'] = moduleDeps;
-      argv.moduleDeps = moduleDeps;
+      result['module-deps'] = moduleDeps;
+      result.moduleDeps = moduleDeps;
     } else if (overrides.moduleDepsDotted !== undefined) {
       const moduleDeps = {
         ...validateModuleDeps(argv['module-deps']),
         ...overrides.moduleDepsDotted,
       };
-      argv['module-deps'] = moduleDeps;
-      argv.moduleDeps = moduleDeps;
+      result['module-deps'] = moduleDeps;
+      result.moduleDeps = moduleDeps;
     }
     if (overrides.moduleApp !== undefined) {
-      argv['module-app'] = overrides.moduleApp;
-      argv.moduleApp = overrides.moduleApp;
+      result['module-app'] = overrides.moduleApp;
+      result.moduleApp = overrides.moduleApp;
     }
-    if (Object.keys(overrides).length > 0) return {};
-    if (argv['module-app'] !== undefined) return {};
+    if (Object.keys(overrides).length > 0) return result;
+    if (argv['module-app'] !== undefined) return result;
     const configs = parser.getOptions().configObjects || [];
     const config = [...configs].reverse().find((item) => Object.prototype.hasOwnProperty.call(item, 'module-app'));
     if (config && config['module-app'] && typeof config['module-app'] === 'object'
       && !Array.isArray(config['module-app']) && Object.keys(config['module-app']).length === 0) {
-      return { 'module-app': config['module-app'] };
+      return { ...result, 'module-app': config['module-app'] };
     }
-    return {};
+    return result;
   }, true)
   .parseAsync()
   .catch((error) => {

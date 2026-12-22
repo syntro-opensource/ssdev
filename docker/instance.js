@@ -43,8 +43,12 @@ async function findInstance(directory = process.cwd(), args = {}, includeStopped
     const owned = label === marker || project === marker;
     return resolvedDirectory(workingDirectory) === resolved && (owned || !label);
   });
+  const candidateProjects = [...new Set(candidates.map(([project]) => project))];
+  if (candidateProjects.length > 1 && !candidateProjects.includes(marker)) {
+    throw new Error('Multiple Compose projects are running in this directory; stop the extra instance before continuing.');
+  }
   let legacyProject;
-  if (candidates.some(([, , label]) => !label)) {
+  if (candidates.some(([project, , label]) => !label && project !== marker)) {
     const root = getRootComposeFile(args);
     try {
       const config = getComposeConfig(args, root);
@@ -53,17 +57,15 @@ async function findInstance(directory = process.cwd(), args = {}, includeStopped
       root.removeCallback();
     }
   }
-  const projects = [...new Set(candidates.filter(([project, , label, workingDirectory]) => (
-    label === marker || project === marker || (!label && project === legacyProject && workingDirectory
-      && resolvedDirectory(workingDirectory) === resolved)
+  const projects = [...new Set(candidates.filter(([project, , label]) => (
+    label === marker || (!label && (project === marker || project === legacyProject))
   )).map(([project]) => project))];
   if (projects.length > 1) {
     throw new Error('Multiple Compose projects are running in this directory; stop the extra instance before continuing.');
   }
   if (!projects.length) return null;
   const selected = candidates.find(([project]) => project === projects[0]);
-  const agent = selected[4] === 'agent' || (selected[4] !== 'user'
-    && (selected[2] === marker || projects[0] === marker));
+  const agent = selected[4] === 'agent' || (selected[4] !== 'user' && projects[0] === marker);
   const mode = selected[5];
   return { project: projects[0], agent, ...(mode ? { mode } : {}) };
 }
@@ -78,7 +80,8 @@ async function bindings(instance, service, directory = process.cwd()) {
     '--format', '{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}',
   ]);
   const ids = output.split('\n').filter(Boolean).map((line) => line.split('\t'))
-    .filter(([, workingDirectory]) => workingDirectory && resolvedDirectory(workingDirectory) === resolved)
+    .filter(([, workingDirectory]) => workingDirectory
+      && resolvedDirectory(workingDirectory) === resolved)
     .map(([id]) => id);
   if (!ids.length) throw new Error(`No running ${service} service found in this directory.`);
   const ports = await docker(['inspect', '--format', '{{json .NetworkSettings.Ports}}', ...ids]);

@@ -5,6 +5,7 @@ const {
   DEFAULT_MODULE_RECIPE,
   validateModuleDeps,
   validateModuleApp,
+  readPackage,
 } = require('./moduleConfig');
 
 const PHP_SCRIPT = fs.readFileSync(path.join(__dirname, 'moduleProvisioning.php'), 'utf8')
@@ -13,11 +14,18 @@ const PHP_SCRIPT = fs.readFileSync(path.join(__dirname, 'moduleProvisioning.php'
 function provisionModule(args, config, action) {
   if (args.mode !== 'module') return Promise.resolve();
   const moduleApp = validateModuleApp(args['module-app']);
+  const overrides = args.agentOverrides || {};
+  const explicitModuleApp = Object.prototype.hasOwnProperty.call(overrides, 'moduleApp')
+    || Object.prototype.hasOwnProperty.call(overrides, 'module-app');
+  const preserveModuleApp = !readPackage(config.cwd || process.cwd()).exists
+    && moduleApp === undefined && !explicitModuleApp;
   const payload = {
     action,
     recipe: args.recipe || DEFAULT_MODULE_RECIPE,
     moduleDeps: validateModuleDeps(args['module-deps']),
     moduleApp,
+    ...(preserveModuleApp ? { preserveModuleApp: true } : {}),
+    ...(args.agent ? { agent: true } : {}),
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload)).toString('base64');
   return execComposeWithTTY('run', [
@@ -33,7 +41,7 @@ function provisionModule(args, config, action) {
 
 function prepareAgentVolume(args, config) {
   if (args.mode !== 'module') return Promise.resolve();
-  const encodedPayload = Buffer.from(JSON.stringify({ action: 'prepare-agent' })).toString('base64');
+  const encodedPayload = Buffer.from(JSON.stringify({ action: 'prepare-agent', agent: true })).toString('base64');
   return execComposeWithTTY('run', [
     '--rm',
     '--no-deps',

@@ -43,9 +43,31 @@ test('ignores an unrelated project with a database service', async () => {
 });
 
 test('accepts a legacy user project matching the effective Compose name', async () => {
-  reply(`website\tdatabase\t\t${require('fs').realpathSync(process.cwd())}`);
+  reply(`website\tdatabase\t\t${fs.realpathSync(process.cwd())}`);
   reply('{"name":"website"}');
   await expect(findInstance()).resolves.toEqual({ project: 'website', agent: false });
+});
+
+test('accepts a legacy user project when only the ownership label is missing', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  reply(`website\tdatabase\t\t${directory}\tuser\tproject`);
+  reply('{"name":"website"}');
+  await expect(findInstance(directory)).resolves.toEqual({ project: 'website', agent: false, mode: 'project' });
+});
+
+test('does not infer agent mode from an ownership label on a legacy user project', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  const marker = agentProjectName(directory);
+  reply(`website\tdatabase\t${marker}\t${directory}\t\t`);
+  await expect(findInstance(directory)).resolves.toEqual({ project: 'website', agent: false });
+});
+
+test('accepts an owned legacy user project without requiring its current Compose name', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  const marker = agentProjectName(directory);
+  reply(`legacy-user\tdatabase\t${marker}\t${directory}\t\t`);
+
+  await expect(findInstance(directory)).resolves.toEqual({ project: 'legacy-user', agent: false });
 });
 
 test('can look up stopped containers for cleanup', async () => {
@@ -56,21 +78,21 @@ test('can look up stopped containers for cleanup', async () => {
 });
 
 test('does not treat a labeled regular instance as agent mode', async () => {
-  const directory = require('fs').realpathSync(process.cwd());
+  const directory = fs.realpathSync(process.cwd());
   const project = agentProjectName(directory);
   reply(`${project}\thost\t${project}\t${directory}\tuser\tproject\n`);
   await expect(findInstance(directory)).resolves.toEqual({ project, agent: false, mode: 'project' });
 });
 
 test('preserves instance and development modes from ownership labels', async () => {
-  const directory = require('fs').realpathSync(process.cwd());
+  const directory = fs.realpathSync(process.cwd());
   const project = agentProjectName(directory);
   reply(`${project}\thost\t${project}\t${directory}\tagent\tmodule\n`);
   await expect(findInstance(directory)).resolves.toEqual({ project, agent: true, mode: 'module' });
 });
 
 test('does not adopt a matching ownership marker from another directory', async () => {
-  const directory = require('fs').realpathSync(process.cwd());
+  const directory = fs.realpathSync(process.cwd());
   const project = agentProjectName(directory);
   reply(`${project}\thost\t${project}\t/some/other/directory\tagent\tmodule\n`);
   await expect(findInstance(directory)).resolves.toBeNull();

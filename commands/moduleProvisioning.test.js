@@ -33,7 +33,7 @@ function appFixture() {
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'composer'), '#!/bin/sh\nexit 73\n', { mode: 0o755 });
   // Run the real PHP provisioning script with a base64-encoded ensure payload.
-  const run = (moduleApp, extraEnv = {}) => spawnSync('php', [
+  const run = (moduleApp, extraEnv = {}, extraPayload = {}) => spawnSync('php', [
     '-r',
     provisionModule.phpScript,
     Buffer.from(JSON.stringify({
@@ -43,6 +43,7 @@ function appFixture() {
       recipe: 'silverstripe/installer:^6',
       moduleDeps: {},
       moduleApp,
+      ...extraPayload,
     })).toString('base64'),
   ], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...extraEnv } });
   return {
@@ -98,6 +99,20 @@ describe('module provisioning helpers', () => {
     });
   });
 
+  test('preserves the managed app link for modules without package.json', async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-no-package-'));
+    execComposeWithTTY.mockResolvedValue(0);
+    try {
+      await provisionModule({ mode: 'module' }, { cwd: directory }, 'ensure');
+
+      const argumentsList = execComposeWithTTY.mock.calls[0][1];
+      const payload = JSON.parse(Buffer.from(argumentsList[6], 'base64').toString('utf8'));
+      expect(payload.preserveModuleApp).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   test('prepares the module volume for the non-root agent', async () => {
     execComposeWithTTY.mockResolvedValue(0);
     const config = { config: ['compose.yml'] };
@@ -111,6 +126,7 @@ describe('module provisioning helpers', () => {
     expect(composeConfig.config).toBe(config.config);
     expect(JSON.parse(Buffer.from(argumentsList[6], 'base64').toString('utf8'))).toEqual({
       action: 'prepare-agent',
+      agent: true,
     });
   });
 
@@ -147,7 +163,7 @@ describe('module provisioning helpers', () => {
       fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
         '#!/bin/sh',
         'case "$1" in',
-        `  create-project) mkdir -p public/assets/existing; printf 'keep upload' > public/assets/existing/upload.txt; ln -s '${outside}' public/assets/external; chmod 400 public/assets/existing/upload.txt; chmod 500 public/assets/existing public/assets; echo '{}' > composer.json ;;`,
+        `  create-project) mkdir -p project/public/assets/existing; printf 'keep upload' > project/public/assets/existing/upload.txt; ln -s '${outside}' project/public/assets/external; chmod 400 project/public/assets/existing/upload.txt; chmod 500 project/public/assets/existing project/public/assets; echo '{}' > project/composer.json ;;`,
         '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
         '  vendor-expose) : ;;',
         '  *) exit 82 ;;',
@@ -176,7 +192,7 @@ describe('module provisioning helpers', () => {
       fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
         '#!/bin/sh',
         'case "$1" in',
-        `  create-project) mkdir public; ln -s '${outside}' public/assets; echo '{}' > composer.json ;;`,
+        `  create-project) mkdir -p project/public; ln -s '${outside}' project/public/assets; echo '{}' > project/composer.json ;;`,
         '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
         '  vendor-expose) : ;;',
         '  *) exit 82 ;;',
@@ -241,6 +257,7 @@ describe('module provisioning helpers', () => {
       root,
       moduleManifest: path.join(moduleRoot, 'composer.json'),
       moduleDeps: {},
+      ...(action === 'update' ? { agent: true } : {}),
     })).toString('base64')], {
       encoding: 'utf8',
       env: {
@@ -268,12 +285,71 @@ describe('module provisioning helpers', () => {
 
       const result = runAction('update');
       expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
-      expect(fs.statSync(updatedFile).gid).toBe(33);
-      expect(fs.statSync(updatedFile).mode & 0o060).toBe(0o060); // eslint-disable-line no-bitwise
+      const updatedStat = fs.statSync(updatedFile);
+      if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+        expect(updatedStat.uid).toBe(process.getuid());
+        expect(updatedStat.mode & 0o600).toBe(0o600); // eslint-disable-line no-bitwise
+      } else {
+        expect(updatedStat.gid).toBe(33);
+        expect(updatedStat.mode & 0o060).toBe(0o060); // eslint-disable-line no-bitwise
+      }
       expect(fs.statSync(asset).mode).toBe(assetMode);
       expect(fs.readFileSync(asset, 'utf8')).toBe('keep upload');
     } finally {
       fs.chmodSync(asset, 0o600);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (posixAvailable ? test : test.skip)('clears sticky-bit protection from the managed agent root', () => {
+    const { directory, root } = appFixture();
+    try {
+      fs.chmodSync(root, 0o1777);
+      const result = spawnSync('php', ['-r', provisionModule.phpScript, Buffer.from(JSON.stringify({
+        action: 'prepare-agent',
+        root,
+      })).toString('base64')], { encoding: 'utf8' });
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(fs.statSync(root).mode & 0o1000).toBe(0); // eslint-disable-line no-bitwise
+    } finally {
+      fs.chmodSync(root, 0o700);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (posixAvailable ? test : test.skip)('prepares owned managed files without requiring GID 33 membership', () => {
+    const { directory, root } = appFixture();
+    const managed = path.join(root, 'vendor', 'example', 'dependency.txt');
+    const outside = path.join(directory, 'outside.txt');
+    const link = path.join(root, 'vendor', 'example', 'linked.txt');
+    try {
+      fs.mkdirSync(path.dirname(managed), { recursive: true });
+      fs.writeFileSync(managed, 'dependency');
+      fs.writeFileSync(outside, 'outside');
+      fs.chmodSync(managed, 0o555);
+      fs.chmodSync(outside, 0o400);
+      fs.symlinkSync(outside, link);
+      const before = fs.statSync(managed);
+      const result = spawnSync('php', ['-r', provisionModule.phpScript, Buffer.from(JSON.stringify({
+        action: 'prepare-agent',
+        root,
+        moduleManifest: path.join(directory, 'module', 'composer.json'),
+      })).toString('base64')], { encoding: 'utf8' });
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      const after = fs.statSync(managed);
+      if (typeof process.getuid === 'function' && process.getuid() !== 0) {
+        expect(after.gid).toBe(before.gid);
+        expect(after.mode & 0o600).toBe(0o600); // eslint-disable-line no-bitwise
+      } else {
+        expect(after.gid).toBe(33);
+        expect(after.mode & 0o060).toBe(0o060); // eslint-disable-line no-bitwise
+      }
+      expect(after.mode & 0o111).toBe(0o111); // eslint-disable-line no-bitwise
+      expect(fs.statSync(outside).mode & 0o777).toBe(0o400); // eslint-disable-line no-bitwise
+      expect(fs.readlinkSync(link)).toBe(outside);
+    } finally {
+      fs.chmodSync(managed, 0o600);
+      fs.chmodSync(outside, 0o600);
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });
@@ -354,7 +430,7 @@ describe('module provisioning helpers', () => {
       fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
         '#!/bin/sh',
         'case "$1" in',
-        '  create-project) mkdir public; echo "{}" > composer.json ;;',
+        '  create-project) mkdir -p project/public; echo "{}" > project/composer.json ;;',
         '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
         '  vendor-expose) : ;;',
         '  *) exit 82 ;;',
@@ -381,7 +457,7 @@ describe('module provisioning helpers', () => {
         '#!/bin/sh',
         'if test -e dev-app || test -L dev-app; then exit 81; fi',
         'case "$1" in',
-        '  create-project) mkdir -p app; echo recipe > app/keep.txt; echo "{}" > composer.json ;;',
+        '  create-project) mkdir -p project/app; echo recipe > project/app/keep.txt; echo "{}" > project/composer.json ;;',
         '  update) mkdir -p vendor; echo "<?php" > vendor/autoload.php ;;',
         '  vendor-expose) : ;;',
         '  *) exit 82 ;;',
@@ -436,6 +512,25 @@ describe('module provisioning helpers', () => {
       expect(fs.existsSync(link)).toBe(false);
       expect(fs.existsSync(path.join(root, '.ssdev-dev-app'))).toBe(false);
       expect(fs.existsSync(path.join(moduleRoot, 'another-app'))).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('preserves a managed app link when no module app is configured', () => {
+    const {
+      directory, root, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      const target = path.join(moduleRoot, 'development', 'app');
+      fs.symlinkSync(target, link);
+      fs.writeFileSync(path.join(root, '.ssdev-dev-app'), target);
+
+      const result = run(undefined, {}, { preserveModuleApp: true });
+
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(fs.readlinkSync(link)).toBe(target);
+      expect(fs.readFileSync(path.join(root, '.ssdev-dev-app'), 'utf8')).toBe(target);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -618,6 +713,34 @@ describe('module provisioning helpers', () => {
     }
   });
 
+  (phpAvailable ? test : test.skip)('creates a fresh project in an empty directory without replacing the lock', () => {
+    const { directory, root, run } = appFixture();
+    const lock = path.join(root, '.ssdev-provision.lock');
+    try {
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
+      fs.writeFileSync(lock, '');
+      const lockInode = fs.statSync(lock).ino;
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        'case "$1" in',
+        '  create-project)',
+        '    if test "$5" != project || test -e project; then exit 91; fi',
+        '    mkdir -p project/.recipe-hidden; printf recipe > project/.recipe-hidden/file; echo "{}" > project/composer.json ;;',
+        '  update) mkdir -p vendor; echo "<?php" > vendor/autoload.php ;;',
+        '  vendor-expose) : ;;',
+        '  *) exit 82 ;;',
+        'esac',
+      ].join('\n'), { mode: 0o755 });
+      const result = run();
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(fs.readFileSync(path.join(root, '.recipe-hidden', 'file'), 'utf8')).toBe('recipe');
+      expect(fs.statSync(lock).ino).toBe(lockInode);
+      expect(fs.existsSync(path.join(root, '.ssdev-initialized'))).toBe(true);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   (phpAvailable ? test : test.skip)('does not mark a failed first initialization complete', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-failed-init-'));
     const root = path.join(directory, 'instance');
@@ -650,6 +773,35 @@ describe('module provisioning helpers', () => {
       expect(result.status).not.toBe(0);
       expect(fs.existsSync(path.join(root, '.ssdev-initialized'))).toBe(false);
       expect(fs.existsSync(path.join(root, 'partial-file'))).toBe(false);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  (phpAvailable ? test : test.skip)('preserves a managed app link during fresh initialization', () => {
+    const {
+      directory, root, moduleRoot, run, link,
+    } = appFixture();
+    try {
+      fs.unlinkSync(path.join(root, '.ssdev-initialized'));
+      const target = path.join(moduleRoot, 'development', 'app');
+      fs.symlinkSync(target, link);
+      fs.writeFileSync(path.join(root, '.ssdev-dev-app'), target);
+      fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
+        '#!/bin/sh',
+        'case "$1" in',
+        "  create-project) mkdir -p project; echo '{}' > project/composer.json ;;",
+        '  update) mkdir -p vendor; echo "<?php" > vendor/autoload.php ;;',
+        '  vendor-expose) : ;;',
+        '  *) exit 82 ;;',
+        'esac',
+      ].join('\n'), { mode: 0o755 });
+
+      const result = run(undefined, {}, { preserveModuleApp: true });
+
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(fs.readlinkSync(link)).toBe(target);
+      expect(fs.readFileSync(path.join(root, '.ssdev-dev-app'), 'utf8')).toBe(target);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -804,7 +956,7 @@ describe('module provisioning helpers', () => {
       fs.writeFileSync(path.join(directory, 'bin', 'composer'), [
         '#!/bin/sh',
         'case "$1" in',
-        `  create-project) printf '%s' '${JSON.stringify(recipe)}' > composer.json ;;`,
+        `  create-project) mkdir project; printf '%s' '${JSON.stringify(recipe)}' > project/composer.json ;;`,
         '  update) mkdir vendor; echo "<?php" > vendor/autoload.php ;;',
         '  vendor-expose) : ;;',
         '  *) exit 82 ;;',

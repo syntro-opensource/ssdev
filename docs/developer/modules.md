@@ -201,8 +201,10 @@ ssdev up
 ```
 
 `up`, `serve`, and `run` ensure the instance has been initialized before using
-it. ssdev creates a completion marker only after Composer dependency installation
-and resource exposure succeed. Later starts reuse the instance without reinstalling
+it. Fresh initialization uses a temporary named Composer target inside the
+managed volume and moves all project files, including dotfiles, into place while
+preserving the shared provisioning lock. ssdev creates a completion marker only
+after Composer dependency installation and resource exposure succeed. Later starts reuse the instance without reinstalling
 dependencies. They also repair resource links created at the wrong path by older
 versions of ssdev. If the correct resource path contains an unrelated file or link,
 ssdev reports a conflict rather than replacing it. `exec` still requires a running
@@ -225,9 +227,13 @@ as VS Code with Intelephense cannot resolve framework classes like
 `SilverStripe\ORM\DataObject` from the module checkout alone. Coding agents
 started with `ssdev agent <name>` in module mode also receive the managed
 instance at `/var/www/html` and can run `ssdev-update-module-deps` inside their
-container to update it without host Docker access. The container command reads
-the current module `package.json` on every update, honors explicit CLI overrides,
-and preserves a managed development-app link when a module has no `package.json`.
+container to update it without host Docker access. Agent preparation clears the
+managed root's sticky bit so the non-root agent can replace Composer metadata;
+only managed Composer metadata and `vendor/` paths are changed, not unrelated
+assets. The container command reads the current module `package.json` on every
+update, honors explicit CLI overrides, and preserves a managed development-app
+link when a module has no `package.json` and no explicit `module-app` override.
+Host-side provisioning follows the same rule.
 It requires an initialized instance and uses the same provisioning lock and
 post-update permission preparation as host provisioning. For local IDE
 development, run a second Composer install in the module repository from the

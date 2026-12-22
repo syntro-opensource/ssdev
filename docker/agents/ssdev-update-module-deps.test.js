@@ -71,6 +71,7 @@ test('updates the mounted Silverstripe instance with the module configuration', 
       moduleDeps: { 'phpunit/phpunit': '^11' },
       moduleApp: 'development/app',
       requireInitialized: true,
+      agent: true,
     });
   } finally {
     fs.rmSync(fixtureData.directory, { recursive: true, force: true });

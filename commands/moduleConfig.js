@@ -5,24 +5,25 @@ const DEFAULT_MODULE_RECIPE = 'silverstripe/installer:^6';
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
 function validateModuleDeps(moduleDeps) {
-  if (moduleDeps === undefined || moduleDeps === null) return {};
-  if (typeof moduleDeps === 'string') {
+  let parsedModuleDeps = moduleDeps;
+  if (parsedModuleDeps === undefined || parsedModuleDeps === null) return {};
+  if (typeof parsedModuleDeps === 'string') {
     try {
-      moduleDeps = JSON.parse(moduleDeps);
+      parsedModuleDeps = JSON.parse(parsedModuleDeps);
     } catch (error) {
       // The object validation below reports invalid CLI values consistently.
     }
   }
-  if (typeof moduleDeps !== 'object' || Array.isArray(moduleDeps)) {
+  if (typeof parsedModuleDeps !== 'object' || Array.isArray(parsedModuleDeps)) {
     throw new TypeError('ssdev.module-deps must be an object of package names to version constraints.');
   }
-  const invalidEntry = Object.entries(moduleDeps).find(([name, constraint]) => (
+  const invalidEntry = Object.entries(parsedModuleDeps).find(([name, constraint]) => (
     !name.trim() || typeof constraint !== 'string' || !constraint.trim()
   ));
   if (invalidEntry) {
     throw new TypeError('Each ssdev.module-deps entry must have a package name and non-empty string constraint.');
   }
-  return moduleDeps;
+  return parsedModuleDeps;
 }
 
 function validateModuleApp(moduleApp) {
@@ -51,7 +52,7 @@ function readPackage(moduleRoot) {
   if (!packageJson || typeof packageJson !== 'object' || Array.isArray(packageJson)) {
     throw new TypeError(`${packagePath} must contain a JSON object.`);
   }
-  const ssdev = packageJson.ssdev;
+  const { ssdev } = packageJson;
   if (ssdev !== undefined && (ssdev === null || typeof ssdev !== 'object' || Array.isArray(ssdev))) {
     throw new TypeError('ssdev configuration in package.json must be an object.');
   }

@@ -47,6 +47,7 @@ const payload = {
   moduleDeps: config.moduleDeps,
   moduleApp: config.moduleApp,
   requireInitialized: true,
+  agent: true,
   ...(config.preserveModuleApp ? { preserveModuleApp: true } : {}),
 };
 const encodedPayload = Buffer.from(JSON.stringify(payload)).toString('base64');

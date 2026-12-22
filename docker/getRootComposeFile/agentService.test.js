@@ -39,14 +39,24 @@ test('module agents work in the mounted module checkout', () => {
   });
 });
 
-test('uses the host user without Apache or host passwd configuration on Linux', () => {
+test.each(['project', 'module'])('preserves Silverstripe environment for a Linux %s agent', (mode) => {
   const platform = jest.spyOn(os, 'platform').mockReturnValue('linux');
   const uid = jest.spyOn(process, 'getuid').mockReturnValue(501);
   const gid = jest.spyOn(process, 'getgid').mockReturnValue(20);
   try {
-    const service = agentService({ ...args, mode: 'project', codingAgent: 'pi' });
+    const service = agentService({ ...args, mode, codingAgent: 'pi' });
     expect(service.user).toBe('501:20');
-    expect(service.environment.HOME).toBe('/tmp');
+    expect(service.environment).toEqual(expect.objectContaining({
+      HOME: '/tmp',
+      SS_DEFAULT_ADMIN_USERNAME: 'admin',
+      SS_DEFAULT_ADMIN_PASSWORD: 'admin',
+      SS_DATABASE_SERVER: 'database',
+      SS_DATABASE_NAME: 'ss_default',
+      SS_DATABASE_USERNAME: 'root',
+      SS_DATABASE_PASSWORD: 'silverstripe',
+      SS_ENVIRONMENT_TYPE: 'dev',
+      TZ: 'UTC',
+    }));
     expect(service.environment.APACHE_RUN_USER).toBeUndefined();
     expect(service.volumes).not.toContain('/etc/passwd:/etc/passwd:ro');
   } finally {

@@ -7,7 +7,7 @@
 - `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`. Coding-agent commands add a dedicated `agent` service with mode-specific mounts, working directory, and a `host` dependency; module agents also receive the container-internal dependency updater.
 - `docker/withComposeConfig.js` handles instance discovery, Compose project selection, agent-mode overrides, and temporary-file cleanup.
 - `docker/execComposeWithTTY/` spawns `docker compose`, inherits standard streams, and can return exit codes and signals to the CLI.
-- `docker/instance.js` finds instances through Compose ownership/mode labels and the real working-directory path, rejects another directory's project, then inspects published ports and formats URLs. Labels distinguish user/agent instances from project/module development mode; legacy unlabeled projects remain discoverable only when their effective Compose name and path match.
+- `docker/instance.js` finds instances through Compose ownership/mode labels and the real working-directory path, rejects another directory's project, then inspects published ports and formats URLs. Labels distinguish user/agent instances from project/module development mode. When mode metadata is absent, the previous project-name detection determines agent mode while ownership and canonical path are still validated; unlabeled legacy projects also require their effective Compose name to match. An ownership marker alone never implies agent mode.
 
 ## Lifecycle
 

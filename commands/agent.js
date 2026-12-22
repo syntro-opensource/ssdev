@@ -30,20 +30,24 @@ async function agent(args) {
     ...(Array.isArray(args.args) ? args.args : []),
     ...(Array.isArray(args['--']) ? args['--'] : []),
   ];
-  return withComposeConfig({ ...args, agent: true, codingAgent: args.name }, async (config, effectiveArgs = args) => {
-    await provisionModule(effectiveArgs, config, 'ensure');
-    await provisionModule.prepareAgentVolume(effectiveArgs, config);
-    const noTty = effectiveArgs.tty === false || (effectiveArgs.tty === undefined && !process.stdin.isTTY);
-    return execComposeWithTTY('run', ['agent', executables[effectiveArgs.name], ...agentArgs], {
-      ...config,
-      commandOptions: [
-        ...config.commandOptions,
-        '--rm',
-        ...(noTty ? ['-T'] : []),
-      ],
-      returnStatus: true,
-    });
-  });
+  return withComposeConfig(
+    { ...args, agent: true, codingAgent: args.name },
+    async (config, effectiveArgs = args) => {
+      await provisionModule(effectiveArgs, config, 'ensure');
+      await provisionModule.prepareAgentVolume(effectiveArgs, config);
+      const noTty = effectiveArgs.tty === false
+        || (effectiveArgs.tty === undefined && !process.stdin.isTTY);
+      return execComposeWithTTY('run', ['agent', executables[effectiveArgs.name], ...agentArgs], {
+        ...config,
+        commandOptions: [
+          ...config.commandOptions,
+          '--rm',
+          ...(noTty ? ['-T'] : []),
+        ],
+        returnStatus: true,
+      });
+    },
+  );
 }
 
 module.exports = agent;

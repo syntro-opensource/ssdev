@@ -36,11 +36,18 @@ which is also the agent's working directory. In module mode the checkout is
 mounted at `/workspace/module`, which is the working directory; the generated
 Silverstripe instance is mounted from the `module_data` volume at `/var/www/html`.
 Module mode runs the existing `ensure` provisioning before starting the agent.
+Fresh initialization asks Composer to create a named project in a temporary
+child of the managed volume, then moves all files, including dotfiles, into
+place while preserving the active provisioning lock. Agent permission
+preparation clears the managed root's sticky bit so the non-root agent can
+replace Composer metadata; unrelated assets are not recursively changed.
 An existing ssdev instance for the real working-directory path is reused with
 its current project/module mode. Otherwise the agent starts an isolated
 agent-mode Compose project; paths are resolved before deriving its name, so
 parallel checkouts with the same directory name do not share projects or volumes.
-Instances owned by another directory are never adopted.
+Instances owned by another directory are never adopted. Explicit mode labels
+take precedence; older instances without labels use the previous Compose
+project-name detection, including when only the ownership label is missing.
 
 Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
 one explicitly or `--no-tty` to disable it; native agent arguments do not force
@@ -64,7 +71,9 @@ runtime, so updates do not depend on the mutable `latest` image tag.
 The command refuses to run in project mode. The host-side
 `ssdev update-module-deps` command remains available separately. On Linux the
 agent uses the host UID/GID and supplementary GID 33 in module mode; it does not
-receive the host `/etc/passwd`, Docker socket, or home directory. On Linux, ssdev
+receive the host `/etc/passwd`, Docker socket, or home directory. The agent
+environment retains the Silverstripe database, admin, environment-type, and
+timezone settings; Apache-specific settings are not copied. On Linux, ssdev
 refuses to start an agent when launched as root; use a regular user so bind-mounted
 files remain writable. Credentials can
 be supplied through a Compose override for the `agent` service; do not bake them

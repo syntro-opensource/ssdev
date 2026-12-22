@@ -15,16 +15,17 @@ function agentService(args) {
   const image = images[args.codingAgent];
   if (!image) throw new Error(`Unknown coding agent: ${args.codingAgent}`);
   const user = agentUser();
+  const host = hostEnv(args, { includeApache: false });
   const service = {
     image,
     labels: instanceLabels(args),
-    ...hostEnv(args, { includeApache: false }),
+    ...host,
     ...hostVolumes(args, { includeHostUser: false }),
     ...user,
     working_dir: args.mode === 'module' ? '/workspace/module' : '/var/www/html',
     depends_on: ['host'],
   };
-  service.environment = { ...service.environment, ...user.environment };
+  service.environment = { ...host.environment, ...user.environment };
   if (args.mode === 'module') {
     const commands = path.join(__dirname, '..', '..', 'commands');
     const agents = path.join(__dirname, '..', 'agents');
