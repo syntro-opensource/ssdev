@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - add-coding-agents
+      - add/included-coding-agents
     paths:
       - 'docker/agents/**'
       - 'commands/moduleProvisioning.php'
