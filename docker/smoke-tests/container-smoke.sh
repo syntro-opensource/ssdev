@@ -185,6 +185,9 @@ EOF
 check_config() {
   local platform=$1 image=$2 expected_cmd=$3
   if ! docker image inspect "$image" >/dev/null 2>&1; then
+    if [ "${SSDEV_SMOKE_PULL:-0}" != 1 ]; then
+      fail "image $image is not available locally; refusing to pull during smoke testing"
+    fi
     docker pull --platform "$platform" "$image" >/dev/null
   fi
   local config

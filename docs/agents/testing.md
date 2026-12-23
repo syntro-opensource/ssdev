@@ -45,7 +45,7 @@ Separate native jobs check `linux/amd64` on `ubuntu-24.04` and `linux/arm64` on
 alignment, tools and Chromium startup, agent versions, non-root execution, UID/GID
 overrides, default commands, and clean stopping. No LLM credentials or network
 requests to a model provider are needed. A final job combines the architectures
-only after both validation markers for that PHP version are present.
+only after both validated build artifacts for that PHP version are present.
 
 For local images, select platforms with `SSDEV_SMOKE_PLATFORMS`, for example:
 
@@ -54,11 +54,15 @@ SSDEV_SMOKE_PLATFORMS=linux/arm64 bash docker/smoke-tests/container-smoke.sh \
   host ssdev-local/silverstripe-dev:sha-local-8.4-apache 8.4
 ```
 
-CI sets `SSDEV_SMOKE_PULL=1` and `SSDEV_SMOKE_PLATFORMS` to the single platform
-for each native job; the script then pulls that exact architecture from the
-architecture-specific registry reference before testing it. This is necessary
-because a Buildx push does not load an image into the local Docker store. Local
-smoke tests use local images unless that variable is explicitly enabled.
+CI uses the Buildx `docker` driver and loads each image into the local Docker
+store. Only the Silverstripe development build uses `pull: true`; child builds
+use `pull: false` and inherit the exact locally built parent. CI sets
+`SSDEV_SMOKE_PULL=0` and `SSDEV_SMOKE_PLATFORMS` to the single platform for each
+native job, so smoke tests never pull images. A missing local image fails the
+check instead of triggering a registry request. Architecture-specific images
+are pushed only after every smoke test passes. Local smoke tests use local
+images by default; set `SSDEV_SMOKE_PULL=1` only when explicitly requesting the
+legacy pull fallback.
 
 For real Docker integration tests during migration, set
 `SSDEV_DOCKER_INTEGRATION=1` and provide tagged references through

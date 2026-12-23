@@ -7,8 +7,9 @@
 tooling; the Pi, Copilot CLI, and OpenCode Dockerfiles inherit the shared base.
 `docker/php-versions.json` is the single build matrix, and
 `.github/workflows/docker-images.yml` coordinates builds, smoke tests, and tags.
-It builds AMD64 and ARM64 natively, then combines both validated architectures
-into multi-platform manifests before regular-tag promotion. See
+It builds AMD64 and ARM64 natively with local parent images and smoke tests,
+then combines both validated architectures into multi-platform manifests from
+recorded image digests before regular-tag promotion. See
 [coding agent images](coding-agent-images.md) for local builds and publishing.
 
 ## Request flow

@@ -85,10 +85,15 @@ with the exact architecture-specific images produced earlier in the same workflo
 run; it never uses mutable rolling tags as intermediate dependencies.
 
 CI uses native AMD64 (`ubuntu-24.04`) and ARM64 (`ubuntu-24.04-arm`) runners and
-does not configure QEMU. Each architecture job builds and smoke-tests its complete
-host → base → agents hierarchy before uploading a validation marker. A final
-per-PHP job requires both architecture markers before creating multi-platform
-manifests with Docker Buildx.
+does not configure QEMU. Each architecture job uses the Buildx `docker` driver,
+loads every layer into the local Docker store, and smoke-tests the complete
+host → base → agents hierarchy without registry pulls. Only the host build uses
+`pull: true`; child builds use the exact local parent with `pull: false`.
+Architecture-specific images are pushed after all smoke tests pass. The job then
+uploads structured build metadata containing the original build ID, image
+references, pinned agent versions, and exact manifest digests. A final per-PHP
+job requires both architecture artifacts before creating multi-platform manifests
+with Docker Buildx.
 
 ## Tags and publishing
 
@@ -104,9 +109,9 @@ The run ID and attempt make repeated scheduled builds of one commit distinct.
 Architecture jobs use `sha-<commit>-<run>-<attempt>-<arch>-<php>-apache` for
 intermediate references. After both architectures pass validation, the final job
 creates the corresponding multi-platform `sha-<commit>-<run>-<attempt>-<php>-apache`
-manifests. Regular and version-specific tags are created from those manifests only
-after both markers are present. No generic `latest` or version-only tags are created,
-and existing legacy tags are not deleted. The agent name is never added to a tag.
+manifests. Regular and version-specific tags are created only after both
+validated architecture artifacts are present. No generic `latest` or version-only
+tags are created, and existing legacy tags are not deleted. The agent name is never added to a tag.
 Availability of a new runtime tag depends on a successful workflow run; this change
 does not assert that unpublished tags already exist.
 
@@ -127,13 +132,20 @@ repository until then. Docker Hub authentication continues to use
 The unified workflow runs on relevant pushes, manual dispatch, and every Monday
 at 00:00 UTC (`0 0 * * 1`). It builds `linux/amd64` and `linux/arm64` in separate
 native jobs for every version in the central PHP matrix. Each job runs the complete
-host → base → agents hierarchy and all smoke tests on its own runner. Validation
-markers are uploaded only after every smoke test passes. The final per-PHP job
-checks both markers and both architecture references, combines them into
-multi-platform manifests with `docker buildx imagetools create`, and only then
-applies the branch-dependent regular-tag promotion. Cache scopes include both the
-PHP runtime and architecture. A workflow-level concurrency group prevents an older
-run from overwriting a newer run's tags.
+host → base → agents hierarchy and all smoke tests on its own runner. Structured
+validation artifacts are uploaded only after every smoke test and architecture
+push passes. The final per-PHP job checks both artifacts, uses their recorded
+`repository@sha256:<digest>` references, and creates each image's applicable tags
+in one `docker buildx imagetools create` invocation with multiple `-t` flags. It
+does not run redundant `imagetools inspect` calls or reconstruct references from
+the publishing attempt. Artifact names are stable across run attempts, so
+“Re-run failed jobs” can repeat publishing without rebuilding successful images;
+repeating an already completed tag operation is idempotent. Caching uses
+`actions/cache` to restore and save a local Buildx cache keyed by PHP version,
+architecture, and relevant source files. Separate local cache scopes retain the
+image hierarchy caches without relying on the GHA BuildKit backend, which is not
+available with the `docker` driver on classic runners. A workflow-level
+concurrency group prevents an older run from overwriting a newer run's tags.
 
 ## Validation
 
@@ -141,9 +153,10 @@ run from overwriting a newer run's tags.
 Composer, Apache, the shared tools, browser startup (including Chromium), agent
 versions, non-root behavior, UID/GID overrides, default commands, and clean
 stopping. Set `SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
-for a local run. CI sets `SSDEV_SMOKE_PULL=1` and selects one platform per native
-job, so each smoke run pulls the exact architecture from its build-specific
-registry reference; local smoke runs use already-built local images by default.
+for a local run. CI sets `SSDEV_SMOKE_PULL=0` and selects one platform per native
+job. Every image is loaded locally before testing, and a missing image fails
+instead of causing a pull. Set `SSDEV_SMOKE_PULL=1` only to explicitly enable the
+legacy pull fallback for local debugging.
 
 The real Docker integration tests can use the exact migration hierarchy through
 `SSDEV_TEST_HOST_IMAGE`, `SSDEV_TEST_AGENT_IMAGE`,

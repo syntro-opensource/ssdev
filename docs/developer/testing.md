@@ -73,8 +73,9 @@ manifest exclusion and Composer autoload isolation.
 ## Container development tests
 
 The consolidated host and agent images have platform smoke tests and opt-in real
-Docker integration tests. CI builds and smoke-tests AMD64 and ARM64 natively,
-then creates multi-platform manifests only after both architectures pass. See
+Docker integration tests. CI builds and smoke-tests AMD64 and ARM64 natively
+without registry pulls during smoke testing, then creates multi-platform
+manifests from validated build digests only after both architectures pass. See
 [the agent testing guide](../agents/testing.md#container-image-validation) for
 commands, exact build-specific image overrides, supported platforms, and the
 current migration limitations. The authoritative PHP build matrix is

@@ -60,10 +60,19 @@ jobs:
             runner: ubuntu-24.04-arm
     env:
       SSDEV_SMOKE_PLATFORMS: ${{ matrix.architecture.platform }}
-      SSDEV_SMOKE_PULL: '1'
+      SSDEV_SMOKE_PULL: '0'
     steps:
       - uses: actions/checkout@v7
+      - name: Restore local Buildx cache
+        uses: actions/cache@v6
+        with:
+          path: /tmp/ssdev-buildx-cache
+          key: ssdev-buildx-${{ matrix.architecture.name }}-${{ matrix.php_version }}-${{ hashFiles('docker/silverstripe-dev/**', 'docker/agents/**', 'commands/moduleProvisioning.php', 'commands/moduleConfig.js') }}
+          restore-keys: |
+            ssdev-buildx-${{ matrix.architecture.name }}-${{ matrix.php_version }}-
       - uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
       - uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -90,110 +99,216 @@ jobs:
             echo "pi=syntrocontainer/ssdev-agent-pi:${suffix}"
             echo "copilot=syntrocontainer/ssdev-agent-copilot:${suffix}"
             echo "opencode=syntrocontainer/ssdev-agent-opencode:${suffix}"
+            echo "build_id=$BUILD_ID"
             echo "pi_version=$pi_version"
             echo "copilot_version=$copilot_version"
             echo "opencode_version=$opencode_version"
           } >> "$GITHUB_OUTPUT"
 
       - name: Build Silverstripe development image
+        id: host
         uses: docker/build-push-action@v7
         with:
           context: docker/silverstripe-dev
           file: docker/silverstripe-dev/Dockerfile
           target: devenv
           platforms: ${{ matrix.architecture.platform }}
-          push: true
+          push: false
+          load: true
           pull: true
           build-args: PHP_VERSION=${{ matrix.php_version }}
           tags: ${{ steps.refs.outputs.host }}
-          cache-from: type=gha,scope=silverstripe-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=gha,mode=max,scope=silverstripe-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-from: type=local,src=/tmp/ssdev-buildx-cache/silverstripe-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/silverstripe-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
 
       - name: Smoke-test Silverstripe development image
         run: bash docker/smoke-tests/container-smoke.sh host "${{ steps.refs.outputs.host }}" "${{ matrix.php_version }}"
 
       - name: Build shared agent base image
+        id: base
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/agents/base.Dockerfile
           platforms: ${{ matrix.architecture.platform }}
-          push: true
-          pull: true
+          push: false
+          load: true
+          pull: false
           build-args: SSDEV_HOST_IMAGE=${{ steps.refs.outputs.host }}
           tags: ${{ steps.refs.outputs.base }}
-          cache-from: type=gha,scope=agent-base-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=gha,mode=max,scope=agent-base-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-base-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-base-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
 
       - name: Smoke-test shared agent base image
         run: bash docker/smoke-tests/container-smoke.sh base "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ matrix.php_version }}"
 
       - name: Build Pi image
+        id: pi
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/agents/pi.Dockerfile
           platforms: ${{ matrix.architecture.platform }}
-          push: true
-          pull: true
+          push: false
+          load: true
+          pull: false
           build-args: |
             BASE_IMAGE=${{ steps.refs.outputs.base }}
             PI_VERSION=${{ steps.refs.outputs.pi_version }}
           tags: ${{ steps.refs.outputs.pi }}
-          cache-from: type=gha,scope=agent-pi-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=gha,mode=max,scope=agent-pi-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-pi-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-pi-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
 
       - name: Smoke-test Pi image
         run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.pi }}" pi "${{ steps.refs.outputs.pi_version }}" "${{ matrix.php_version }}"
 
       - name: Build Copilot CLI image
+        id: copilot
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/agents/copilot.Dockerfile
           platforms: ${{ matrix.architecture.platform }}
-          push: true
-          pull: true
+          push: false
+          load: true
+          pull: false
           build-args: |
             BASE_IMAGE=${{ steps.refs.outputs.base }}
             COPILOT_VERSION=${{ steps.refs.outputs.copilot_version }}
           tags: ${{ steps.refs.outputs.copilot }}
-          cache-from: type=gha,scope=agent-copilot-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=gha,mode=max,scope=agent-copilot-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-copilot-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-copilot-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
 
       - name: Smoke-test Copilot CLI image
         run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.copilot }}" copilot "${{ steps.refs.outputs.copilot_version }}" "${{ matrix.php_version }}"
 
       - name: Build OpenCode image
+        id: opencode
         uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/agents/opencode.Dockerfile
           platforms: ${{ matrix.architecture.platform }}
-          push: true
-          pull: true
+          push: false
+          load: true
+          pull: false
           build-args: |
             BASE_IMAGE=${{ steps.refs.outputs.base }}
             OPENCODE_VERSION=${{ steps.refs.outputs.opencode_version }}
           tags: ${{ steps.refs.outputs.opencode }}
-          cache-from: type=gha,scope=agent-opencode-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=gha,mode=max,scope=agent-opencode-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-opencode-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-opencode-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
 
       - name: Smoke-test OpenCode image
         run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.opencode }}" opencode "${{ steps.refs.outputs.opencode_version }}" "${{ matrix.php_version }}"
 
-      - name: Record validated architecture
+      - name: Push validated architecture images
+        env:
+          HOST_IMAGE: ${{ steps.refs.outputs.host }}
+          BASE_IMAGE: ${{ steps.refs.outputs.base }}
+          PI_IMAGE: ${{ steps.refs.outputs.pi }}
+          COPILOT_IMAGE: ${{ steps.refs.outputs.copilot }}
+          OPENCODE_IMAGE: ${{ steps.refs.outputs.opencode }}
         run: |
           set -euo pipefail
-          mkdir -p validation
-          printf '%s\n' validated > "validation/${{ matrix.architecture.name }}"
+          for image in "$HOST_IMAGE" "$BASE_IMAGE" "$PI_IMAGE" "$COPILOT_IMAGE" "$OPENCODE_IMAGE"; do
+            docker push "$image"
+          done
 
-      - name: Upload validated architecture marker
+      - name: Export validated build metadata
+        env:
+          HOST_METADATA: ${{ steps.host.outputs.metadata }}
+          BASE_METADATA: ${{ steps.base.outputs.metadata }}
+          PI_METADATA: ${{ steps.pi.outputs.metadata }}
+          COPILOT_METADATA: ${{ steps.copilot.outputs.metadata }}
+          OPENCODE_METADATA: ${{ steps.opencode.outputs.metadata }}
+          BUILD_ID: ${{ steps.refs.outputs.build_id }}
+          PHP_VERSION: ${{ matrix.php_version }}
+          ARCH: ${{ matrix.architecture.name }}
+          HOST_IMAGE: ${{ steps.refs.outputs.host }}
+          BASE_IMAGE: ${{ steps.refs.outputs.base }}
+          PI_IMAGE: ${{ steps.refs.outputs.pi }}
+          COPILOT_IMAGE: ${{ steps.refs.outputs.copilot }}
+          OPENCODE_IMAGE: ${{ steps.refs.outputs.opencode }}
+          PI_VERSION: ${{ steps.refs.outputs.pi_version }}
+          COPILOT_VERSION: ${{ steps.refs.outputs.copilot_version }}
+          OPENCODE_VERSION: ${{ steps.refs.outputs.opencode_version }}
+        run: |
+          set -euo pipefail
+          mkdir -p build-metadata validation
+          export_metadata() {
+            local name=$1 metadata=$2
+            jq -e '.containerimage.descriptor.digest | test("^sha256:[0-9a-f]{64}$")' \
+              <<<"$metadata" >/dev/null
+            printf '%s\n' "$metadata" > "build-metadata/${name}.json"
+          }
+          export_metadata host "$HOST_METADATA"
+          export_metadata base "$BASE_METADATA"
+          export_metadata pi "$PI_METADATA"
+          export_metadata copilot "$COPILOT_METADATA"
+          export_metadata opencode "$OPENCODE_METADATA"
+
+          jq -n \
+            --arg build_id "$BUILD_ID" \
+            --arg php_version "$PHP_VERSION" \
+            --arg architecture "$ARCH" \
+            --arg host_image "$HOST_IMAGE" \
+            --arg base_image "$BASE_IMAGE" \
+            --arg pi_image "$PI_IMAGE" \
+            --arg copilot_image "$COPILOT_IMAGE" \
+            --arg opencode_image "$OPENCODE_IMAGE" \
+            --arg pi_version "$PI_VERSION" \
+            --arg copilot_version "$COPILOT_VERSION" \
+            --arg opencode_version "$OPENCODE_VERSION" \
+            --slurpfile host build-metadata/host.json \
+            --slurpfile base build-metadata/base.json \
+            --slurpfile pi build-metadata/pi.json \
+            --slurpfile copilot build-metadata/copilot.json \
+            --slurpfile opencode build-metadata/opencode.json \
+            '{
+              build_id: $build_id,
+              php_version: $php_version,
+              architecture: $architecture,
+              agent_versions: {
+                pi: $pi_version,
+                copilot: $copilot_version,
+                opencode: $opencode_version
+              },
+              images: {
+                host: {
+                  ref: $host_image,
+                  digest: $host[0].containerimage.descriptor.digest
+                },
+                base: {
+                  ref: $base_image,
+                  digest: $base[0].containerimage.descriptor.digest
+                },
+                pi: {
+                  ref: $pi_image,
+                  digest: $pi[0].containerimage.descriptor.digest
+                },
+                copilot: {
+                  ref: $copilot_image,
+                  digest: $copilot[0].containerimage.descriptor.digest
+                },
+                opencode: {
+                  ref: $opencode_image,
+                  digest: $opencode[0].containerimage.descriptor.digest
+                }
+              }
+            }' > build.json
+          printf '%s\n' validated > "validation/${ARCH}"
+
+      - name: Upload validated build metadata
         uses: actions/upload-artifact@v7
         with:
-          name: ssdev-validation-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          path: validation/${{ matrix.architecture.name }}
+          name: ssdev-build-${{ github.run_id }}-${{ matrix.php_version }}-${{ matrix.architecture.name }}
+          path: |
+            build.json
+            build-metadata/
+            validation/
           if-no-files-found: error
+          overwrite: true
 
   manifests:
     name: PHP ${{ matrix.php_version }} multi-platform manifests
@@ -207,104 +322,126 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
       - uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Download AMD64 validation marker
+      - name: Download AMD64 validated build
         uses: actions/download-artifact@v7
         continue-on-error: true
         with:
-          name: ssdev-validation-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.php_version }}-amd64
-          path: validation
+          name: ssdev-build-${{ github.run_id }}-${{ matrix.php_version }}-amd64
+          path: artifacts/amd64
 
-      - name: Download ARM64 validation marker
+      - name: Download ARM64 validated build
         uses: actions/download-artifact@v7
         continue-on-error: true
         with:
-          name: ssdev-validation-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.php_version }}-arm64
-          path: validation
+          name: ssdev-build-${{ github.run_id }}-${{ matrix.php_version }}-arm64
+          path: artifacts/arm64
 
       - name: Create multi-platform manifests and promote validated tags
         env:
           PHP_VERSION: ${{ matrix.php_version }}
-          BUILD_ID: sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           for architecture in amd64 arm64; do
-            if [ ! -f "validation/${architecture}" ]; then
-              echo "Missing validated ${architecture} marker for PHP ${PHP_VERSION}; refusing to create manifests or promote tags." >&2
+            metadata="artifacts/${architecture}/build.json"
+            if [ ! -f "$metadata" ] || [ ! -f "artifacts/${architecture}/validation/${architecture}" ]; then
+              echo "Missing validated ${architecture} build artifact for PHP ${PHP_VERSION}; refusing to create manifests or promote tags." >&2
+              exit 1
+            fi
+            jq -e --arg php "$PHP_VERSION" --arg architecture "$architecture" '
+              .php_version == $php
+              and .architecture == $architecture
+              and (.build_id | test("^sha-[0-9a-f]{40}-[0-9]+-[0-9]+$"))
+              and (.agent_versions | keys | sort == ["copilot", "opencode", "pi"])
+              and (.images | keys | sort == ["base", "copilot", "host", "opencode", "pi"])
+              and ([.images[].digest] | all(test("^sha256:[0-9a-f]{64}$")))
+              and ([.images[].ref] | all(test("^syntrocontainer/[^:]+:[^:]+$")))
+            ' "$metadata" >/dev/null
+          done
+
+          if [ "$(jq -r '.build_id' artifacts/amd64/build.json)" != "$(jq -r '.build_id' artifacts/arm64/build.json)" ]; then
+            echo "Architecture build artifacts have different build IDs; refusing to mix images." >&2
+            exit 1
+          fi
+          BUILD_ID=$(jq -r '.build_id' artifacts/amd64/build.json)
+          pi_version=$(jq -r '.agent_versions.pi' artifacts/amd64/build.json)
+          copilot_version=$(jq -r '.agent_versions.copilot' artifacts/amd64/build.json)
+          opencode_version=$(jq -r '.agent_versions.opencode' artifacts/amd64/build.json)
+          for agent in pi copilot opencode; do
+            if [ "$(jq -r --arg agent "$agent" '.agent_versions[$agent]' artifacts/amd64/build.json)" != "$(jq -r --arg agent "$agent" '.agent_versions[$agent]' artifacts/arm64/build.json)" ]; then
+              echo "Architecture artifacts disagree on the ${agent} version." >&2
               exit 1
             fi
           done
 
-          pi_version=$(awk -F= '/^ARG PI_VERSION=/{print $2; exit}' docker/agents/pi.Dockerfile)
-          copilot_version=$(awk -F= '/^ARG COPILOT_VERSION=/{print $2; exit}' docker/agents/copilot.Dockerfile)
-          opencode_version=$(awk -F= '/^ARG OPENCODE_VERSION=/{print $2; exit}' docker/agents/opencode.Dockerfile)
-          test -n "$pi_version"
-          test -n "$copilot_version"
-          test -n "$opencode_version"
-
+          host_repo=syntrocontainer/silverstripe-dev
+          base_repo=syntrocontainer/ssdev-agent-base
+          pi_repo=syntrocontainer/ssdev-agent-pi
+          copilot_repo=syntrocontainer/ssdev-agent-copilot
+          opencode_repo=syntrocontainer/ssdev-agent-opencode
           suffix="${BUILD_ID}-${PHP_VERSION}-apache"
-          amd64_suffix="${BUILD_ID}-amd64-${PHP_VERSION}-apache"
-          arm64_suffix="${BUILD_ID}-arm64-${PHP_VERSION}-apache"
-          host="syntrocontainer/silverstripe-dev:${suffix}"
-          host_amd64="syntrocontainer/silverstripe-dev:${amd64_suffix}"
-          host_arm64="syntrocontainer/silverstripe-dev:${arm64_suffix}"
-          base="syntrocontainer/ssdev-agent-base:${suffix}"
-          base_amd64="syntrocontainer/ssdev-agent-base:${amd64_suffix}"
-          base_arm64="syntrocontainer/ssdev-agent-base:${arm64_suffix}"
-          pi="syntrocontainer/ssdev-agent-pi:${suffix}"
-          pi_amd64="syntrocontainer/ssdev-agent-pi:${amd64_suffix}"
-          pi_arm64="syntrocontainer/ssdev-agent-pi:${arm64_suffix}"
-          copilot="syntrocontainer/ssdev-agent-copilot:${suffix}"
-          copilot_amd64="syntrocontainer/ssdev-agent-copilot:${amd64_suffix}"
-          copilot_arm64="syntrocontainer/ssdev-agent-copilot:${arm64_suffix}"
-          opencode="syntrocontainer/ssdev-agent-opencode:${suffix}"
-          opencode_amd64="syntrocontainer/ssdev-agent-opencode:${amd64_suffix}"
-          opencode_arm64="syntrocontainer/ssdev-agent-opencode:${arm64_suffix}"
-          host_regular="syntrocontainer/silverstripe-dev:${PHP_VERSION}-apache"
-          base_regular="syntrocontainer/ssdev-agent-base:${PHP_VERSION}-apache"
-          pi_regular="syntrocontainer/ssdev-agent-pi:${PHP_VERSION}-apache"
-          copilot_regular="syntrocontainer/ssdev-agent-copilot:${PHP_VERSION}-apache"
-          opencode_regular="syntrocontainer/ssdev-agent-opencode:${PHP_VERSION}-apache"
-          pi_version_regular="syntrocontainer/ssdev-agent-pi:${pi_version}-${PHP_VERSION}-apache"
-          copilot_version_regular="syntrocontainer/ssdev-agent-copilot:${copilot_version}-${PHP_VERSION}-apache"
-          opencode_version_regular="syntrocontainer/ssdev-agent-opencode:${opencode_version}-${PHP_VERSION}-apache"
-
-          for image in \
-            "$host_amd64" "$host_arm64" \
-            "$base_amd64" "$base_arm64" \
-            "$pi_amd64" "$pi_arm64" \
-            "$copilot_amd64" "$copilot_arm64" \
-            "$opencode_amd64" "$opencode_arm64"
-          do
-            docker buildx imagetools inspect "$image" >/dev/null
-          done
-
-          docker buildx imagetools create -t "$host" "$host_amd64" "$host_arm64"
-          docker buildx imagetools create -t "$base" "$base_amd64" "$base_arm64"
-          docker buildx imagetools create -t "$pi" "$pi_amd64" "$pi_arm64"
-          docker buildx imagetools create -t "$copilot" "$copilot_amd64" "$copilot_arm64"
-          docker buildx imagetools create -t "$opencode" "$opencode_amd64" "$opencode_arm64"
+          host="${host_repo}:${suffix}"
+          base="${base_repo}:${suffix}"
+          pi="${pi_repo}:${suffix}"
+          copilot="${copilot_repo}:${suffix}"
+          opencode="${opencode_repo}:${suffix}"
+          host_regular=
+          base_regular=
+          pi_regular="${pi_repo}:${PHP_VERSION}-apache"
+          copilot_regular="${copilot_repo}:${PHP_VERSION}-apache"
+          opencode_regular="${opencode_repo}:${PHP_VERSION}-apache"
+          pi_version_regular="${pi_repo}:${pi_version}-${PHP_VERSION}-apache"
+          copilot_version_regular="${copilot_repo}:${copilot_version}-${PHP_VERSION}-apache"
+          opencode_version_regular="${opencode_repo}:${opencode_version}-${PHP_VERSION}-apache"
 
           case "$BRANCH" in
             master)
-              docker buildx imagetools create -t "$host_regular" "$host"
-              docker buildx imagetools create -t "$base_regular" "$base"
+              host_regular="${host_repo}:${PHP_VERSION}-apache"
+              base_regular="${base_repo}:${PHP_VERSION}-apache"
               ;;
             update-docker-images-for-agents|add/included-coding-agents)
-              docker buildx imagetools create -t "$base_regular" "$base"
+              base_regular="${base_repo}:${PHP_VERSION}-apache"
               ;;
             *)
-              exit 0
+              pi_regular=
+              copilot_regular=
+              opencode_regular=
+              pi_version_regular=
+              copilot_version_regular=
+              opencode_version_regular=
               ;;
           esac
-          docker buildx imagetools create -t "$pi_regular" "$pi"
-          docker buildx imagetools create -t "$pi_version_regular" "$pi"
-          docker buildx imagetools create -t "$copilot_regular" "$copilot"
-          docker buildx imagetools create -t "$copilot_version_regular" "$copilot"
-          docker buildx imagetools create -t "$opencode_regular" "$opencode"
-          docker buildx imagetools create -t "$opencode_version_regular" "$opencode"
+
+          create_manifest() {
+            local key=$1 repository=$2 build_tag=$3 regular_tag=${4:-} version_tag=${5:-}
+            local amd64_repository arm64_repository amd64_ref arm64_ref
+            local tags=(-t "$build_tag")
+            if [ -n "$regular_tag" ]; then
+              tags+=(-t "$regular_tag")
+            fi
+            if [ -n "$version_tag" ]; then
+              tags+=(-t "$version_tag")
+            fi
+            amd64_repository=$(jq -r --arg key "$key" '.images[$key].ref | sub(":[^:]+$"; "")' artifacts/amd64/build.json)
+            arm64_repository=$(jq -r --arg key "$key" '.images[$key].ref | sub(":[^:]+$"; "")' artifacts/arm64/build.json)
+            if [ "$amd64_repository" != "$repository" ] || [ "$arm64_repository" != "$repository" ]; then
+              echo "Image repository mismatch for ${key}; refusing to publish." >&2
+              return 1
+            fi
+            amd64_ref="${amd64_repository}@$(jq -r --arg key "$key" '.images[$key].digest' artifacts/amd64/build.json)"
+            arm64_ref="${arm64_repository}@$(jq -r --arg key "$key" '.images[$key].digest' artifacts/arm64/build.json)"
+            docker buildx imagetools create "${tags[@]}" "$amd64_ref" "$arm64_ref"
+          }
+
+          create_manifest host "$host_repo" "$host" "$host_regular"
+          create_manifest base "$base_repo" "$base" "$base_regular"
+          create_manifest pi "$pi_repo" "$pi" "$pi_regular" "$pi_version_regular"
+          create_manifest copilot "$copilot_repo" "$copilot" "$copilot_regular" "$copilot_version_regular"
+          create_manifest opencode "$opencode_repo" "$opencode" "$opencode_regular" "$opencode_version_regular"
