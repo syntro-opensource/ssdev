@@ -7,7 +7,11 @@ const {
   DEFAULT_IMAGE_HOST,
   DEFAULT_HOST_VERSION,
   DEFAULT_AGENT_IMAGES,
+  HOST_CONFIG,
   resolveImages,
+  resolveHostWithPrecedence,
+  pickHostOptions,
+  hostArgs,
 } = require('./docker/imageResolution');
 
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
@@ -78,6 +82,45 @@ function agentParserArgs(args, agentIndex) {
     } else nativeArgs.push(argument);
   }
   return [...args.slice(0, nameIndex + 1), ...ttyArgs, '--', ...nativeArgs];
+}
+
+function explicitHostOptions(args, agentIndex) {
+  const doubleDash = args.indexOf('--');
+  const end = doubleDash === -1 ? args.length : doubleDash;
+  const globalEnd = agentIndex === -1 ? end : Math.min(agentIndex, end);
+  const result = {};
+  for (let index = 0; index < globalEnd; index += 1) {
+    const argument = args[index];
+    let name;
+    let value;
+    if (argument === '--image-host' || argument === '-h') name = 'image-host';
+    else if (argument === '--host-version') name = 'host-version';
+    else if (argument.startsWith('--image-host=')) {
+      name = 'image-host';
+      value = argument.slice('--image-host='.length);
+    } else if (argument.startsWith('--host-version=')) {
+      name = 'host-version';
+      value = argument.slice('--host-version='.length);
+    } else if (argument.startsWith('-h=')) {
+      name = 'image-host';
+      value = argument.slice('-h='.length);
+    }
+    if (name) {
+      if (value === undefined) {
+        const next = args[index + 1];
+        if (index + 1 < globalEnd && !next.startsWith('-')) {
+          value = next;
+          index += 1;
+        }
+      }
+      if (value !== undefined) result[name] = value;
+    }
+  }
+  return result;
+}
+
+function mergeProjectHost(result, config) {
+  return { ...result, ...pickHostOptions(config) };
 }
 
 const rawArgs = process.argv.slice(2);
@@ -337,6 +380,22 @@ parser
   .demandCommand()
   .pkgConf('ssdev')
   .middleware((argv) => {
+    const cliHost = explicitHostOptions(rawArgs, agentIndex);
+    const configObjects = parser.getOptions().configObjects || [];
+    const projectHost = configObjects.reduce(mergeProjectHost, {});
+    const host = resolveHostWithPrecedence(argv, {
+      cli: cliHost,
+      project: projectHost,
+      sourcesProvided: true,
+    });
+    const effectiveHostArgs = hostArgs(host);
+    Object.assign(argv, {
+      'image-host': effectiveHostArgs['image-host'],
+      imageHost: effectiveHostArgs['image-host'],
+      'host-version': effectiveHostArgs['host-version'],
+      hostVersion: effectiveHostArgs['host-version'],
+      [HOST_CONFIG]: { cli: cliHost, project: projectHost },
+    });
     resolveImages(argv);
     const overrides = cliOverrides(rawArgs, { command: 'agent', commandIndex: agentIndex });
     const result = {};

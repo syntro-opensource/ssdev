@@ -1,5 +1,5 @@
 /* eslint-env jest */
-const { resolveImages } = require('./imageResolution');
+const { resolveImages, resolveHostWithPrecedence } = require('./imageResolution');
 
 const defaultImages = {
   host: 'syntrocontainer/silverstripe-dev:8.4-apache',
@@ -55,6 +55,61 @@ test('preserves legacy tagged host images and derives agent tags', () => {
   });
   expect(resolveImages({ 'image-host': 'registry.example.com:5000/team/host:8.5-apache' }).host)
     .toBe('registry.example.com:5000/team/host:8.5-apache');
+});
+
+test.each([
+  ['CLI version', { cli: { 'host-version': '8.5-apache' }, project: { 'host-version': '8.4-apache' }, instanceHostVersion: '8.2-apache' }, 'example/host', '8.5-apache'],
+  ['instance version over project version', { cli: {}, project: { 'host-version': '8.4-apache' }, instanceHostVersion: '8.2-apache' }, 'example/host', '8.2-apache'],
+  ['project version without an instance', { cli: {}, project: { 'host-version': '8.4-apache' } }, 'example/host', '8.4-apache'],
+  ['default version', { cli: {}, project: {} }, 'example/host', '8.4-apache'],
+  ['CLI legacy tag', { cli: { 'image-host': 'example/cli:8.6-apache' }, project: { 'host-version': '8.4-apache' }, instanceHostVersion: '8.2-apache' }, 'example/cli', '8.6-apache'],
+  ['instance version over project legacy tag', { cli: {}, project: { 'image-host': 'example/project:8.3-apache' }, instanceHostVersion: '8.2-apache' }, 'example/project', '8.2-apache'],
+  [
+    'full instance image over project repository',
+    {
+      cli: {},
+      project: { 'image-host': 'example/project', 'host-version': '8.4-apache' },
+      instanceHostVersion: '8.2-apache',
+      instanceHostImage: 'example/running:8.2-apache',
+    },
+    'example/running',
+    '8.2-apache',
+  ],
+  [
+    'CLI repository over instance image',
+    {
+      cli: { 'image-host': 'example/cli' },
+      project: {},
+      instanceHostVersion: '8.2-apache',
+      instanceHostImage: 'example/running:8.2-apache',
+    },
+    'example/cli',
+    '8.2-apache',
+  ],
+  [
+    'CLI version over instance image',
+    {
+      cli: { 'host-version': '8.5-apache' },
+      project: {},
+      instanceHostVersion: '8.2-apache',
+      instanceHostImage: 'example/running:8.2-apache',
+    },
+    'example/running',
+    '8.5-apache',
+  ],
+])('resolves host precedence: %s', (label, sources, repository, version) => {
+  const host = resolveHostWithPrecedence({
+    'image-host': 'example/host',
+  }, { ...sources, sourcesProvided: true });
+  expect(host).toEqual({ repository, version });
+});
+
+test('rejects conflicts within one host configuration source', () => {
+  expect(() => resolveHostWithPrecedence({}, {
+    cli: { 'image-host': 'example/host:8.3-apache', 'host-version': '8.4-apache' },
+    project: {},
+    sourcesProvided: true,
+  })).toThrow(/image-host.*host-version.*Remove the tag/);
 });
 
 test('rejects a tagged host image combined with an explicit host version', () => {

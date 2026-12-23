@@ -64,9 +64,12 @@ You can add a `package.json` file even if you do not use any Node.js tooling in 
 
 The host tag also becomes the default tag for Pi, Copilot CLI, and OpenCode, keeping
 their PHP runtime aligned with the host. Set `pi-version`, `copilot-version`, or
-`opencode-version` to select an explicit agent tag instead. See
+`opencode-version` to select an explicit agent tag instead. When reusing a running
+instance, an explicit CLI host option wins, then the instance's host-version and
+full-image labels, then project configuration, then the default. This prevents an
+agent invocation from silently selecting a different host image. See
 [Configuration](configuration.md#image-resolution) for custom agent repositories,
-legacy tagged `image-host` compatibility, and migration examples.
+legacy tagged `image-host` compatibility, precedence, and migration examples.
 
 ## Build your own Container
 When there is no prebuilt container and you do not want to host one, you can

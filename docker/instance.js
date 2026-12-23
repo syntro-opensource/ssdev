@@ -35,7 +35,7 @@ async function findInstance(directory = process.cwd(), args = {}, includeStopped
   const output = await docker([
     'ps', ...(includeStopped ? ['--all'] : []), '--filter', 'label=com.docker.compose.project.working_dir',
     '--filter', 'label=com.docker.compose.oneoff=False',
-    '--format', '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.syntro.ssdev.instance"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.syntro.ssdev.mode"}}\t{{.Label "com.syntro.ssdev.development-mode"}}\t{{.Label "com.syntro.ssdev.host-version"}}',
+    '--format', '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Label "com.syntro.ssdev.instance"}}\t{{.Label "com.docker.compose.project.working_dir"}}\t{{.Label "com.syntro.ssdev.mode"}}\t{{.Label "com.syntro.ssdev.development-mode"}}\t{{.Label "com.syntro.ssdev.host-version"}}\t{{.Label "com.syntro.ssdev.host-image"}}',
   ]);
   const rows = output.split('\n').filter((line) => line.trim()).map((line) => line.split('\t'));
   const candidates = rows.filter(([project, service, label, workingDirectory]) => {
@@ -62,12 +62,17 @@ async function findInstance(directory = process.cwd(), args = {}, includeStopped
   if (!projects.length) return null;
   const instanceCandidates = candidates.filter(([project]) => project === projects[0]);
   const selected = instanceCandidates[0];
-  const versioned = instanceCandidates.find((row) => row[1] === 'host' && row[6]);
+  const versioned = instanceCandidates.find((row) => row[1] === 'host' && (row[6] || row[7]));
   const hostVersion = versioned ? versioned[6] : undefined;
+  const hostImage = versioned ? versioned[7] : undefined;
   const agent = selected[4] === 'agent' || (selected[4] !== 'user' && projects[0] === marker);
   const mode = selected[5];
   return {
-    project: projects[0], agent, ...(mode ? { mode } : {}), ...(hostVersion ? { hostVersion } : {}),
+    project: projects[0],
+    agent,
+    ...(mode ? { mode } : {}),
+    ...(hostVersion ? { hostVersion } : {}),
+    ...(hostImage ? { hostImage } : {}),
   };
 }
 

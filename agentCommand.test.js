@@ -103,6 +103,166 @@ test('reuses an existing regular instance for an agent', () => {
   }
 });
 
+test('inherits the running host version over conflicting package configuration', () => {
+  const { directory, env, calls } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  const directoryReal = fs.realpathSync(directory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-host-version-precedence-test',
+    ssdev: { 'host-version': '8.4-apache' },
+  }));
+  const row = [
+    'website', 'host', agentProjectName(directoryReal), directoryReal, 'user', 'project', '8.2-apache',
+  ].join('\t');
+  try {
+    const result = run(directory, env, cli, ['agent', 'pi', '--', '--host-version', 'native-host'], {
+      env: { ...env, SSDEV_INSTANCE_ROW: row },
+    });
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.2-apache');
+    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.2-apache');
+    expect(calls()[0].slice(-2)).toEqual(['--host-version', 'native-host']);
+    expect(calls().some((args) => args.includes('up'))).toBe(false);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('reuses the full running host image when the package repository differs', () => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  const directoryReal = fs.realpathSync(directory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-host-image-precedence-test',
+    ssdev: { 'image-host': 'example/project', 'host-version': '8.4-apache' },
+  }));
+  const row = [
+    'website', 'host', agentProjectName(directoryReal), directoryReal, 'user', 'project',
+    '8.2-apache', 'example/running:8.2-apache',
+  ].join('\t');
+  try {
+    const result = run(directory, env, cli, ['agent', 'pi'], {
+      env: { ...env, SSDEV_INSTANCE_ROW: row },
+    });
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe('example/running:8.2-apache');
+    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.2-apache');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('prefers an explicit CLI host version over the running instance and package configuration', () => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  const directoryReal = fs.realpathSync(directory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-cli-host-version-precedence-test',
+    ssdev: { 'host-version': '8.4-apache' },
+  }));
+  const row = [
+    'website', 'host', agentProjectName(directoryReal), directoryReal, 'user', 'project', '8.2-apache',
+  ].join('\t');
+  try {
+    const result = run(directory, env, cli, ['--host-version', '8.5-apache', 'agent', 'pi'], {
+      env: { ...env, SSDEV_INSTANCE_ROW: row },
+    });
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.5-apache');
+    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.5-apache');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('applies the running host version to a legacy tagged package host', () => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  const directoryReal = fs.realpathSync(directory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-legacy-host-precedence-test',
+    ssdev: { 'image-host': 'example/host:8.3-apache' },
+  }));
+  const row = [
+    'website', 'host', agentProjectName(directoryReal), directoryReal, 'user', 'project', '8.2-apache',
+  ].join('\t');
+  try {
+    const result = run(directory, env, cli, ['agent', 'pi'], {
+      env: { ...env, SSDEV_INSTANCE_ROW: row },
+    });
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe('example/host:8.2-apache');
+    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.2-apache');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  {
+    label: 'host version',
+    cli: ['--host-version', '8.5-apache'],
+    host: 'example/project:8.5-apache',
+    agent: 'syntrocontainer/ssdev-agent-pi:8.5-apache',
+  },
+  {
+    label: 'legacy image',
+    cli: ['--image-host', 'example/cli:8.6-apache'],
+    host: 'example/cli:8.6-apache',
+    agent: 'syntrocontainer/ssdev-agent-pi:8.6-apache',
+  },
+])('lets an explicit CLI $label override a legacy package host', ({ cli: cliArgs, host, agent }) => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  const directoryReal = fs.realpathSync(directory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-cli-legacy-host-precedence-test',
+    ssdev: { 'image-host': 'example/project:8.3-apache' },
+  }));
+  const row = [
+    'website', 'host', agentProjectName(directoryReal), directoryReal, 'user', 'project', '8.2-apache',
+  ].join('\t');
+  try {
+    const result = run(directory, env, cli, [...cliArgs, 'agent', 'pi'], {
+      env: { ...env, SSDEV_INSTANCE_ROW: row },
+    });
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe(host);
+    expect(compose.services.agent.image).toBe(agent);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('preserves an explicit agent version when the running host version is inherited', () => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  const directoryReal = fs.realpathSync(directory);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-explicit-version-precedence-test',
+    ssdev: { 'host-version': '8.4-apache', 'pi-version': 'development' },
+  }));
+  const row = [
+    'website', 'host', agentProjectName(directoryReal), directoryReal, 'user', 'project', '8.2-apache',
+  ].join('\t');
+  try {
+    const result = run(directory, env, cli, ['agent', 'pi'], {
+      env: { ...env, SSDEV_INSTANCE_ROW: row },
+    });
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.2-apache');
+    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:development');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test.each([
   ['direct', ['agent', 'copilot', '--prompt', 'implement the feature']],
   ['after --', ['agent', 'copilot', '--', '--prompt', 'implement the feature']],

@@ -88,17 +88,29 @@ the independent options with:
 }
 ```
 
-Setting both a tagged `image-host` and an explicit `host-version` is rejected.
-Remove the tag from `image-host`, or omit `host-version` to retain the legacy
-form. A colon in a registry hostname (for example `registry.example.com:5000`)
+Within one configuration source, setting both a tagged `image-host` and an
+explicit `host-version` is rejected. Remove the tag from `image-host`, or omit
+`host-version` to retain the legacy form. Values from different sources are
+resolved independently by the precedence below. A colon in a registry hostname
+(for example `registry.example.com:5000`)
 is not treated as a tag. Agent image options must never contain tags.
 
-When ssdev reuses a running instance, it records the effective host tag in the
-`com.syntro.ssdev.host-version` container label. Later commands inherit that tag
-when neither the project configuration nor the CLI sets `host-version` or a
-legacy tagged `image-host`. Explicit project/CLI host settings take precedence,
-and explicit agent versions always remain verbatim. Instances created by older
-versions without the label continue to use the normal configured/default
+When ssdev reuses a running instance, it records the effective host tag and full
+host image in the `com.syntro.ssdev.host-version` and
+`com.syntro.ssdev.host-image` container labels. Host version precedence is:
+
+1. an explicit global CLI `--host-version`, or a tagged legacy CLI
+   `--image-host`/`-h`;
+2. the running instance's host-version label (or the tag in its host-image
+   label);
+3. the project configuration's `host-version` or tagged legacy `image-host`;
+4. the default `8.4-apache`.
+
+An explicit CLI image repository overrides the running repository; otherwise the
+running full image is reused so an agent command does not generate a different
+host configuration. Project settings apply when no running instance label is
+available. Explicit agent versions always remain verbatim. Instances created by
+older versions without these labels continue to use the normal configured/default
 resolution.
 
 The default agent tags inherit the host PHP runtime so project dependencies and

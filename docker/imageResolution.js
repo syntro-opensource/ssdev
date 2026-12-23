@@ -5,6 +5,7 @@ const DEFAULT_AGENT_IMAGES = {
   copilot: 'syntrocontainer/ssdev-agent-copilot',
   opencode: 'syntrocontainer/ssdev-agent-opencode',
 };
+const HOST_CONFIG = Symbol.for('ssdev.hostConfig');
 
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const camelCase = (name) => name.replace(/-([a-z])/g, (match, letter) => letter.toUpperCase());
@@ -16,8 +17,25 @@ function option(args, name) {
   return undefined;
 }
 
+function pickHostOptions(args = {}) {
+  const result = {};
+  ['image-host', 'host-version'].forEach((name) => {
+    const value = option(args, name);
+    if (value !== undefined) result[name] = value;
+  });
+  return result;
+}
+
 function invalid(optionName, value, expected) {
   throw new TypeError(`ssdev.${optionName} must be ${expected}; received ${JSON.stringify(value)}.`);
+}
+
+function conflictingHostOptions() {
+  return new TypeError(
+    'ssdev.image-host contains a Docker tag and ssdev.host-version is also set. '
+    + 'Remove the tag from image-host and use host-version, or omit host-version '
+    + 'to use the legacy tagged image.',
+  );
 }
 
 function validateTag(tag, optionName) {
@@ -88,6 +106,67 @@ function parseImageReference(value, optionName, allowTag) {
   return { repository, tag };
 }
 
+function parseHostSource(source) {
+  const configuredHost = source['image-host'];
+  const configuredHostVersion = source['host-version'];
+  const host = configuredHost === undefined
+    ? undefined
+    : parseImageReference(configuredHost, 'image-host', true);
+  if (host && host.tag !== undefined && configuredHostVersion !== undefined) {
+    throw conflictingHostOptions();
+  }
+  if (configuredHostVersion !== undefined) validateTag(configuredHostVersion, 'host-version');
+  return { host, version: configuredHostVersion };
+}
+
+/**
+ * Resolve host options without losing whether a value came from the CLI or
+ * package configuration. Direct callers without source metadata retain the
+ * original behaviour: host options in args are explicit.
+ */
+function resolveHostWithPrecedence(args = {}, {
+  cli,
+  project,
+  instanceHostVersion,
+  instanceHostImage,
+  sourcesProvided = false,
+} = {}) {
+  const hasSources = sourcesProvided || cli !== undefined || project !== undefined;
+  const cliSource = parseHostSource(hasSources ? (cli || {}) : pickHostOptions(args));
+  const projectSource = parseHostSource(hasSources ? (project || {}) : {});
+  const mergedHost = option(args, 'image-host');
+  const fallbackHost = mergedHost === undefined
+    ? undefined
+    : parseImageReference(mergedHost, 'image-host', true);
+  const instanceHost = instanceHostImage === undefined
+    ? undefined
+    : parseImageReference(instanceHostImage, 'host-image', true);
+  const inheritedHostVersion = instanceHostVersion !== undefined
+    ? instanceHostVersion
+    : instanceHost && instanceHost.tag;
+  const host = cliSource.host || instanceHost || projectSource.host || fallbackHost;
+  let version;
+  if (cliSource.version !== undefined) {
+    version = cliSource.version;
+  } else if (cliSource.host && cliSource.host.tag !== undefined) {
+    version = cliSource.host.tag;
+  } else if (inheritedHostVersion !== undefined) {
+    version = inheritedHostVersion;
+  } else if (projectSource.version !== undefined) {
+    version = projectSource.version;
+  } else if (projectSource.host && projectSource.host.tag !== undefined) {
+    version = projectSource.host.tag;
+  } else {
+    version = DEFAULT_HOST_VERSION;
+  }
+  validateTag(version, 'host-version');
+  return { repository: host ? host.repository : DEFAULT_IMAGE_HOST, version };
+}
+
+function hostArgs(host) {
+  return { 'image-host': host.repository, 'host-version': host.version };
+}
+
 function resolveHost(args = {}) {
   const configuredHost = option(args, 'image-host');
   const configuredHostVersion = option(args, 'host-version');
@@ -98,13 +177,7 @@ function resolveHost(args = {}) {
   );
   let hostVersion;
   if (host.tag !== undefined) {
-    if (configuredHostVersion !== undefined) {
-      throw new TypeError(
-        'ssdev.image-host contains a Docker tag and ssdev.host-version is also set. '
-        + 'Remove the tag from image-host and use host-version, or omit host-version '
-        + 'to use the legacy tagged image.',
-      );
-    }
+    if (configuredHostVersion !== undefined) throw conflictingHostOptions();
     hostVersion = host.tag;
   } else {
     hostVersion = configuredHostVersion === undefined
@@ -148,8 +221,13 @@ module.exports = {
   DEFAULT_IMAGE_HOST,
   DEFAULT_HOST_VERSION,
   DEFAULT_AGENT_IMAGES,
+  HOST_CONFIG,
   resolveImages,
+  resolveHost,
   resolveHostVersion,
+  resolveHostWithPrecedence,
+  pickHostOptions,
+  hostArgs,
   parseImageReference,
   validateTag,
 };
