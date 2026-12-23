@@ -36,4 +36,35 @@ npm run phpcbf
 - Tests use temporary directories and fake Docker executables where isolation is needed.
 - The deterministic real Docker scenarios in `docker/agent.integration.test.js` cover fresh real-Composer initialization in an empty volume, agent startup, successful and failing non-root dependency updates, shared dependency/autoloader contents, environment variables, asset permissions, and the managed development-app link. Run the fresh scenario with `SSDEV_DOCKER_INTEGRATION=1 npx jest docker/agent.integration.test.js --runInBand -t 'fresh module'`, or run all integration tests with `SSDEV_DOCKER_INTEGRATION=1 npx jest --runInBand`.
 
+## Container image validation
+
+The unified workflow runs `docker/smoke-tests/container-smoke.sh` for the host,
+shared agent base, and every agent after building each exact hierarchy layer.
+It checks both `linux/amd64` and `linux/arm64`, PHP runtime/configuration
+alignment, tools and browser startup, agent versions, non-root execution, UID/GID
+overrides, default commands, and clean stopping. No LLM credentials or network
+requests to a model provider are needed.
+
+For local images, select platforms with `SSDEV_SMOKE_PLATFORMS`, for example:
+
+```sh
+SSDEV_SMOKE_PLATFORMS=linux/arm64 bash docker/smoke-tests/container-smoke.sh \
+  host ssdev-local/silverstripe-dev:sha-local-8.4-apache 8.4
+```
+
+CI sets `SSDEV_SMOKE_PULL=1`; the script then pulls each platform from the
+build-specific registry reference before testing it. This is necessary because
+a multi-platform Buildx push does not load an image into the local Docker store.
+Local smoke tests use local images unless that variable is explicitly enabled.
+
+For real Docker integration tests during migration, set
+`SSDEV_DOCKER_INTEGRATION=1` and provide tagged references through
+`SSDEV_TEST_HOST_IMAGE`, `SSDEV_TEST_AGENT_IMAGE`,
+`SSDEV_TEST_COPILOT_IMAGE`, `SSDEV_TEST_OPENCODE_IMAGE`, and
+`SSDEV_TEST_AGENT_BASE_IMAGE`. The helper passes host and all agent references
+as global CLI options. Use build-specific references for the exact hierarchy;
+registry ports are supported. See
+[coding agent images](coding-agent-images.md#validation) for the complete
+publishing and migration policy.
+
 When changing behavior, update the relevant user documentation in `docs/developer/` and these agent notes when the implementation flow changes.

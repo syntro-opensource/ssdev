@@ -10,7 +10,7 @@
 - Inside a module-mode agent, `ssdev-update-module-deps` requests the same `update` action using the mounted module checkout and `module_data` volume. It refuses outside module-mode agents and does not require host Docker access. It re-reads `package.json` for every update, applies explicit CLI overrides, supports a missing `package.json`, and requires an initialized instance.
 - Fresh initialization runs Composer in a named `project` child of a temporary directory inside the managed volume, then moves all files, including dotfiles, into the root. The active `.ssdev-provision.lock` is never removed or replaced, and Composer never receives a non-empty target.
 - Host and agent provisioning share the `.ssdev-provision.lock` `flock()` around initialization, updates, and permission preparation. The lock is released in `finally` or by process termination and is never held for the whole agent session.
-- The agent receives read-only mounts of the current PHP provisioner, configuration helper, and updater. This keeps provisioning compatible with the installed ssdev version instead of relying on the mutable `latest` image tag.
+- The agent receives read-only mounts of the current PHP provisioner, configuration helper, and updater. This keeps provisioning compatible with the installed ssdev version instead of relying on a mutable image tag.
 - `exec`, `print`, `pull`, `build`, and `down` do not provision the module instance.
 
 ## Storage and mounts

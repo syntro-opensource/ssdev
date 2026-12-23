@@ -1,0 +1,201 @@
+name: Container images
+
+on:
+  push:
+    paths:
+      - 'docker/silverstripe-dev/**'
+      - 'docker/agents/**'
+      - 'docker/php-versions.json'
+      - 'docker/smoke-tests/**'
+      - 'commands/moduleProvisioning.php'
+      - 'commands/moduleConfig.js'
+      - '.github/workflows/docker-images.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-images
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Read PHP runtime matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate and export the central matrix
+        id: matrix
+        run: |
+          set -euo pipefail
+          jq -e '
+            . as $matrix
+            | ($matrix.default | test("^[0-9]+\\.[0-9]+$"))
+            and ($matrix.versions | length > 0)
+            and ($matrix.versions | all(test("^[0-9]+\\.[0-9]+$")))
+            and (($matrix.versions | unique | length) == ($matrix.versions | length))
+            and ($matrix.versions | index($matrix.default) != null)
+          ' docker/php-versions.json >/dev/null
+          echo "matrix=$(jq -c '.versions' docker/php-versions.json)" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: PHP ${{ matrix.php_version }} container hierarchy
+    needs: prepare
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php_version: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    env:
+      SSDEV_SMOKE_PLATFORMS: linux/amd64,linux/arm64
+      SSDEV_SMOKE_PULL: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Define unique build references and pinned agent versions
+        id: refs
+        env:
+          PHP_VERSION: ${{ matrix.php_version }}
+          BUILD_ID: sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          pi_version=$(awk -F= '/^ARG PI_VERSION=/{print $2; exit}' docker/agents/pi.Dockerfile)
+          copilot_version=$(awk -F= '/^ARG COPILOT_VERSION=/{print $2; exit}' docker/agents/copilot.Dockerfile)
+          opencode_version=$(awk -F= '/^ARG OPENCODE_VERSION=/{print $2; exit}' docker/agents/opencode.Dockerfile)
+          test -n "$pi_version"
+          test -n "$copilot_version"
+          test -n "$opencode_version"
+          {
+            echo "host=syntrocontainer/silverstripe-dev:${BUILD_ID}-${PHP_VERSION}-apache"
+            echo "base=syntrocontainer/ssdev-agent-base:${BUILD_ID}-${PHP_VERSION}-apache"
+            echo "pi=syntrocontainer/ssdev-agent-pi:${BUILD_ID}-${PHP_VERSION}-apache"
+            echo "copilot=syntrocontainer/ssdev-agent-copilot:${BUILD_ID}-${PHP_VERSION}-apache"
+            echo "opencode=syntrocontainer/ssdev-agent-opencode:${BUILD_ID}-${PHP_VERSION}-apache"
+            echo "host_tag=${PHP_VERSION}-apache"
+            echo "host_regular=syntrocontainer/silverstripe-dev:${PHP_VERSION}-apache"
+            echo "base_regular=syntrocontainer/ssdev-agent-base:${PHP_VERSION}-apache"
+            echo "pi_regular=syntrocontainer/ssdev-agent-pi:${PHP_VERSION}-apache"
+            echo "copilot_regular=syntrocontainer/ssdev-agent-copilot:${PHP_VERSION}-apache"
+            echo "opencode_regular=syntrocontainer/ssdev-agent-opencode:${PHP_VERSION}-apache"
+            echo "pi_version=$pi_version"
+            echo "copilot_version=$copilot_version"
+            echo "opencode_version=$opencode_version"
+            echo "pi_version_regular=syntrocontainer/ssdev-agent-pi:${pi_version}-${PHP_VERSION}-apache"
+            echo "copilot_version_regular=syntrocontainer/ssdev-agent-copilot:${copilot_version}-${PHP_VERSION}-apache"
+            echo "opencode_version_regular=syntrocontainer/ssdev-agent-opencode:${opencode_version}-${PHP_VERSION}-apache"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build Silverstripe development image
+        uses: docker/build-push-action@v7
+        with:
+          context: docker/silverstripe-dev
+          file: Dockerfile
+          target: devenv
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          build-args: PHP_VERSION=${{ matrix.php_version }}
+          tags: ${{ steps.refs.outputs.host }}
+          cache-from: type=gha,scope=silverstripe-${{ matrix.php_version }}
+          cache-to: type=gha,mode=max,scope=silverstripe-${{ matrix.php_version }}
+
+      - name: Smoke-test Silverstripe development image
+        run: bash docker/smoke-tests/container-smoke.sh host "${{ steps.refs.outputs.host }}" "${{ matrix.php_version }}"
+
+      - name: Build shared agent base image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/agents/base.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          build-args: SSDEV_HOST_IMAGE=${{ steps.refs.outputs.host }}
+          tags: ${{ steps.refs.outputs.base }}
+          cache-from: type=gha,scope=agent-base-${{ matrix.php_version }}
+          cache-to: type=gha,mode=max,scope=agent-base-${{ matrix.php_version }}
+
+      - name: Smoke-test shared agent base image
+        run: bash docker/smoke-tests/container-smoke.sh base "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ matrix.php_version }}"
+
+      - name: Build Pi image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/agents/pi.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          build-args: |
+            BASE_IMAGE=${{ steps.refs.outputs.base }}
+            PI_VERSION=${{ steps.refs.outputs.pi_version }}
+          tags: ${{ steps.refs.outputs.pi }}
+          cache-from: type=gha,scope=agent-pi-${{ matrix.php_version }}
+          cache-to: type=gha,mode=max,scope=agent-pi-${{ matrix.php_version }}
+
+      - name: Smoke-test Pi image
+        run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.pi }}" pi "${{ steps.refs.outputs.pi_version }}" "${{ matrix.php_version }}"
+
+      - name: Build Copilot CLI image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/agents/copilot.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          build-args: |
+            BASE_IMAGE=${{ steps.refs.outputs.base }}
+            COPILOT_VERSION=${{ steps.refs.outputs.copilot_version }}
+          tags: ${{ steps.refs.outputs.copilot }}
+          cache-from: type=gha,scope=agent-copilot-${{ matrix.php_version }}
+          cache-to: type=gha,mode=max,scope=agent-copilot-${{ matrix.php_version }}
+
+      - name: Smoke-test Copilot CLI image
+        run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.copilot }}" copilot "${{ steps.refs.outputs.copilot_version }}" "${{ matrix.php_version }}"
+
+      - name: Build OpenCode image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/agents/opencode.Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          build-args: |
+            BASE_IMAGE=${{ steps.refs.outputs.base }}
+            OPENCODE_VERSION=${{ steps.refs.outputs.opencode_version }}
+          tags: ${{ steps.refs.outputs.opencode }}
+          cache-from: type=gha,scope=agent-opencode-${{ matrix.php_version }}
+          cache-to: type=gha,mode=max,scope=agent-opencode-${{ matrix.php_version }}
+
+      - name: Smoke-test OpenCode image
+        run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.opencode }}" opencode "${{ steps.refs.outputs.opencode_version }}" "${{ matrix.php_version }}"
+
+      - name: Promote validated runtime tags
+        if: ${{ github.ref_name == 'master' || github.ref_name == 'update-docker-images-for-agents' || github.ref_name == 'add/included-coding-agents' }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.ref_name }}" = master ]; then
+            docker buildx imagetools create -t "${{ steps.refs.outputs.host_regular }}" "${{ steps.refs.outputs.host }}"
+            docker buildx imagetools create -t "${{ steps.refs.outputs.base_regular }}" "${{ steps.refs.outputs.base }}"
+          else
+            docker buildx imagetools create -t "${{ steps.refs.outputs.base_regular }}" "${{ steps.refs.outputs.base }}"
+          fi
+          docker buildx imagetools create -t "${{ steps.refs.outputs.pi_regular }}" "${{ steps.refs.outputs.pi }}"
+          docker buildx imagetools create -t "${{ steps.refs.outputs.pi_version_regular }}" "${{ steps.refs.outputs.pi }}"
+          docker buildx imagetools create -t "${{ steps.refs.outputs.copilot_regular }}" "${{ steps.refs.outputs.copilot }}"
+          docker buildx imagetools create -t "${{ steps.refs.outputs.copilot_version_regular }}" "${{ steps.refs.outputs.copilot }}"
+          docker buildx imagetools create -t "${{ steps.refs.outputs.opencode_regular }}" "${{ steps.refs.outputs.opencode }}"
+          docker buildx imagetools create -t "${{ steps.refs.outputs.opencode_version_regular }}" "${{ steps.refs.outputs.opencode }}"

@@ -1,7 +1,10 @@
 # Managing the Host Container
 
 By default, ssdev uses the [syntrocontainer/silverstripe-dev:8.4-apache](https://hub.docker.com/r/syntrocontainer/silverstripe-dev/tags)
-container to serve your project.
+container to serve your project. Its sources are maintained in
+`docker/silverstripe-dev/`; the shared agent images inherit the same host
+runtime. See [the container image guide](../agents/coding-agent-images.md) for
+the build hierarchy, runtime matrix, tags, and publishing policy.
 
 In project mode, the repository is mounted at `/var/www/html`. In module mode,
 the generated Silverstripe instance is mounted there and the module repository is
@@ -24,7 +27,10 @@ See [module development](modules.md) for the full volume layout and requirements
 > outside the managed runtime and additional services remain supported.
 
 The default Apache image runs Composer as root and serves requests as `www-data`.
-In module mode, ssdev makes the managed instance's `public/assets` tree owned
+The migrated Dockerfile explicitly preserves that root entrypoint. Although the
+referenced upstream commit adds `USER www-data`, carrying it over would change
+the published image and ssdev provisioning behavior; it is intentionally not
+used here. In module mode, ssdev makes the managed instance's `public/assets` tree owned
 and writable by that webserver user during initial provisioning. Normal startup
 and dependency updates do not recursively repair existing asset permissions.
 Symlinks in the asset tree are not followed. Custom images must ensure

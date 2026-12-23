@@ -7,6 +7,7 @@ const { spawnSync, execFile } = require('child_process');
 const { promisify } = require('util');
 const YAML = require('yaml');
 const agentProjectName = require('./agentProjectName');
+const { hostImage, agentBaseImage, imageArgs } = require('./integrationTestImages');
 
 const cli = path.join(__dirname, '..', 'cli.js');
 // These scenarios create real Docker resources and run only when explicitly enabled.
@@ -15,7 +16,10 @@ const execFileAsync = promisify(execFile);
 
 // Run a subprocess in the worktree being tested, with a bounded execution time.
 function run(command, args, cwd) {
-  return spawnSync(command, args, { cwd, encoding: 'utf8', timeout: 180000 });
+  const cliArgs = command === process.execPath && args[0] === cli
+    ? [cli, ...imageArgs, ...args.slice(1)]
+    : args;
+  return spawnSync(command, cliArgs, { cwd, encoding: 'utf8', timeout: 180000 });
 }
 
 // Invoke the real CLI and fail immediately with its output on an unexpected error.
@@ -78,7 +82,7 @@ integration('real Docker isolates same-named worktrees and preserves agent datab
     fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ ssdev: { 'ports-host': ['80:80'], 'ports-db': ['3306:3306'] } }));
   });
   try {
-    const starts = await Promise.all(directories.map((directory) => execFileAsync(process.execPath, [cli, 'up', '--agent'], {
+    const starts = await Promise.all(directories.map((directory) => execFileAsync(process.execPath, [cli, ...imageArgs, 'up', '--agent'], {
       cwd: directory, timeout: 180000,
     })));
     const urls = directories.map((directory, index) => {
@@ -161,7 +165,7 @@ integration('real Docker selects an existing agent instance in module mode', asy
   try {
     // Seed an initialized volume so this scenario tests instance selection, not provisioning.
     const seed = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${volume}:/app`,
-      'syntrocontainer/silverstripe-dev:8.4-apache', '-c',
+      hostImage, '-c',
       'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json'], directory);
     expect(seed.status).toBe(0);
     ssdev(directory, 'up', '--agent');
@@ -187,7 +191,7 @@ integration('down ignores an unrelated Compose database in the same directory', 
     const start = run('docker', ['run', '-d', '--name', name,
       '--label', 'com.docker.compose.project=tools', '--label', 'com.docker.compose.service=database',
       '--label', 'com.docker.compose.oneoff=False', '--label', `com.docker.compose.project.working_dir=${directory}`,
-      '--entrypoint', 'tail', 'syntrocontainer/silverstripe-dev:8.4-apache', '-f', '/dev/null'], directory);
+      '--entrypoint', 'tail', hostImage, '-f', '/dev/null'], directory);
     expect(start.status).toBe(0);
     const down = run(process.execPath, [cli, 'down'], directory);
     expect(down.status).not.toBe(0);
@@ -208,8 +212,8 @@ integration('simultaneous user and agent starts leave one manageable instance', 
   try {
     // Competing starts must not leave two instances that the CLI cannot manage.
     const results = await Promise.allSettled([
-      execFileAsync(process.execPath, [cli, 'up'], { cwd: directory, timeout: 180000 }),
-      execFileAsync(process.execPath, [cli, 'up', '--agent'], { cwd: directory, timeout: 180000 }),
+      execFileAsync(process.execPath, [cli, ...imageArgs, 'up'], { cwd: directory, timeout: 180000 }),
+      execFileAsync(process.execPath, [cli, ...imageArgs, 'up', '--agent'], { cwd: directory, timeout: 180000 }),
     ]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
     const failure = results.find((result) => result.status === 'rejected');
@@ -332,7 +336,7 @@ integration('real Docker updates module dependencies as the non-root agent', () 
   fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
     services: {
       agent: {
-        image: 'syntrocontainer/ssdev-agent-base:latest',
+        image: agentBaseImage,
         entrypoint: ['/bin/sh'],
         environment: {
           PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
@@ -383,7 +387,7 @@ test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
 `, { mode: 0o755 });
   try {
     const seed = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${volume}:/app`,
-      'syntrocontainer/silverstripe-dev:8.4-apache', '-c',
+      hostImage, '-c',
       'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json && printf "{}" > /app/.ssdev-base-composer.json && ln -s /workspace/module/development/app /app/dev-app && printf /workspace/module/development/app > /app/.ssdev-dev-app'], directory);
     expect(seed.status).toBe(0);
     const result = run(process.execPath, [cli, 'agent', 'pi'], directory);
@@ -469,7 +473,7 @@ class Dependency { public const VERSION = '${version}'; }
     services: {
       host: { environment, volumes: [fixtureVolume] },
       agent: {
-        image: 'syntrocontainer/ssdev-agent-base:latest',
+        image: agentBaseImage,
         entrypoint: ['/bin/sh'],
         environment,
         volumes: [fixtureVolume],

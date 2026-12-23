@@ -69,3 +69,11 @@ configure an optional `module-app`. Its source remains under `/workspace/module`
 and is linked into the instance at `/var/www/html/dev-app`. See the
 [development app setup](modules.md#optional-development-app) for the required
 manifest exclusion and Composer autoload isolation.
+
+## Container development tests
+
+The consolidated host and agent images have platform smoke tests and opt-in real
+Docker integration tests. See [the agent testing guide](../agents/testing.md#container-image-validation)
+for commands, exact build-specific image overrides, supported platforms, and the
+current migration limitations. The authoritative PHP build matrix is
+[`docker/php-versions.json`](../../docker/php-versions.json), not a CLI allowlist.

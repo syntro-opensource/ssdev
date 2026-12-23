@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG BASE_IMAGE=syntrocontainer/ssdev-agent-base:latest
+ARG BASE_IMAGE=syntrocontainer/ssdev-agent-base:8.4-apache
 FROM ${BASE_IMAGE}
 
 ARG COPILOT_VERSION=1.0.129

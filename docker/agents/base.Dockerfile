@@ -1,13 +1,20 @@
 # syntax=docker/dockerfile:1
 
-FROM composer:2 AS composer
+ARG SSDEV_HOST_IMAGE=syntrocontainer/silverstripe-dev:8.4-apache
+FROM ${SSDEV_HOST_IMAGE}
 
-FROM node:24-trixie-slim AS base
+USER root
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     NPM_CONFIG_FUND=false \
     NPM_CONFIG_UPDATE_NOTIFIER=false
+
+# The host image runs Apache. Agents are CLI containers and must not inherit
+# its process, healthcheck, or stop behavior.
+ENTRYPOINT []
+HEALTHCHECK NONE
+STOPSIGNAL SIGTERM
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -27,24 +34,20 @@ RUN apt-get update \
     libstdc++6 \
     libgcc-s1 \
     xvfb \
-    php-cli \
-    php-mbstring \
-    php-xml \
-    php-curl \
-    php-zip \
-    php-intl \
-    php-gd \
-    php-mysql \
-    php-bcmath \
-    php-sqlite3 \
-    php-soap \
     python3 \
     python3-pip \
     python3-venv \
     python-is-python3 \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=composer /usr/bin/composer /usr/local/bin/composer
+# NodeSource supports the Debian versions used by the PHP Apache images and
+# provides Node 24/npm for both amd64 and arm64 without another base OS.
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
+ && apt-get install -y --no-install-recommends nodejs \
+ && rm -rf /var/lib/apt/lists/* \
+ && node --version \
+ && npm --version
+
 COPY commands/moduleProvisioning.php /opt/ssdev/moduleProvisioning.php
 COPY commands/moduleConfig.js /opt/ssdev/moduleConfig.js
 COPY docker/agents/ssdev-update-module-deps.js /usr/local/bin/ssdev-update-module-deps
@@ -78,8 +81,8 @@ RUN set -eu; \
     rm -rf "$workdir"; \
     gh --version
 
-RUN groupmod -n agent node \
- && usermod -l agent -d /home/agent -m node \
+RUN groupadd --gid 1000 agent \
+ && useradd --uid 1000 --gid 1000 --home-dir /home/agent --create-home --shell /bin/bash agent \
  && mkdir -p /workspace \
  && chown agent:agent /workspace
 

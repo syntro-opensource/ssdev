@@ -1,10 +1,10 @@
 # Coding agent containers
 
-ssdev provides isolated containers for coding agents. Agent images include
-Composer, Node.js 24 and npm, Python 3, `uv`/`uvx`, `make`, Playwright with
-Chromium, `jq`, `git`, `gh`, `ripgrep`, and the agent CLI. Their PHP runtime is
-selected by the image tag. Images run as the non-root user `agent` (UID/GID 1000)
-and work in `/workspace`.
+ssdev provides isolated containers for coding agents. Agent images inherit PHP,
+extensions, configuration, and Composer from the corresponding Silverstripe
+host image. They also include Node.js 24 and npm, Python 3, `uv`/`uvx`, `make`,
+Playwright with Chromium, `jq`, `git`, `gh`, `ripgrep`, and the agent CLI. Images
+run as the non-root user `agent` (UID/GID 1000) and work in `/workspace`.
 
 | Agent | Image repository | Default command |
 | --- | --- | --- |
@@ -28,13 +28,16 @@ ssdev --host-version 8.3-apache agent pi
 ssdev --host-version 8.4-apache --pi-version 1.10.0-8.4-apache agent pi
 ```
 
-The expected future publishing convention is a rolling `<host-version>` tag and
-a version-specific `<agent-version>-<host-version>` tag. The agent name is not
-part of the tag. **These new default tags are not published yet**; they become
-available after the separate container publishing changes are implemented. See
-[Configuration](configuration.md#image-resolution) for compatibility and custom
-image examples, and the [PHP runtime matrix](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml)
-for available runtimes (not an ssdev validation allowlist).
+The unified container workflow publishes a rolling `<host-version>` tag and a
+version-specific `<agent-version>-<host-version>` tag. The agent name is not
+part of the tag. Availability depends on a successful publishing run; regular
+Silverstripe host tags remain with the upstream workflows repository until the
+migration reaches `master`. See [Configuration](configuration.md#image-resolution)
+for compatibility and custom image examples, [`docker/php-versions.json`](../../docker/php-versions.json)
+for the authoritative build matrix, and [the container image guide](../agents/coding-agent-images.md)
+for publishing and local builds. The upstream
+[PHP runtime matrix](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml)
+is a reference, not an ssdev validation allowlist.
 
 ## Run with ssdev
 
@@ -114,9 +117,11 @@ checkout. Instance isolation itself still works for worktrees.
 
 ## Direct Docker usage
 
-These examples use the future rolling `8.4-apache` tag. Until the publishing
-changes land, use an explicitly published tag (the legacy images also have
-`latest`). Mount the project into `/workspace` and pass credentials through the
+The examples below use the rolling `8.4-apache` convention after the
+corresponding workflow has published it. During migration, use an explicitly
+available build-specific tag or a local image instead; do not assume a new
+rolling tag exists. Legacy `latest` tags are not created by the new workflow.
+Mount the project into `/workspace` and pass credentials through the
 environment:
 
 ```sh

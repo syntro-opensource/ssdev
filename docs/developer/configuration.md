@@ -94,16 +94,21 @@ form. A colon in a registry hostname (for example `registry.example.com:5000`)
 is not treated as a tag. Agent image options must never contain tags.
 
 The default agent tags inherit the host PHP runtime so project dependencies and
-development tools can use the same runtime. The PHP runtime matrix is maintained
-in the [container build workflow](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml);
-it is not an ssdev allowlist, and additional PHP versions can be used without an
+development tools can use the same runtime. The authoritative container build
+matrix is [`docker/php-versions.json`](../../docker/php-versions.json); the
+upstream reference is the
+[container build workflow](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml).
+It is not an ssdev allowlist, and additional PHP versions can be used without an
 ssdev release.
 
-**Publishing note:** the rolling `<host-version>` and version-specific
-`<agent-version>-<host-version>` agent tags are the expected future publishing
-convention. ssdev already consumes them, but the new default tags become
-available only after the separate container publishing changes are implemented.
-Explicit overrides remain available for custom or already published images.
+**Publishing note:** the unified container workflow publishes rolling
+`<host-version>` and version-specific `<agent-version>-<host-version>` agent
+tags according to its branch policy. Regular Silverstripe runtime tags remain
+with the upstream workflows repository until the consolidated implementation
+reaches `master`; feature-branch host builds use isolated build-specific tags.
+New agent tags are available only after a successful publishing run. Explicit
+overrides remain available for custom or already published images. See
+[the container image guide](../agents/coding-agent-images.md#tags-and-publishing).
 
 ## Compose overrides
 
