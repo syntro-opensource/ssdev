@@ -4,6 +4,7 @@ const hostVolumes = require('./hostVolumes');
 const hostEnv = require('./hostEnv');
 const instanceLabels = require('../instanceLabels');
 const agentService = require('./agentService');
+const { resolveImages } = require('../imageResolution');
 
 /**
  * This is the default definition of the compose file generated for hosting
@@ -11,10 +12,11 @@ const agentService = require('./agentService');
  * flags on the command
  */
 module.exports = (args) => {
+  const images = resolveImages(args);
   const compose = {
     services: {
       host: {
-        image: args['image-host'],
+        image: images.host,
         labels: instanceLabels(args),
         ...hostEnv(args),
         // ...hostUser(args),

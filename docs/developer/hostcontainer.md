@@ -37,23 +37,30 @@ If you have different requirements, you can influence the way your application
 is served in two ways:
 
 ## Use a Prebuilt Custom Container
-You can tell ssdev to use any container you like by supplying it with the `--image-host`
-option:
+You can tell ssdev to use any container you like by supplying its repository and
+Docker tag separately:
 ```
-ssdev --image-host your/container:1 up
+ssdev --image-host your/container --host-version 1 up
 ```
-Alternatively (and more conveniently), you can use the `ssdev` key in the root `package.json`
-file:
+The effective image is `your/container:1`. The equivalent `package.json`
+configuration is:
 ```json
 {
   "ssdev": {
-    "image-host": "syntrocontainer/silverstripe-dev:8.0-apache-buster"
+    "image-host": "syntrocontainer/silverstripe-dev",
+    "host-version": "8.0-apache-buster"
   }
 }
 ```
 You can add a `package.json` file even if you do not use any Node.js tooling in your project.
 > The same works with the `image-db` option for the database, allowing you to use
 > a postgres db for example.
+
+The host tag also becomes the default tag for Pi, Copilot CLI, and OpenCode, keeping
+their PHP runtime aligned with the host. Set `pi-version`, `copilot-version`, or
+`opencode-version` to select an explicit agent tag instead. See
+[Configuration](configuration.md#image-resolution) for custom agent repositories,
+legacy tagged `image-host` compatibility, and migration examples.
 
 ## Build your own Container
 When there is no prebuilt container and you do not want to host one, you can

@@ -1,15 +1,40 @@
 # Coding agent containers
 
-ssdev publishes isolated containers for coding agents. Each image includes PHP 8.4
-and Composer, Node.js 24 and npm, Python 3, `uv`/`uvx`, `make`, Playwright with
-Chromium, `jq`, `git`, `gh`, `ripgrep`, and the agent CLI. Images run as the non-root user `agent`
-(UID/GID 1000) and work in `/workspace`.
+ssdev provides isolated containers for coding agents. Agent images include
+Composer, Node.js 24 and npm, Python 3, `uv`/`uvx`, `make`, Playwright with
+Chromium, `jq`, `git`, `gh`, `ripgrep`, and the agent CLI. Their PHP runtime is
+selected by the image tag. Images run as the non-root user `agent` (UID/GID 1000)
+and work in `/workspace`.
 
-| Agent | Image | Default command |
+| Agent | Image repository | Default command |
 | --- | --- | --- |
-| Pi | `syntrocontainer/ssdev-agent-pi:latest` | `pi` |
-| GitHub Copilot CLI | `syntrocontainer/ssdev-agent-copilot:latest` | `copilot` |
-| OpenCode | `syntrocontainer/ssdev-agent-opencode:latest` | `opencode` |
+| Pi | `syntrocontainer/ssdev-agent-pi` | `pi` |
+| GitHub Copilot CLI | `syntrocontainer/ssdev-agent-copilot` | `copilot` |
+| OpenCode | `syntrocontainer/ssdev-agent-opencode` | `opencode` |
+
+By default, the agent tag is the effective `host-version` (initially `8.4-apache`),
+so the agent and Silverstripe host use the same PHP runtime. Use the independent
+`pi-image`/`pi-version`, `copilot-image`/`copilot-version`, and
+`opencode-image`/`opencode-version` options to select other repositories or
+explicit tags. Image options are repositories without tags; version options are
+complete Docker tags. Explicit versions are used verbatim and are not rewritten
+when the host version changes.
+
+```sh
+# Inherit the host runtime tag
+ssdev --host-version 8.3-apache agent pi
+
+# Select an explicit Pi tag without changing the host
+ssdev --host-version 8.4-apache --pi-version 1.10.0-8.4-apache agent pi
+```
+
+The expected future publishing convention is a rolling `<host-version>` tag and
+a version-specific `<agent-version>-<host-version>` tag. The agent name is not
+part of the tag. **These new default tags are not published yet**; they become
+available after the separate container publishing changes are implemented. See
+[Configuration](configuration.md#image-resolution) for compatibility and custom
+image examples, and the [PHP runtime matrix](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml)
+for available runtimes (not an ssdev validation allowlist).
 
 ## Run with ssdev
 
@@ -26,10 +51,11 @@ ssdev agent opencode -- run "Explain this module"
 ```
 
 Without arguments, the image's default interactive command is used. Arguments
-can also be given directly after the agent name. Put global ssdev options before
-`agent`; after the agent name, only `--tty` and `--no-tty` are ssdev controls and
-all other arguments are forwarded to the agent. The agent is added to the
-Compose stack and started with `docker compose run --rm`; its `host` dependency
+can also be given directly after the agent name. Put global ssdev options,
+including the image and version options, before `agent`; after the agent name,
+only `--tty` and `--no-tty` are ssdev controls and all other arguments are
+forwarded to the agent. Arguments after `--` are always forwarded unchanged. The
+agent is added to the Compose stack and started with `docker compose run --rm`; its `host` dependency
 starts the web and database services on the same Compose network, so Playwright
 can reach the host. In project mode the repository is mounted at `/var/www/html`,
 which is also the agent's working directory. In module mode the checkout is
@@ -69,7 +95,7 @@ resource symlinks, changing unrelated asset permissions, or removing the managed
 `dev-app` link. Agent preparation rejects a resources directory that resolves to
 `public/assets` and refuses a symlinked `public` directory before recursive
 permission changes. The current provisioner and configuration helper are mounted read-only at
-runtime, so updates do not depend on the mutable `latest` image tag.
+runtime, so updates do not depend on a mutable image tag.
 
 The command refuses to run in project mode. The host-side
 `ssdev update-module-deps` command remains available separately. On Linux the
@@ -88,13 +114,16 @@ checkout. Instance isolation itself still works for worktrees.
 
 ## Direct Docker usage
 
-Mount the project into `/workspace` and pass credentials through the environment:
+These examples use the future rolling `8.4-apache` tag. Until the publishing
+changes land, use an explicitly published tag (the legacy images also have
+`latest`). Mount the project into `/workspace` and pass credentials through the
+environment:
 
 ```sh
 docker run --rm -it \
   -v "$PWD:/workspace" \
   -e ANTHROPIC_API_KEY \
-  syntrocontainer/ssdev-agent-pi:latest
+  syntrocontainer/ssdev-agent-pi:8.4-apache
 ```
 
 For Copilot CLI, pass a token with the Copilot Requests permission through
@@ -104,14 +133,14 @@ For Copilot CLI, pass a token with the Copilot Requests permission through
 docker run --rm -it \
   -v "$PWD:/workspace" \
   -e GH_TOKEN \
-  syntrocontainer/ssdev-agent-copilot:latest
+  syntrocontainer/ssdev-agent-copilot:8.4-apache
 ```
 
 For OpenCode, pass your provider API key or mount an OpenCode configuration.
 Override the default command with `bash` to use the tooling directly:
 
 ```sh
-docker run --rm -it -v "$PWD:/workspace" syntrocontainer/ssdev-agent-opencode:latest bash
+docker run --rm -it -v "$PWD:/workspace" syntrocontainer/ssdev-agent-opencode:8.4-apache bash
 ```
 
 Playwright browsers are stored in `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`).

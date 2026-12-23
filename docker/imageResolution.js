@@ -1,0 +1,146 @@
+const DEFAULT_IMAGE_HOST = 'syntrocontainer/silverstripe-dev';
+const DEFAULT_HOST_VERSION = '8.4-apache';
+const DEFAULT_AGENT_IMAGES = {
+  pi: 'syntrocontainer/ssdev-agent-pi',
+  copilot: 'syntrocontainer/ssdev-agent-copilot',
+  opencode: 'syntrocontainer/ssdev-agent-opencode',
+};
+
+const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+const camelCase = (name) => name.replace(/-([a-z])/g, (match, letter) => letter.toUpperCase());
+
+function option(args, name) {
+  const camel = camelCase(name);
+  if (args[name] !== undefined) return args[name];
+  if (hasOwn(args, camel)) return args[camel];
+  return undefined;
+}
+
+function invalid(optionName, value, expected) {
+  throw new TypeError(`ssdev.${optionName} must be ${expected}; received ${JSON.stringify(value)}.`);
+}
+
+function validateTag(tag, optionName) {
+  if (typeof tag !== 'string' || !/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/.test(tag)) {
+    invalid(optionName, tag, 'a valid Docker tag (up to 128 characters)');
+  }
+  return tag;
+}
+
+function validateRegistry(registry, optionName) {
+  const match = /^(?:\[([0-9A-Fa-f:]+)\]|([A-Za-z0-9.-]+?))(?::([0-9]+))?$/.exec(registry);
+  if (!match) invalid(optionName, registry, 'a valid image repository');
+  const hostname = match[1] || match[2];
+  const port = match[3];
+  const invalidHostname = !hostname || (match[1] === undefined && (
+    hostname.startsWith('.') || hostname.endsWith('.') || hostname.includes('..')
+    || !hostname.split('.').every((label) => /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label))
+  ));
+  if (invalidHostname) {
+    invalid(optionName, registry, 'a valid image registry');
+  }
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) {
+    invalid(optionName, registry, 'a valid registry port');
+  }
+}
+
+function validateRepository(repository, optionName) {
+  if (typeof repository !== 'string' || !repository || /\s/.test(repository)) {
+    invalid(optionName, repository, 'a valid Docker image repository');
+  }
+  const components = repository.split('/');
+  if (components.some((component) => !component)) {
+    invalid(optionName, repository, 'a valid Docker image repository');
+  }
+  let pathComponents = components;
+  const first = components[0];
+  if (components.length > 1 && (first.includes('.') || first.includes(':') || first === 'localhost')) {
+    validateRegistry(first, optionName);
+    pathComponents = components.slice(1);
+  }
+  const componentPattern = /^[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*$/;
+  const invalidPath = pathComponents.some((component) => !componentPattern.test(component));
+  if (!pathComponents.length || invalidPath) {
+    invalid(optionName, repository, 'a valid Docker image repository');
+  }
+}
+
+function parseImageReference(value, optionName, allowTag) {
+  if (typeof value !== 'string' || !value || /\s/.test(value)) {
+    invalid(optionName, value, 'a valid Docker image repository');
+  }
+  if (value.includes('@')) invalid(optionName, value, 'an image repository without a digest');
+  const lastSlash = value.lastIndexOf('/');
+  const lastColon = value.lastIndexOf(':');
+  const tagged = lastColon > lastSlash;
+  const repository = tagged ? value.slice(0, lastColon) : value;
+  const tag = tagged ? value.slice(lastColon + 1) : undefined;
+  validateRepository(repository, optionName);
+  if (tagged) {
+    validateTag(tag, optionName);
+    if (!allowTag) {
+      throw new TypeError(
+        `ssdev.${optionName} must be an image repository without a Docker tag; `
+        + 'use the corresponding version option instead.',
+      );
+    }
+  }
+  return { repository, tag };
+}
+
+/**
+ * Resolve all host and coding-agent image references from merged ssdev options.
+ * A tagged image-host is a legacy form; its tag supplies host-version when that
+ * option was not explicitly configured.
+ */
+function resolveImages(args = {}) {
+  const configuredHost = option(args, 'image-host');
+  const configuredHostVersion = option(args, 'host-version');
+  const host = parseImageReference(
+    configuredHost === undefined ? DEFAULT_IMAGE_HOST : configuredHost,
+    'image-host',
+    true,
+  );
+  let hostVersion;
+  if (host.tag !== undefined) {
+    if (configuredHostVersion !== undefined) {
+      throw new TypeError(
+        'ssdev.image-host contains a Docker tag and ssdev.host-version is also set. '
+        + 'Remove the tag from image-host and use host-version, or omit host-version '
+        + 'to use the legacy tagged image.',
+      );
+    }
+    hostVersion = host.tag;
+  } else {
+    hostVersion = configuredHostVersion === undefined
+      ? DEFAULT_HOST_VERSION
+      : configuredHostVersion;
+    validateTag(hostVersion, 'host-version');
+  }
+
+  const images = { host: `${host.repository}:${hostVersion}` };
+  Object.entries(DEFAULT_AGENT_IMAGES).forEach(([agent, defaultImage]) => {
+    const imageOption = `${agent}-image`;
+    const versionOption = `${agent}-version`;
+    const configuredImage = option(args, imageOption);
+    const image = parseImageReference(
+      configuredImage === undefined ? defaultImage : configuredImage,
+      imageOption,
+      false,
+    );
+    const configuredVersion = option(args, versionOption);
+    const version = configuredVersion === undefined ? hostVersion : configuredVersion;
+    validateTag(version, versionOption);
+    images[agent] = `${image.repository}:${version}`;
+  });
+  return images;
+}
+
+module.exports = {
+  DEFAULT_IMAGE_HOST,
+  DEFAULT_HOST_VERSION,
+  DEFAULT_AGENT_IMAGES,
+  resolveImages,
+  parseImageReference,
+  validateTag,
+};

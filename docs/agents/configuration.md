@@ -6,7 +6,9 @@
 
 The container-internal updater resolves configuration afresh from the mounted module `package.json` on every invocation. Package settings replace stale startup values, explicit CLI overrides retain precedence, and a missing `package.json` falls back to the supplied effective configuration without removing a managed development-app link.
 
-Important defaults and option names are defined in `cli.js`; module provisioning validates `module-deps` and `module-app` in `commands/moduleProvisioning.js`.
+Option names are defined in `cli.js`; image defaults and dynamic resolution live in `docker/imageResolution.js`. Module provisioning validates `module-deps` and `module-app` in `commands/moduleProvisioning.js`.
+
+`docker/imageResolution.js` is the single image-resolution and validation module. It resolves the host as `image-host:host-version` and each agent as `agent-image:(agent-version ?? host-version)` after yargs has merged defaults, `package.json`, and CLI values. Compose generation and project initialization call this module rather than maintaining separate image defaults. A tagged legacy `image-host` supplies its tag when `host-version` is absent; combining both is an error. Agent image options accept repositories only, while version options accept Docker tags. Registry ports are parsed separately from tags.
 
 ## Compose composition
 

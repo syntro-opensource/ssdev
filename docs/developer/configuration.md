@@ -5,7 +5,12 @@ Run `ssdev --help` for the complete command-line reference. Options can also be 
 ```json
 {
   "ssdev": {
-    "image-host": "syntrocontainer/silverstripe-dev:8.0-apache-buster",
+    "image-host": "syntrocontainer/silverstripe-dev",
+    "host-version": "8.3-apache",
+    "pi-image": "syntrocontainer/ssdev-agent-pi",
+    "pi-version": "1.10.0-8.3-apache",
+    "copilot-image": "syntrocontainer/ssdev-agent-copilot",
+    "opencode-image": "syntrocontainer/ssdev-agent-opencode",
     "ports-host": ["8080:80"]
   }
 }
@@ -17,7 +22,14 @@ A `package.json` file is sufficient; Node.js tooling is not required in the proj
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `image-host` | `syntrocontainer/silverstripe-dev:8.4-apache` | Host container image. |
+| `image-host` | `syntrocontainer/silverstripe-dev` | Host image repository, without a tag. A legacy tagged value is still accepted. |
+| `host-version` | `8.4-apache` | Complete Docker tag for the host and, by default, each agent. |
+| `pi-image` | `syntrocontainer/ssdev-agent-pi` | Pi agent image repository, without a tag. |
+| `pi-version` | unset; inherits `host-version` | Explicit Pi agent Docker tag. |
+| `copilot-image` | `syntrocontainer/ssdev-agent-copilot` | Copilot CLI agent image repository, without a tag. |
+| `copilot-version` | unset; inherits `host-version` | Explicit Copilot CLI agent Docker tag. |
+| `opencode-image` | `syntrocontainer/ssdev-agent-opencode` | OpenCode agent image repository, without a tag. |
+| `opencode-version` | unset; inherits `host-version` | Explicit OpenCode agent Docker tag. |
 | `image-db` | `mysql:8-oracle` | Database container image. |
 | `tz` | `Europe/Zurich` | Timezone for host and database containers. |
 | `ss-env-type` | `dev` | Environment type: `dev`, `test`, or `live`. |
@@ -29,6 +41,69 @@ A `package.json` file is sufficient; Node.js tooling is not required in the proj
 | `ports-db` | `3306:3306` | Ports published from the database container. |
 
 See [Module development](modules.md#configuration) for module-specific settings and constraints.
+
+## Image resolution
+
+The effective host image is `<image-host>:<host-version>`. Each agent image is
+`<agent-image>:<agent-version>`, where an unset agent version dynamically
+inherits the effective `host-version` after project configuration and CLI
+arguments have been merged. For example, `host-version: 8.3-apache` selects
+`syntrocontainer/ssdev-agent-pi:8.3-apache`,
+`syntrocontainer/ssdev-agent-copilot:8.3-apache`, and
+`syntrocontainer/ssdev-agent-opencode:8.3-apache` by default.
+
+Image options contain repositories without Docker tags; version options contain
+complete tags. An explicit agent version is used verbatim, even when it does not
+match the host version, and ssdev never adds the agent name to a tag. Custom
+repositories and registry ports are supported:
+
+```json
+{
+  "ssdev": {
+    "host-version": "8.4-apache",
+    "pi-image": "myregistry.example.com:5000/custom-pi",
+    "pi-version": "development"
+  }
+}
+```
+
+This produces `myregistry.example.com:5000/custom-pi:development`. ssdev
+validates repositories and tags locally; it does not query a registry or infer
+PHP versions from image names or metadata.
+
+### Legacy tagged hosts and migration
+
+Existing configurations such as
+`"image-host": "syntrocontainer/silverstripe-dev:8.0-apache-buster"` continue to
+work when `host-version` is not set. The existing reference is preserved and
+`8.0-apache-buster` is also used for automatic agent tag selection. Migrate to
+the independent options with:
+
+```json
+{
+  "ssdev": {
+    "image-host": "syntrocontainer/silverstripe-dev",
+    "host-version": "8.0-apache-buster"
+  }
+}
+```
+
+Setting both a tagged `image-host` and an explicit `host-version` is rejected.
+Remove the tag from `image-host`, or omit `host-version` to retain the legacy
+form. A colon in a registry hostname (for example `registry.example.com:5000`)
+is not treated as a tag. Agent image options must never contain tags.
+
+The default agent tags inherit the host PHP runtime so project dependencies and
+development tools can use the same runtime. The PHP runtime matrix is maintained
+in the [container build workflow](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml);
+it is not an ssdev allowlist, and additional PHP versions can be used without an
+ssdev release.
+
+**Publishing note:** the rolling `<host-version>` and version-specific
+`<agent-version>-<host-version>` agent tags are the expected future publishing
+convention. ssdev already consumes them, but the new default tags become
+available only after the separate container publishing changes are implemented.
+Explicit overrides remain available for custom or already published images.
 
 ## Compose overrides
 

@@ -57,6 +57,23 @@ docker build -f docker/agents/copilot.Dockerfile -t syntrocontainer/ssdev-agent-
 docker build -f docker/agents/opencode.Dockerfile -t syntrocontainer/ssdev-agent-opencode:latest .
 ```
 
+## Runtime-aware consumption and future publishing
+
+ssdev resolves agent images as `<repository>:<agent-version>`, with an unset
+agent version inheriting the effective `host-version`. Thus the default rolling
+tag is `<host-version>` (for example `8.4-apache`), and an explicit version uses
+`<agent-version>` verbatim (for example `1.10.0-8.4-apache`). The future
+version-specific publishing convention is `<agent-version>-<host-version>`;
+the agent name is not included in either tag. See
+[Configuration](../developer/configuration.md#image-resolution) for validation,
+custom repositories, and legacy host migration.
+
+**The new default agent tags are not yet published.** They will become available
+after the separate container publishing changes are implemented; ssdev does not
+query Docker Hub or infer runtimes from image metadata. The PHP runtime matrix
+is maintained in the [internal container build workflow](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml)
+and is not duplicated as an ssdev allowlist.
+
 ## Publishing
 
 The workflow builds `linux/amd64` and `linux/arm64` images, pushes the base

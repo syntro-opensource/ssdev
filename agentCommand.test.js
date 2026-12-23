@@ -181,6 +181,13 @@ test('does not consume native ssdev-style options after the agent command', () =
     '--module-deps', '{"example/native":"^5"}',
     '--recipe', 'native/recipe:^1',
     '--module-app', 'native-app',
+    '--host-version', 'native-host',
+    '--pi-image', 'native/pi',
+    '--pi-version', 'native-version',
+    '--copilot-image', 'native/copilot',
+    '--copilot-version', 'native-copilot-version',
+    '--opencode-image', 'native/opencode',
+    '--opencode-version', 'native-opencode-version',
     '--prompt', 'review',
   ];
   try {
@@ -229,6 +236,95 @@ test('passes explicit module CLI overrides to the agent container', () => {
       moduleApp: 'cli-app',
     });
     expect(JSON.parse(environment.SSDEV_MODULE_CONFIG).recipe).toBe('example/cli-recipe:^1');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('resolves package images with CLI overrides before agent and preserves native arguments', () => {
+  const { directory, env, calls } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-image-config-test',
+    ssdev: {
+      'image-host': 'syntrocontainer/silverstripe-dev',
+      'host-version': '8.3-apache',
+      'pi-image': 'syntrocontainer/ssdev-agent-pi',
+      'pi-version': '1.10.0-8.3-apache',
+      'copilot-image': 'syntrocontainer/ssdev-agent-copilot',
+      'opencode-image': 'syntrocontainer/ssdev-agent-opencode',
+    },
+  }));
+  try {
+    const result = run(directory, env, cli, [
+      '--host-version', '8.4-apache', '--pi-image', 'myregistry.example.com/custom-pi',
+      '--pi-version', 'development', 'agent', 'pi', '--', '--pi-version', 'native',
+    ]);
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.4-apache');
+    expect(compose.services.agent.image).toBe('myregistry.example.com/custom-pi:development');
+    const agentArgs = calls().find((args) => args.includes('agent'));
+    expect(agentArgs.slice(-2)).toEqual(['--pi-version', 'native']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test.each([
+  ['pi', '1.10.0-8.3-apache'],
+  ['copilot', '8.3-apache'],
+  ['opencode', '8.3-apache'],
+])('loads the package image configuration for %s', (agent, expectedTag) => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: `agent-package-${agent}`,
+    ssdev: {
+      'image-host': 'syntrocontainer/silverstripe-dev',
+      'host-version': '8.3-apache',
+      'pi-image': 'syntrocontainer/ssdev-agent-pi',
+      'pi-version': '1.10.0-8.3-apache',
+      'copilot-image': 'syntrocontainer/ssdev-agent-copilot',
+      'opencode-image': 'syntrocontainer/ssdev-agent-opencode',
+    },
+  }));
+  try {
+    const result = run(directory, env, cli, ['agent', agent]);
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.agent.image).toBe(`syntrocontainer/ssdev-agent-${agent}:${expectedTag}`);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('does not rewrite an explicit package agent version when host version changes', () => {
+  const { directory, env } = fixture();
+  const callsFile = env.SSDEV_DOCKER_CALLS;
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-explicit-version-test',
+    ssdev: { 'host-version': '8.3-apache', 'pi-version': '1.10.0-8.3-apache' },
+  }));
+  try {
+    const result = run(directory, env, cli, ['--host-version', '8.5-apache', 'agent', 'pi']);
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
+    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.5-apache');
+    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:1.10.0-8.3-apache');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('does not confuse an image option value with the agent command', () => {
+  const { directory, env, calls } = fixture();
+  try {
+    const result = run(directory, env, cli, [
+      '--pi-version', 'agent', 'agent', 'pi',
+    ]);
+    expect(result.status).toBe(0);
+    expect(calls().find((args) => args.includes('agent')).slice(-2)).toEqual(['agent', 'pi']);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
