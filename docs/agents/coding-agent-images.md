@@ -81,8 +81,14 @@ docker build -f docker/agents/opencode.Dockerfile \
 
 The `PI_VERSION`, `COPILOT_VERSION`, and `OPENCODE_VERSION` build arguments can
 be overridden for a local test. CI overrides `SSDEV_HOST_IMAGE` and `BASE_IMAGE`
-with the exact build-specific images produced earlier in the same workflow run;
-it never uses mutable rolling tags as intermediate dependencies.
+with the exact architecture-specific images produced earlier in the same workflow
+run; it never uses mutable rolling tags as intermediate dependencies.
+
+CI uses native AMD64 (`ubuntu-24.04`) and ARM64 (`ubuntu-24.04-arm`) runners and
+does not configure QEMU. Each architecture job builds and smoke-tests its complete
+host → base → agents hierarchy before uploading a validation marker. A final
+per-PHP job requires both architecture markers before creating multi-platform
+manifests with Docker Buildx.
 
 ## Tags and publishing
 
@@ -95,10 +101,14 @@ The public repositories remain unchanged. The workflow uses these tags:
 | each `syntrocontainer/ssdev-agent-*` | `<host-version>` | `<agent-version>-<host-version>` | same unique build identity |
 
 The run ID and attempt make repeated scheduled builds of one commit distinct.
-No generic `latest` or version-only tags are created, and existing legacy tags
-are not deleted. The agent name is never added to a tag. Availability of a new
-runtime tag depends on a successful workflow run; this change does not assert
-that unpublished tags already exist.
+Architecture jobs use `sha-<commit>-<run>-<attempt>-<arch>-<php>-apache` for
+intermediate references. After both architectures pass validation, the final job
+creates the corresponding multi-platform `sha-<commit>-<run>-<attempt>-<php>-apache`
+manifests. Regular and version-specific tags are created from those manifests only
+after both markers are present. No generic `latest` or version-only tags are created,
+and existing legacy tags are not deleted. The agent name is never added to a tag.
+Availability of a new runtime tag depends on a successful workflow run; this change
+does not assert that unpublished tags already exist.
 
 Publishing is branch-dependent:
 
@@ -115,21 +125,25 @@ repository until then. Docker Hub authentication continues to use
 `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
 
 The unified workflow runs on relevant pushes, manual dispatch, and every Monday
-at 00:00 UTC (`0 0 * * 1`). It builds `linux/amd64` and `linux/arm64`, with
-host → base → agents job dependencies and smoke tests before regular-tag
-promotion. Cache scopes are separate for each host runtime, agent-base runtime,
-and agent/runtime combination. A workflow-level concurrency group prevents an
-older run from overwriting a newer run's tags.
+at 00:00 UTC (`0 0 * * 1`). It builds `linux/amd64` and `linux/arm64` in separate
+native jobs for every version in the central PHP matrix. Each job runs the complete
+host → base → agents hierarchy and all smoke tests on its own runner. Validation
+markers are uploaded only after every smoke test passes. The final per-PHP job
+checks both markers and both architecture references, combines them into
+multi-platform manifests with `docker buildx imagetools create`, and only then
+applies the branch-dependent regular-tag promotion. Cache scopes include both the
+PHP runtime and architecture. A workflow-level concurrency group prevents an older
+run from overwriting a newer run's tags.
 
 ## Validation
 
 `docker/smoke-tests/container-smoke.sh` checks PHP alignment and configuration,
-Composer, Apache, the shared tools, browser startup, agent versions, non-root
-behavior, UID/GID overrides, default commands, and clean stopping. Set
-`SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms. CI sets
-`SSDEV_SMOKE_PULL=1` so each smoke run pulls the exact platform from the
-build-specific registry reference; local smoke runs use already-built local
-images by default.
+Composer, Apache, the shared tools, browser startup (including Chromium), agent
+versions, non-root behavior, UID/GID overrides, default commands, and clean
+stopping. Set `SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
+for a local run. CI sets `SSDEV_SMOKE_PULL=1` and selects one platform per native
+job, so each smoke run pulls the exact architecture from its build-specific
+registry reference; local smoke runs use already-built local images by default.
 
 The real Docker integration tests can use the exact migration hierarchy through
 `SSDEV_TEST_HOST_IMAGE`, `SSDEV_TEST_AGENT_IMAGE`,

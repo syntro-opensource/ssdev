@@ -40,10 +40,12 @@ npm run phpcbf
 
 The unified workflow runs `docker/smoke-tests/container-smoke.sh` for the host,
 shared agent base, and every agent after building each exact hierarchy layer.
-It checks both `linux/amd64` and `linux/arm64`, PHP runtime/configuration
-alignment, tools and browser startup, agent versions, non-root execution, UID/GID
+Separate native jobs check `linux/amd64` on `ubuntu-24.04` and `linux/arm64` on
+`ubuntu-24.04-arm`; QEMU is not used. The checks cover PHP runtime/configuration
+alignment, tools and Chromium startup, agent versions, non-root execution, UID/GID
 overrides, default commands, and clean stopping. No LLM credentials or network
-requests to a model provider are needed.
+requests to a model provider are needed. A final job combines the architectures
+only after both validation markers for that PHP version are present.
 
 For local images, select platforms with `SSDEV_SMOKE_PLATFORMS`, for example:
 
@@ -52,10 +54,11 @@ SSDEV_SMOKE_PLATFORMS=linux/arm64 bash docker/smoke-tests/container-smoke.sh \
   host ssdev-local/silverstripe-dev:sha-local-8.4-apache 8.4
 ```
 
-CI sets `SSDEV_SMOKE_PULL=1`; the script then pulls each platform from the
-build-specific registry reference before testing it. This is necessary because
-a multi-platform Buildx push does not load an image into the local Docker store.
-Local smoke tests use local images unless that variable is explicitly enabled.
+CI sets `SSDEV_SMOKE_PULL=1` and `SSDEV_SMOKE_PLATFORMS` to the single platform
+for each native job; the script then pulls that exact architecture from the
+architecture-specific registry reference before testing it. This is necessary
+because a Buildx push does not load an image into the local Docker store. Local
+smoke tests use local images unless that variable is explicitly enabled.
 
 For real Docker integration tests during migration, set
 `SSDEV_DOCKER_INTEGRATION=1` and provide tagged references through
