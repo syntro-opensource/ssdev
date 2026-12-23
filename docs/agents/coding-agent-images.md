@@ -91,7 +91,7 @@ host → base → agents hierarchy without registry pulls. Only the host build u
 `pull: true`; child builds use the exact local parent with `pull: false`.
 Architecture-specific images are pushed after all smoke tests pass. The job then
 uploads structured build metadata containing the original build ID, image
-references, pinned agent versions, and exact manifest digests. A final per-PHP
+references, pinned agent versions, and exact pushed manifest digests. A final per-PHP
 job requires both architecture artifacts before creating multi-platform manifests
 with Docker Buildx.
 

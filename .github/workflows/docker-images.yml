@@ -204,17 +204,25 @@ jobs:
           OPENCODE_IMAGE: ${{ steps.refs.outputs.opencode }}
         run: |
           set -euo pipefail
-          for image in "$HOST_IMAGE" "$BASE_IMAGE" "$PI_IMAGE" "$COPILOT_IMAGE" "$OPENCODE_IMAGE"; do
-            docker push "$image"
-          done
+          mkdir -p push-metadata
+          push_image() {
+            local name=$1 image=$2 digest
+            docker push "$image" 2>&1 | tee "push-metadata/${name}.log"
+            digest=$(grep -Eo 'digest: sha256:[0-9a-f]{64}' "push-metadata/${name}.log" | tail -n 1 | awk '{print $2}' || true)
+            if ! printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+              echo "Could not determine the pushed digest for $image" >&2
+              return 1
+            fi
+            printf '%s\n' "$digest" > "push-metadata/${name}.digest"
+          }
+          push_image host "$HOST_IMAGE"
+          push_image base "$BASE_IMAGE"
+          push_image pi "$PI_IMAGE"
+          push_image copilot "$COPILOT_IMAGE"
+          push_image opencode "$OPENCODE_IMAGE"
 
       - name: Export validated build metadata
         env:
-          HOST_METADATA: ${{ steps.host.outputs.metadata }}
-          BASE_METADATA: ${{ steps.base.outputs.metadata }}
-          PI_METADATA: ${{ steps.pi.outputs.metadata }}
-          COPILOT_METADATA: ${{ steps.copilot.outputs.metadata }}
-          OPENCODE_METADATA: ${{ steps.opencode.outputs.metadata }}
           BUILD_ID: ${{ steps.refs.outputs.build_id }}
           PHP_VERSION: ${{ matrix.php_version }}
           ARCH: ${{ matrix.architecture.name }}
@@ -228,18 +236,14 @@ jobs:
           OPENCODE_VERSION: ${{ steps.refs.outputs.opencode_version }}
         run: |
           set -euo pipefail
-          mkdir -p build-metadata validation
-          export_metadata() {
-            local name=$1 metadata=$2
-            jq -e '.containerimage.descriptor.digest | test("^sha256:[0-9a-f]{64}$")' \
-              <<<"$metadata" >/dev/null
-            printf '%s\n' "$metadata" > "build-metadata/${name}.json"
-          }
-          export_metadata host "$HOST_METADATA"
-          export_metadata base "$BASE_METADATA"
-          export_metadata pi "$PI_METADATA"
-          export_metadata copilot "$COPILOT_METADATA"
-          export_metadata opencode "$OPENCODE_METADATA"
+          mkdir -p validation
+          for name in host base pi copilot opencode; do
+            digest=$(cat "push-metadata/${name}.digest")
+            if ! printf '%s\n' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+              echo "Invalid pushed digest for ${name}" >&2
+              exit 1
+            fi
+          done
 
           jq -n \
             --arg build_id "$BUILD_ID" \
@@ -253,11 +257,11 @@ jobs:
             --arg pi_version "$PI_VERSION" \
             --arg copilot_version "$COPILOT_VERSION" \
             --arg opencode_version "$OPENCODE_VERSION" \
-            --slurpfile host build-metadata/host.json \
-            --slurpfile base build-metadata/base.json \
-            --slurpfile pi build-metadata/pi.json \
-            --slurpfile copilot build-metadata/copilot.json \
-            --slurpfile opencode build-metadata/opencode.json \
+            --arg host_digest "$(cat push-metadata/host.digest)" \
+            --arg base_digest "$(cat push-metadata/base.digest)" \
+            --arg pi_digest "$(cat push-metadata/pi.digest)" \
+            --arg copilot_digest "$(cat push-metadata/copilot.digest)" \
+            --arg opencode_digest "$(cat push-metadata/opencode.digest)" \
             '{
               build_id: $build_id,
               php_version: $php_version,
@@ -270,23 +274,23 @@ jobs:
               images: {
                 host: {
                   ref: $host_image,
-                  digest: $host[0].containerimage.descriptor.digest
+                  digest: $host_digest
                 },
                 base: {
                   ref: $base_image,
-                  digest: $base[0].containerimage.descriptor.digest
+                  digest: $base_digest
                 },
                 pi: {
                   ref: $pi_image,
-                  digest: $pi[0].containerimage.descriptor.digest
+                  digest: $pi_digest
                 },
                 copilot: {
                   ref: $copilot_image,
-                  digest: $copilot[0].containerimage.descriptor.digest
+                  digest: $copilot_digest
                 },
                 opencode: {
                   ref: $opencode_image,
-                  digest: $opencode[0].containerimage.descriptor.digest
+                  digest: $opencode_digest
                 }
               }
             }' > build.json
@@ -298,7 +302,7 @@ jobs:
           name: ssdev-build-${{ github.run_id }}-${{ matrix.php_version }}-${{ matrix.architecture.name }}
           path: |
             build.json
-            build-metadata/
+            push-metadata/*.digest
             validation/
           if-no-files-found: error
           overwrite: true
