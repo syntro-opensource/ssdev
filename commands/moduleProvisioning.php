@@ -163,8 +163,10 @@ final class ModuleProvisioning
     /**
      * Make the managed instance writable by the non-root agent and webserver group.
      *
-     * The agent joins GID 33 through its Compose service. Setgid directories keep
-     * newly created files in that group. Symlinks are deliberately not followed.
+     * ssdev invokes this provisioning script as root so it can prepare paths
+     * owned by www-data or another user. The agent joins GID 33 through its
+     * Compose service. Setgid directories keep newly created files in that group.
+     * Symlinks are deliberately not followed.
      *
      * @return void
      * @throws RuntimeException If the instance or its permissions cannot be prepared.
@@ -266,10 +268,10 @@ final class ModuleProvisioning
     /**
      * Prepare managed paths for the agent without requiring group membership.
      *
-     * Root can assign GID 33. A non-root owner can instead grant its own user
-     * read/write access; the agent uses the same host UID on Linux. Files owned
-     * by another user must already be writable through GID 33 or provisioning
-     * fails rather than silently leaving the agent unable to update them.
+     * Root provisioning can assign GID 33 to paths owned by www-data or another
+     * user. Non-root direct invocations can only prepare paths they own or can
+     * already write through GID 33; the agent uses the same host UID on Linux.
+     * Other files fail rather than silently leaving the agent unable to update them.
      *
      * @param list<string> $paths Paths to prepare.
      * @return void
@@ -555,7 +557,7 @@ final class ModuleProvisioning
     private function prepareAssets(): void
     {
         $root = $this->root;
-        // The default Apache image starts Composer as root but serves requests as www-data.
+        // The default Apache image runs normal host processes as www-data.
         $webUser = getenv('APACHE_RUN_USER') ?: (is_file('/etc/apache2/envvars') ? 'www-data' : null);
         if ($webUser === null || !function_exists('posix_getpwnam') || !function_exists('posix_geteuid')) {
             return;

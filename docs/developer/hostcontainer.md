@@ -26,18 +26,18 @@ See [module development](modules.md) for the full volume layout and requirements
 > `/workspace/module` as the separate, intact module source mount. Other mounts
 > outside the managed runtime and additional services remain supported.
 
-The default Apache image runs Composer as root and serves requests as `www-data`.
-The migrated Dockerfile explicitly preserves that root entrypoint. Although the
-referenced upstream commit adds `USER www-data`, carrying it over would change
-the published image and ssdev provisioning behavior; it is intentionally not
-used here. In module mode, ssdev makes the managed instance's `public/assets` tree owned
-and writable by that webserver user during initial provisioning. Normal startup
-and dependency updates do not recursively repair existing asset permissions.
-Symlinks in the asset tree are not followed. Custom images must ensure
-their webserver can write to `public/assets` and the Silverstripe temporary
-directory; Apache images using a different worker can set `APACHE_RUN_USER` in
-the host service environment. Automatic ownership repair requires PHP's POSIX
-extension and a provisioning user that is root or the configured Apache user.
+The default Apache image runs as `www-data` (UID/GID 33), including normal host
+processes, ordinary Composer commands, and Apache workers. In module mode, ssdev
+invokes only its provisioning commands as root so it can prepare managed
+Composer, vendor, and resource paths and the `public/assets` tree for the
+webserver and coding agent. Normal startup and dependency updates do not
+recursively repair existing asset permissions. Symlinks in the asset tree are
+not followed. Custom images must ensure their webserver can write to
+`public/assets` and the Silverstripe temporary directory; Apache images using a
+different worker can set `APACHE_RUN_USER` in the host service environment.
+Automatic ownership repair requires PHP's POSIX extension and root provisioning
+(or, for direct custom invocations, the configured Apache user); other non-root
+provisioning users need writable managed paths.
 
 If you have different requirements, you can influence the way your application
 is served in two ways:

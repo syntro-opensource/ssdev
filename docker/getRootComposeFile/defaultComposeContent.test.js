@@ -16,6 +16,8 @@ test.each(['pi', 'copilot', 'opencode'])('generates host and %s images without c
   const compose = getDefaultComposeContent({ ...args, codingAgent: agent });
 
   expect(compose.services.host.image).toBe('example/host:8.3-apache');
+  expect(compose.services.host.labels['com.syntro.ssdev.host-version']).toBe('8.3-apache');
   expect(compose.services.database.image).toBe('example/db');
   expect(compose.services.agent.image).toBe(`syntrocontainer/ssdev-agent-${agent}:8.3-apache`);
+  expect(compose.services.agent.labels['com.syntro.ssdev.host-version']).toBe('8.3-apache');
 });

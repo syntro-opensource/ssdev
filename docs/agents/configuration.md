@@ -10,6 +10,12 @@ Option names are defined in `cli.js`; image defaults and dynamic resolution live
 
 `docker/imageResolution.js` is the single image-resolution and validation module. It resolves the host as `image-host:host-version` and each agent as `agent-image:(agent-version ?? host-version)` after yargs has merged defaults, `package.json`, and CLI values. Compose generation and project initialization call this module rather than maintaining separate image defaults. A tagged legacy `image-host` supplies its tag when `host-version` is absent; combining both is an error. Agent image options accept repositories only, while version options accept Docker tags. Registry ports are parsed separately from tags.
 
+Running instances carry the resolved host tag in `com.syntro.ssdev.host-version`.
+When a later command has no explicit project/CLI host version or legacy tagged
+host, `docker/withComposeConfig.js` reuses that label before image resolution.
+Explicit host settings override the label; explicit agent versions never do.
+Older instances without the label retain the previous fallback behavior.
+
 ## Compose composition
 
 1. `docker/getRootComposeFile/` generates the base services, images, environment, ports, and volumes.

@@ -89,13 +89,17 @@ check_host_apache() {
   if ! docker run -d --name "$container_name" --platform "$platform" "$image" >/dev/null; then
     fail "could not start the default Apache command for $image"
   fi
-  local attempt
+  local smoke_file="ssdev-smoke-$$-${platform//\//-}.php"
+  docker exec "$container_name" sh -c \
+    'printf "%s\n" "<?php echo \"ssdev-ok\"; ?>" > "/var/www/html/$1"' sh "$smoke_file"
+  local attempt response
   for attempt in {1..30}; do
     if [ "$(docker inspect -f '{{.State.Running}}' "$container_name")" != true ]; then
       docker logs "$container_name" >&2 || true
       fail "Apache exited during startup"
     fi
-    if docker exec "$container_name" apache2ctl -t >/dev/null 2>&1; then
+    if response=$(docker exec "$container_name" curl -fsS "http://127.0.0.1/$smoke_file" 2>/dev/null) \
+      && [ "$response" = ssdev-ok ]; then
       docker stop -t 10 "$container_name" >/dev/null
       docker rm "$container_name" >/dev/null
       container_name=
@@ -104,7 +108,7 @@ check_host_apache() {
     sleep 1
   done
   docker logs "$container_name" >&2 || true
-  fail "Apache did not become ready"
+  fail "Apache did not serve the smoke-test PHP response"
 }
 
 check_host() {
@@ -113,7 +117,8 @@ check_host() {
     local platform_id=${platform//\//-}
     local metadata="$tmp_dir/host-only-$platform_id.json"
     pull_image "$platform" "$image"
-    docker run --rm --platform "$platform" --entrypoint sh "$image" -c 'test "$(id -u)" = 0'
+    docker run --rm --platform "$platform" --entrypoint sh "$image" -c \
+      'test "$(id -u)" = 33 && test "$(id -un)" = www-data && test "$HOME" = /var/www'
     run_php_metadata "$platform" "$image" "$metadata"
     check_php_version "$metadata" "$expected"
     local extension
@@ -133,7 +138,7 @@ check_host() {
 
 check_tools() {
   local platform=$1 image=$2
-  docker run --rm --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
+  docker run --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
 set -eu
 test "$(id -u)" = 1000
 test "$(id -g)" = 1000

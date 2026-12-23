@@ -90,7 +90,10 @@ describe('module provisioning helpers', () => {
     expect(argumentsList[5]).toBe(
       fs.readFileSync(path.join(__dirname, 'moduleProvisioning.php'), 'utf8').replace(/^<\?php\s*/, ''),
     );
-    expect(composeConfig).toEqual(expect.objectContaining({ ignoreStdin: true }));
+    expect(composeConfig).toEqual(expect.objectContaining({
+      ignoreStdin: true,
+      commandOptions: ['--user', 'root'],
+    }));
     expect(composeConfig.config).toBe(config.config);
     expect(JSON.parse(Buffer.from(argumentsList[6], 'base64').toString('utf8'))).toEqual({
       action: 'ensure',
@@ -122,7 +125,10 @@ describe('module provisioning helpers', () => {
     const [command, argumentsList, composeConfig] = execComposeWithTTY.mock.calls[0];
     expect(command).toBe('run');
     expect(argumentsList.slice(0, 5)).toEqual(['--rm', '--no-deps', 'host', 'php', '-r']);
-    expect(composeConfig).toEqual(expect.objectContaining({ ignoreStdin: true }));
+    expect(composeConfig).toEqual(expect.objectContaining({
+      ignoreStdin: true,
+      commandOptions: ['--user', 'root'],
+    }));
     expect(composeConfig.config).toBe(config.config);
     expect(JSON.parse(Buffer.from(argumentsList[6], 'base64').toString('utf8'))).toEqual({
       action: 'prepare-agent',

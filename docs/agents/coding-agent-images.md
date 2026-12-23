@@ -23,11 +23,10 @@ The host sources are in `docker/silverstripe-dev/`. They were migrated from
 [`syntro-opensource/workflows`](https://github.com/syntro-opensource/workflows/tree/master/container/silverstripe-dev),
 commit `d4f6b06a7e2ada42eef232819cafd702ef11833e`. The host retains PHP, its
 extensions and configuration, Composer, Apache, and the existing environment.
-Its published root entrypoint is intentional: Composer and ssdev provisioning
-retain their existing permissions, while Apache workers run as `www-data`.
-The upstream commit's additional `USER www-data` was not carried over because it
-would change that host contract; this is the only intentional Dockerfile
-difference. See [the host guide](../developer/hostcontainer.md).
+The host keeps the upstream `USER www-data`; normal host processes, Composer,
+and Apache use that default. ssdev runs module provisioning with a root-only
+Compose override to prepare managed files for `www-data` and the agent. See
+[the host guide](../developer/hostcontainer.md) for the permission contract.
 
 The shared agent base inherits `SSDEV_HOST_IMAGE`, resets inherited Apache
 entrypoint/command/healthcheck/stop settings, and provides the common tooling.

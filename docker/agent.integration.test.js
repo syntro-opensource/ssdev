@@ -164,7 +164,7 @@ integration('real Docker selects an existing agent instance in module mode', asy
   fs.writeFileSync(path.join(directory, 'composer.json'), JSON.stringify({ name: 'ssdev/test-module' }));
   try {
     // Seed an initialized volume so this scenario tests instance selection, not provisioning.
-    const seed = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${volume}:/app`,
+    const seed = run('docker', ['run', '--rm', '--user', '0:0', '--entrypoint', 'sh', '-v', `${volume}:/app`,
       hostImage, '-c',
       'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json'], directory);
     expect(seed.status).toBe(0);
@@ -386,7 +386,7 @@ test -L /var/www/html/dev-app
 test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
 `, { mode: 0o755 });
   try {
-    const seed = run('docker', ['run', '--rm', '--entrypoint', 'sh', '-v', `${volume}:/app`,
+    const seed = run('docker', ['run', '--rm', '--user', '0:0', '--entrypoint', 'sh', '-v', `${volume}:/app`,
       hostImage, '-c',
       'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json && printf "{}" > /app/.ssdev-base-composer.json && ln -s /workspace/module/development/app /app/dev-app && printf /workspace/module/development/app > /app/.ssdev-dev-app'], directory);
     expect(seed.status).toBe(0);

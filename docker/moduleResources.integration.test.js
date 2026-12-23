@@ -188,7 +188,8 @@ integration.each(['_resources', 'resources-test'])(
     ].join('\n');
     try {
       const initial = spawnSync('docker', [
-        'run', '--rm', '--entrypoint', 'sh', ...mounts, ...environment, image,
+        // The harness switches to UID 33 with setpriv; do not depend on the image default user.
+        'run', '--rm', '--user', '0:0', '--entrypoint', 'sh', ...mounts, ...environment, image,
         '-c', initialScript, 'sh', ensure, prepare,
       ], { encoding: 'utf8', timeout: 180000 });
       expect({ status: initial.status, stdout: initial.stdout, stderr: initial.stderr }).toEqual(
@@ -196,7 +197,7 @@ integration.each(['_resources', 'resources-test'])(
       );
       writeModule(['client/dist', 'client/new']);
       const agent = spawnSync('docker', [
-        'run', '--rm', '--entrypoint', 'sh', ...mounts, ...environment, image,
+        'run', '--rm', '--user', '0:0', '--entrypoint', 'sh', ...mounts, ...environment, image,
         '-c', agentScript, 'sh', update,
       ], { encoding: 'utf8', timeout: 180000 });
       expect({ status: agent.status, stdout: agent.stdout, stderr: agent.stderr }).toEqual(

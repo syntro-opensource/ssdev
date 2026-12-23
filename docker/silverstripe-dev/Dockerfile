@@ -69,6 +69,6 @@ COPY --from=composer /usr/bin/composer /usr/bin/composer
 #     mv chromedriver /usr/bin/chromedriver
 # EXPOSE 9515
 
-# Preserve the published host image's root entrypoint for Composer and
-# provisioning. Apache workers continue to run as www-data.
-USER root
+# Keep the upstream default user. Normal host processes and Apache use this user;
+# ssdev invokes module provisioning with a separate root override for permissions.
+USER www-data

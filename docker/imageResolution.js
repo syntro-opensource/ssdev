@@ -88,12 +88,7 @@ function parseImageReference(value, optionName, allowTag) {
   return { repository, tag };
 }
 
-/**
- * Resolve all host and coding-agent image references from merged ssdev options.
- * A tagged image-host is a legacy form; its tag supplies host-version when that
- * option was not explicitly configured.
- */
-function resolveImages(args = {}) {
+function resolveHost(args = {}) {
   const configuredHost = option(args, 'image-host');
   const configuredHostVersion = option(args, 'host-version');
   const host = parseImageReference(
@@ -117,8 +112,21 @@ function resolveImages(args = {}) {
       : configuredHostVersion;
     validateTag(hostVersion, 'host-version');
   }
+  return { repository: host.repository, version: hostVersion };
+}
 
-  const images = { host: `${host.repository}:${hostVersion}` };
+function resolveHostVersion(args = {}) {
+  return resolveHost(args).version;
+}
+
+/**
+ * Resolve all host and coding-agent image references from merged ssdev options.
+ * A tagged image-host is a legacy form; its tag supplies host-version when that
+ * option was not explicitly configured.
+ */
+function resolveImages(args = {}) {
+  const host = resolveHost(args);
+  const images = { host: `${host.repository}:${host.version}` };
   Object.entries(DEFAULT_AGENT_IMAGES).forEach(([agent, defaultImage]) => {
     const imageOption = `${agent}-image`;
     const versionOption = `${agent}-version`;
@@ -129,7 +137,7 @@ function resolveImages(args = {}) {
       false,
     );
     const configuredVersion = option(args, versionOption);
-    const version = configuredVersion === undefined ? hostVersion : configuredVersion;
+    const version = configuredVersion === undefined ? host.version : configuredVersion;
     validateTag(version, versionOption);
     images[agent] = `${image.repository}:${version}`;
   });
@@ -141,6 +149,7 @@ module.exports = {
   DEFAULT_HOST_VERSION,
   DEFAULT_AGENT_IMAGES,
   resolveImages,
+  resolveHostVersion,
   parseImageReference,
   validateTag,
 };

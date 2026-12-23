@@ -4,10 +4,10 @@ These files are migrated from the `container/silverstripe-dev` directory in
 [`syntro-opensource/workflows`](https://github.com/syntro-opensource/workflows/tree/master/container/silverstripe-dev),
 at commit `d4f6b06a7e2ada42eef232819cafd702ef11833e`. The Dockerfile and
 `srv_conf` configuration are preserved without redesigning the image. The
-upstream commit adds `USER www-data`; ssdev deliberately retains `USER root` to
-match the published image and its existing Composer/provisioning permissions.
-Apache workers remain `www-data`. This compatibility exception is the only
-intentional Dockerfile difference.
+image keeps the upstream `USER www-data`; normal container processes, ordinary
+Composer commands, and Apache workers therefore run as `www-data`. ssdev invokes
+module provisioning with a root-only Compose override to prepare managed files
+for the webserver and coding agent.
 
 The upstream image directory did not contain a separate copyright or license
 notice when migrated. Refer to the upstream repository and the ssdev

@@ -93,6 +93,14 @@ Remove the tag from `image-host`, or omit `host-version` to retain the legacy
 form. A colon in a registry hostname (for example `registry.example.com:5000`)
 is not treated as a tag. Agent image options must never contain tags.
 
+When ssdev reuses a running instance, it records the effective host tag in the
+`com.syntro.ssdev.host-version` container label. Later commands inherit that tag
+when neither the project configuration nor the CLI sets `host-version` or a
+legacy tagged `image-host`. Explicit project/CLI host settings take precedence,
+and explicit agent versions always remain verbatim. Instances created by older
+versions without the label continue to use the normal configured/default
+resolution.
+
 The default agent tags inherit the host PHP runtime so project dependencies and
 development tools can use the same runtime. The authoritative container build
 matrix is [`docker/php-versions.json`](../../docker/php-versions.json); the
