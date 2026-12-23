@@ -140,12 +140,12 @@ in one `docker buildx imagetools create` invocation with multiple `-t` flags. It
 does not run redundant `imagetools inspect` calls or reconstruct references from
 the publishing attempt. Artifact names are stable across run attempts, so
 “Re-run failed jobs” can repeat publishing without rebuilding successful images;
-repeating an already completed tag operation is idempotent. Caching uses
-`actions/cache` to restore and save a local Buildx cache keyed by PHP version,
-architecture, and relevant source files. Separate local cache scopes retain the
-image hierarchy caches without relying on the GHA BuildKit backend, which is not
-available with the `docker` driver on classic runners. A workflow-level
-concurrency group prevents an older run from overwriting a newer run's tags.
+repeating an already completed tag operation is idempotent. Inline Buildx caches
+are embedded in the architecture images and imported from the exact local parent
+for each child build. The GHA and local cache-export backends are not supported
+by the `docker` driver on classic runners, so no unsupported cross-run cache
+export is attempted. A workflow-level concurrency group prevents an older run
+from overwriting a newer run's tags.
 
 ## Validation
 

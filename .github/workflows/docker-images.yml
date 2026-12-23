@@ -63,13 +63,6 @@ jobs:
       SSDEV_SMOKE_PULL: '0'
     steps:
       - uses: actions/checkout@v7
-      - name: Restore local Buildx cache
-        uses: actions/cache@v6
-        with:
-          path: /tmp/ssdev-buildx-cache
-          key: ssdev-buildx-${{ matrix.architecture.name }}-${{ matrix.php_version }}-${{ hashFiles('docker/silverstripe-dev/**', 'docker/agents/**', 'commands/moduleProvisioning.php', 'commands/moduleConfig.js') }}
-          restore-keys: |
-            ssdev-buildx-${{ matrix.architecture.name }}-${{ matrix.php_version }}-
       - uses: docker/setup-buildx-action@v4
         with:
           driver: docker
@@ -118,8 +111,8 @@ jobs:
           pull: true
           build-args: PHP_VERSION=${{ matrix.php_version }}
           tags: ${{ steps.refs.outputs.host }}
-          cache-from: type=local,src=/tmp/ssdev-buildx-cache/silverstripe-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/silverstripe-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
+          cache-from: type=registry,ref=php:${{ matrix.php_version }}-apache
+          cache-to: type=inline
 
       - name: Smoke-test Silverstripe development image
         run: bash docker/smoke-tests/container-smoke.sh host "${{ steps.refs.outputs.host }}" "${{ matrix.php_version }}"
@@ -136,8 +129,8 @@ jobs:
           pull: false
           build-args: SSDEV_HOST_IMAGE=${{ steps.refs.outputs.host }}
           tags: ${{ steps.refs.outputs.base }}
-          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-base-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-base-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
+          cache-from: type=registry,ref=${{ steps.refs.outputs.host }}
+          cache-to: type=inline
 
       - name: Smoke-test shared agent base image
         run: bash docker/smoke-tests/container-smoke.sh base "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ matrix.php_version }}"
@@ -156,8 +149,8 @@ jobs:
             BASE_IMAGE=${{ steps.refs.outputs.base }}
             PI_VERSION=${{ steps.refs.outputs.pi_version }}
           tags: ${{ steps.refs.outputs.pi }}
-          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-pi-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-pi-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
+          cache-from: type=registry,ref=${{ steps.refs.outputs.base }}
+          cache-to: type=inline
 
       - name: Smoke-test Pi image
         run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.pi }}" pi "${{ steps.refs.outputs.pi_version }}" "${{ matrix.php_version }}"
@@ -176,8 +169,8 @@ jobs:
             BASE_IMAGE=${{ steps.refs.outputs.base }}
             COPILOT_VERSION=${{ steps.refs.outputs.copilot_version }}
           tags: ${{ steps.refs.outputs.copilot }}
-          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-copilot-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-copilot-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
+          cache-from: type=registry,ref=${{ steps.refs.outputs.base }}
+          cache-to: type=inline
 
       - name: Smoke-test Copilot CLI image
         run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.copilot }}" copilot "${{ steps.refs.outputs.copilot_version }}" "${{ matrix.php_version }}"
@@ -196,8 +189,8 @@ jobs:
             BASE_IMAGE=${{ steps.refs.outputs.base }}
             OPENCODE_VERSION=${{ steps.refs.outputs.opencode_version }}
           tags: ${{ steps.refs.outputs.opencode }}
-          cache-from: type=local,src=/tmp/ssdev-buildx-cache/agent-opencode-${{ matrix.php_version }}-${{ matrix.architecture.name }}
-          cache-to: type=local,dest=/tmp/ssdev-buildx-cache/agent-opencode-${{ matrix.php_version }}-${{ matrix.architecture.name }},mode=max
+          cache-from: type=registry,ref=${{ steps.refs.outputs.base }}
+          cache-to: type=inline
 
       - name: Smoke-test OpenCode image
         run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.opencode }}" opencode "${{ steps.refs.outputs.opencode_version }}" "${{ matrix.php_version }}"
