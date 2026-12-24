@@ -29,7 +29,7 @@ test('defaults to project mode and preserves the project bind mount', () => {
 
   expect(result.status).toBe(0);
   const compose = YAML.parse(result.stdout);
-  expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.4-apache');
+  expect(compose.services.host.image).toBe('ghcr.io/syntro-opensource/ssdev-host:8.4-apache');
   expect(compose.services.host.volumes).toContain('${PWD}:/var/www/html'); // eslint-disable-line no-template-curly-in-string
 });
 
@@ -220,12 +220,12 @@ test('loads image configuration from package.json and applies CLI overrides', ()
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: 'image-config-test',
     ssdev: {
-      'image-host': 'syntrocontainer/silverstripe-dev',
+      'image-host': 'ghcr.io/syntro-opensource/ssdev-host',
       'host-version': '8.3-apache',
-      'pi-image': 'syntrocontainer/ssdev-agent-pi',
+      'pi-image': 'ghcr.io/syntro-opensource/ssdev-agent-pi',
       'pi-version': '1.10.0-8.3-apache',
-      'copilot-image': 'syntrocontainer/ssdev-agent-copilot',
-      'opencode-image': 'syntrocontainer/ssdev-agent-opencode',
+      'copilot-image': 'ghcr.io/syntro-opensource/ssdev-agent-copilot',
+      'opencode-image': 'ghcr.io/syntro-opensource/ssdev-agent-opencode',
     },
   }));
 
@@ -234,23 +234,23 @@ test('loads image configuration from package.json and applies CLI overrides', ()
       cli, 'print', '--host-version', '8.4-apache', '--pi-version', 'development',
     ], { cwd: directory, encoding: 'utf8' });
     expect(result.status).toBe(0);
-    expect(YAML.parse(result.stdout).services.host.image).toBe('syntrocontainer/silverstripe-dev:8.4-apache');
+    expect(YAML.parse(result.stdout).services.host.image).toBe('ghcr.io/syntro-opensource/ssdev-host:8.4-apache');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test('keeps a legacy tagged host from package.json without a host-version', () => {
+test('keeps a legacy tagged Docker Hub host from package.json without a host-version', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-legacy-image-'));
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: 'legacy-image-test',
-    ssdev: { 'image-host': 'example/host:8.3-apache' },
+    ssdev: { 'image-host': 'syntrocontainer/silverstripe-dev:8.3-apache' },
   }));
 
   try {
     const result = spawnSync(process.execPath, [cli, 'print'], { cwd: directory, encoding: 'utf8' });
     expect(result.status).toBe(0);
-    expect(YAML.parse(result.stdout).services.host.image).toBe('example/host:8.3-apache');
+    expect(YAML.parse(result.stdout).services.host.image).toBe('syntrocontainer/silverstripe-dev:8.3-apache');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

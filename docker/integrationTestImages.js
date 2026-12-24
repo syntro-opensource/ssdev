@@ -12,10 +12,10 @@ function splitImageReference(reference) {
   };
 }
 
-const hostImage = process.env.SSDEV_TEST_HOST_IMAGE || 'syntrocontainer/silverstripe-dev:8.4-apache';
-const piImage = process.env.SSDEV_TEST_AGENT_IMAGE || 'syntrocontainer/ssdev-agent-pi:8.4-apache';
-const copilotImage = process.env.SSDEV_TEST_COPILOT_IMAGE || 'syntrocontainer/ssdev-agent-copilot:8.4-apache';
-const opencodeImage = process.env.SSDEV_TEST_OPENCODE_IMAGE || 'syntrocontainer/ssdev-agent-opencode:8.4-apache';
+const hostImage = process.env.SSDEV_TEST_HOST_IMAGE || 'ghcr.io/syntro-opensource/ssdev-host:8.4-apache';
+const piImage = process.env.SSDEV_TEST_AGENT_IMAGE || 'ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache';
+const copilotImage = process.env.SSDEV_TEST_COPILOT_IMAGE || 'ghcr.io/syntro-opensource/ssdev-agent-copilot:8.4-apache';
+const opencodeImage = process.env.SSDEV_TEST_OPENCODE_IMAGE || 'ghcr.io/syntro-opensource/ssdev-agent-opencode:8.4-apache';
 const host = splitImageReference(hostImage);
 const pi = splitImageReference(piImage);
 const copilot = splitImageReference(copilotImage);
@@ -33,6 +33,6 @@ const imageArgs = [
 
 module.exports = {
   hostImage,
-  agentBaseImage: process.env.SSDEV_TEST_AGENT_BASE_IMAGE || 'syntrocontainer/ssdev-agent-base:8.4-apache',
+  agentBaseImage: process.env.SSDEV_TEST_AGENT_BASE_IMAGE || 'ghcr.io/syntro-opensource/ssdev-agent-base:8.4-apache',
   imageArgs,
 };

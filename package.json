@@ -8,8 +8,8 @@
   },
   "scripts": {
     "test": "jest",
-    "phpcs": "docker run --rm -v \"${PWD}:/workspace/module\" -w /workspace/module syntrocontainer/silverstripe-dev:8.4-apache sh -c 'composer install --no-interaction --prefer-dist && composer phpcs'",
-    "phpcbf": "docker run --rm -v \"${PWD}:/workspace/module\" -w /workspace/module syntrocontainer/silverstripe-dev:8.4-apache sh -c 'composer install --no-interaction --prefer-dist && composer phpcbf'",
+    "phpcs": "docker run --rm -v \"${PWD}:/workspace/module\" -w /workspace/module ghcr.io/syntro-opensource/ssdev-host:8.4-apache sh -c 'composer install --no-interaction --prefer-dist && composer phpcs'",
+    "phpcbf": "docker run --rm -v \"${PWD}:/workspace/module\" -w /workspace/module ghcr.io/syntro-opensource/ssdev-host:8.4-apache sh -c 'composer install --no-interaction --prefer-dist && composer phpcbf'",
     "preversion": "git fetch",
     "version": "git-chglog -o CHANGELOG.md --next-tag $npm_config_next && git add -A",
     "postversion": "git add -A",

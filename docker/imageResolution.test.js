@@ -2,10 +2,10 @@
 const { resolveImages, resolveHostWithPrecedence } = require('./imageResolution');
 
 const defaultImages = {
-  host: 'syntrocontainer/silverstripe-dev:8.4-apache',
-  pi: 'syntrocontainer/ssdev-agent-pi:8.4-apache',
-  copilot: 'syntrocontainer/ssdev-agent-copilot:8.4-apache',
-  opencode: 'syntrocontainer/ssdev-agent-opencode:8.4-apache',
+  host: 'ghcr.io/syntro-opensource/ssdev-host:8.4-apache',
+  pi: 'ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache',
+  copilot: 'ghcr.io/syntro-opensource/ssdev-agent-copilot:8.4-apache',
+  opencode: 'ghcr.io/syntro-opensource/ssdev-agent-opencode:8.4-apache',
 };
 
 test('resolves default host and coding-agent images', () => {
@@ -25,8 +25,8 @@ test.each([
   if (explicitVersion !== undefined) args[`${agent}-version`] = explicitVersion;
   const images = resolveImages(args);
 
-  expect(images[agent]).toBe(`syntrocontainer/ssdev-agent-${agent}:${expectedTag}`);
-  expect(images.host).toBe(`syntrocontainer/silverstripe-dev:${hostVersion}`);
+  expect(images[agent]).toBe(`ghcr.io/syntro-opensource/ssdev-agent-${agent}:${expectedTag}`);
+  expect(images.host).toBe(`ghcr.io/syntro-opensource/ssdev-host:${hostVersion}`);
 });
 
 test('supports custom host and agent repositories, registry ports, and tags', () => {
@@ -42,16 +42,16 @@ test('supports custom host and agent repositories, registry ports, and tags', ()
     host: 'registry.example.com:5000/team/host:8.3-apache',
     pi: 'myregistry.example.com/custom-pi:development',
     copilot: 'registry.example.com:5000/custom-copilot:8.3-apache',
-    opencode: 'syntrocontainer/ssdev-agent-opencode:8.3-apache',
+    opencode: 'ghcr.io/syntro-opensource/ssdev-agent-opencode:8.3-apache',
   });
 });
 
-test('preserves legacy tagged host images and derives agent tags', () => {
-  expect(resolveImages({ 'image-host': 'example/host:8.3-apache' })).toEqual({
-    host: 'example/host:8.3-apache',
-    pi: 'syntrocontainer/ssdev-agent-pi:8.3-apache',
-    copilot: 'syntrocontainer/ssdev-agent-copilot:8.3-apache',
-    opencode: 'syntrocontainer/ssdev-agent-opencode:8.3-apache',
+test('preserves legacy tagged Docker Hub hosts and derives agent tags', () => {
+  expect(resolveImages({ 'image-host': 'syntrocontainer/silverstripe-dev:8.3-apache' })).toEqual({
+    host: 'syntrocontainer/silverstripe-dev:8.3-apache',
+    pi: 'ghcr.io/syntro-opensource/ssdev-agent-pi:8.3-apache',
+    copilot: 'ghcr.io/syntro-opensource/ssdev-agent-copilot:8.3-apache',
+    opencode: 'ghcr.io/syntro-opensource/ssdev-agent-opencode:8.3-apache',
   });
   expect(resolveImages({ 'image-host': 'registry.example.com:5000/team/host:8.5-apache' }).host)
     .toBe('registry.example.com:5000/team/host:8.5-apache');

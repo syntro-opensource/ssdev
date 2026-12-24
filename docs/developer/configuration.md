@@ -5,12 +5,12 @@ Run `ssdev --help` for the complete command-line reference. Options can also be 
 ```json
 {
   "ssdev": {
-    "image-host": "syntrocontainer/silverstripe-dev",
+    "image-host": "ghcr.io/syntro-opensource/ssdev-host",
     "host-version": "8.3-apache",
-    "pi-image": "syntrocontainer/ssdev-agent-pi",
+    "pi-image": "ghcr.io/syntro-opensource/ssdev-agent-pi",
     "pi-version": "1.10.0-8.3-apache",
-    "copilot-image": "syntrocontainer/ssdev-agent-copilot",
-    "opencode-image": "syntrocontainer/ssdev-agent-opencode",
+    "copilot-image": "ghcr.io/syntro-opensource/ssdev-agent-copilot",
+    "opencode-image": "ghcr.io/syntro-opensource/ssdev-agent-opencode",
     "ports-host": ["8080:80"]
   }
 }
@@ -22,13 +22,13 @@ A `package.json` file is sufficient; Node.js tooling is not required in the proj
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `image-host` | `syntrocontainer/silverstripe-dev` | Host image repository, without a tag. A legacy tagged value is still accepted. |
+| `image-host` | `ghcr.io/syntro-opensource/ssdev-host` | Host image repository, without a tag. A legacy tagged value is still accepted. |
 | `host-version` | `8.4-apache` | Complete Docker tag for the host and, by default, each agent. |
-| `pi-image` | `syntrocontainer/ssdev-agent-pi` | Pi agent image repository, without a tag. |
+| `pi-image` | `ghcr.io/syntro-opensource/ssdev-agent-pi` | Pi agent image repository, without a tag. |
 | `pi-version` | unset; inherits `host-version` | Explicit Pi agent Docker tag. |
-| `copilot-image` | `syntrocontainer/ssdev-agent-copilot` | Copilot CLI agent image repository, without a tag. |
+| `copilot-image` | `ghcr.io/syntro-opensource/ssdev-agent-copilot` | Copilot CLI agent image repository, without a tag. |
 | `copilot-version` | unset; inherits `host-version` | Explicit Copilot CLI agent Docker tag. |
-| `opencode-image` | `syntrocontainer/ssdev-agent-opencode` | OpenCode agent image repository, without a tag. |
+| `opencode-image` | `ghcr.io/syntro-opensource/ssdev-agent-opencode` | OpenCode agent image repository, without a tag. |
 | `opencode-version` | unset; inherits `host-version` | Explicit OpenCode agent Docker tag. |
 | `image-db` | `mysql:8-oracle` | Database container image. |
 | `tz` | `Europe/Zurich` | Timezone for host and database containers. |
@@ -48,9 +48,9 @@ The effective host image is `<image-host>:<host-version>`. Each agent image is
 `<agent-image>:<agent-version>`, where an unset agent version dynamically
 inherits the effective `host-version` after project configuration and CLI
 arguments have been merged. For example, `host-version: 8.3-apache` selects
-`syntrocontainer/ssdev-agent-pi:8.3-apache`,
-`syntrocontainer/ssdev-agent-copilot:8.3-apache`, and
-`syntrocontainer/ssdev-agent-opencode:8.3-apache` by default.
+`ghcr.io/syntro-opensource/ssdev-agent-pi:8.3-apache`,
+`ghcr.io/syntro-opensource/ssdev-agent-copilot:8.3-apache`, and
+`ghcr.io/syntro-opensource/ssdev-agent-opencode:8.3-apache` by default.
 
 Image options contain repositories without Docker tags; version options contain
 complete tags. An explicit agent version is used verbatim, even when it does not
@@ -76,8 +76,8 @@ PHP versions from image names or metadata.
 Existing configurations such as
 `"image-host": "syntrocontainer/silverstripe-dev:8.0-apache-buster"` continue to
 work when `host-version` is not set. The existing reference is preserved and
-`8.0-apache-buster` is also used for automatic agent tag selection. Migrate to
-the independent options with:
+`8.0-apache-buster` is also used for automatic agent tag selection. To retain
+that explicit Docker Hub host while using the independent options:
 
 ```json
 {
@@ -87,6 +87,9 @@ the independent options with:
   }
 }
 ```
+
+Omit `image-host` and `host-version` to use the GHCR defaults instead. Explicit
+Docker Hub and custom repositories are never rewritten.
 
 Within one configuration source, setting both a tagged `image-host` and an
 explicit `host-version` is rejected. Remove the tag from `image-host`, or omit
@@ -121,14 +124,16 @@ upstream reference is the
 It is not an ssdev allowlist, and additional PHP versions can be used without an
 ssdev release.
 
-**Publishing note:** the unified container workflow publishes rolling
-`<host-version>` and version-specific `<agent-version>-<host-version>` agent
-tags according to its branch policy. Regular Silverstripe runtime tags remain
-with the upstream workflows repository until the consolidated implementation
-reaches `master`; feature-branch host builds use isolated build-specific tags.
-New agent tags are available only after a successful publishing run. Explicit
-overrides remain available for custom or already published images. See
-[the container image guide](../agents/coding-agent-images.md#tags-and-publishing).
+**Publishing and public access:** the unified container workflow publishes all
+five ssdev-owned images exclusively to GHCR. Rolling `<host-version>` tags and
+version-specific `<agent-version>-<host-version>` agent tags follow the branch
+policy in [the container image guide](../agents/coding-agent-images.md#tags-and-publishing).
+After the first push, a package administrator must set each GHCR package to
+**Public** using [GitHub's package visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
+Only then can users pull the default images anonymously on AMD64 and ARM64.
+New tags are available only after a successful publishing run. The workflow
+does not modify existing Docker Hub images or the upstream workflows repository;
+explicit Docker Hub and custom image overrides remain supported.
 
 ## Compose overrides
 

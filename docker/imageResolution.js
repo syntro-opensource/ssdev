@@ -1,9 +1,9 @@
-const DEFAULT_IMAGE_HOST = 'syntrocontainer/silverstripe-dev';
+const DEFAULT_IMAGE_HOST = 'ghcr.io/syntro-opensource/ssdev-host';
 const DEFAULT_HOST_VERSION = '8.4-apache';
 const DEFAULT_AGENT_IMAGES = {
-  pi: 'syntrocontainer/ssdev-agent-pi',
-  copilot: 'syntrocontainer/ssdev-agent-copilot',
-  opencode: 'syntrocontainer/ssdev-agent-opencode',
+  pi: 'ghcr.io/syntro-opensource/ssdev-agent-pi',
+  copilot: 'ghcr.io/syntro-opensource/ssdev-agent-copilot',
+  opencode: 'ghcr.io/syntro-opensource/ssdev-agent-opencode',
 };
 const HOST_CONFIG = Symbol.for('ssdev.hostConfig');
 

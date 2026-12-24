@@ -120,8 +120,8 @@ test('inherits the running host version over conflicting package configuration',
     });
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
-    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.2-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.2-apache');
+    expect(compose.services.host.image).toBe('ghcr.io/syntro-opensource/ssdev-host:8.2-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.2-apache');
     expect(calls()[0].slice(-2)).toEqual(['--host-version', 'native-host']);
     expect(calls().some((args) => args.includes('up'))).toBe(false);
   } finally {
@@ -148,7 +148,7 @@ test('reuses the full running host image when the package repository differs', (
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
     expect(compose.services.host.image).toBe('example/running:8.2-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.2-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.2-apache');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -171,8 +171,8 @@ test('prefers an explicit CLI host version over the running instance and package
     });
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
-    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.5-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.5-apache');
+    expect(compose.services.host.image).toBe('ghcr.io/syntro-opensource/ssdev-host:8.5-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.5-apache');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -196,7 +196,7 @@ test('applies the running host version to a legacy tagged package host', () => {
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
     expect(compose.services.host.image).toBe('example/host:8.2-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.2-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.2-apache');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -207,13 +207,13 @@ test.each([
     label: 'host version',
     cli: ['--host-version', '8.5-apache'],
     host: 'example/project:8.5-apache',
-    agent: 'syntrocontainer/ssdev-agent-pi:8.5-apache',
+    agent: 'ghcr.io/syntro-opensource/ssdev-agent-pi:8.5-apache',
   },
   {
     label: 'legacy image',
     cli: ['--image-host', 'example/cli:8.6-apache'],
     host: 'example/cli:8.6-apache',
-    agent: 'syntrocontainer/ssdev-agent-pi:8.6-apache',
+    agent: 'ghcr.io/syntro-opensource/ssdev-agent-pi:8.6-apache',
   },
 ])('lets an explicit CLI $label override a legacy package host', ({ cli: cliArgs, host, agent }) => {
   const { directory, env } = fixture();
@@ -256,8 +256,8 @@ test('preserves an explicit agent version when the running host version is inher
     });
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
-    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.2-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:development');
+    expect(compose.services.host.image).toBe('ghcr.io/syntro-opensource/ssdev-host:8.2-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:development');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -407,12 +407,12 @@ test('resolves package images with CLI overrides before agent and preserves nati
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: 'agent-image-config-test',
     ssdev: {
-      'image-host': 'syntrocontainer/silverstripe-dev',
+      'image-host': 'ghcr.io/syntro-opensource/ssdev-host',
       'host-version': '8.3-apache',
-      'pi-image': 'syntrocontainer/ssdev-agent-pi',
+      'pi-image': 'ghcr.io/syntro-opensource/ssdev-agent-pi',
       'pi-version': '1.10.0-8.3-apache',
-      'copilot-image': 'syntrocontainer/ssdev-agent-copilot',
-      'opencode-image': 'syntrocontainer/ssdev-agent-opencode',
+      'copilot-image': 'ghcr.io/syntro-opensource/ssdev-agent-copilot',
+      'opencode-image': 'ghcr.io/syntro-opensource/ssdev-agent-opencode',
     },
   }));
   try {
@@ -422,7 +422,7 @@ test('resolves package images with CLI overrides before agent and preserves nati
     ]);
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
-    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.4-apache');
+    expect(compose.services.host.image).toBe('ghcr.io/syntro-opensource/ssdev-host:8.4-apache');
     expect(compose.services.agent.image).toBe('myregistry.example.com/custom-pi:development');
     const agentArgs = calls().find((args) => args.includes('agent'));
     expect(agentArgs.slice(-2)).toEqual(['--pi-version', 'native']);
@@ -441,19 +441,19 @@ test.each([
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: `agent-package-${agent}`,
     ssdev: {
-      'image-host': 'syntrocontainer/silverstripe-dev',
+      'image-host': 'ghcr.io/syntro-opensource/ssdev-host',
       'host-version': '8.3-apache',
-      'pi-image': 'syntrocontainer/ssdev-agent-pi',
+      'pi-image': 'ghcr.io/syntro-opensource/ssdev-agent-pi',
       'pi-version': '1.10.0-8.3-apache',
-      'copilot-image': 'syntrocontainer/ssdev-agent-copilot',
-      'opencode-image': 'syntrocontainer/ssdev-agent-opencode',
+      'copilot-image': 'ghcr.io/syntro-opensource/ssdev-agent-copilot',
+      'opencode-image': 'ghcr.io/syntro-opensource/ssdev-agent-opencode',
     },
   }));
   try {
     const result = run(directory, env, cli, ['agent', agent]);
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
-    expect(compose.services.agent.image).toBe(`syntrocontainer/ssdev-agent-${agent}:${expectedTag}`);
+    expect(compose.services.agent.image).toBe(`ghcr.io/syntro-opensource/ssdev-agent-${agent}:${expectedTag}`);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -470,8 +470,8 @@ test('does not rewrite an explicit package agent version when host version chang
     const result = run(directory, env, cli, ['--host-version', '8.5-apache', 'agent', 'pi']);
     expect(result.status).toBe(0);
     const compose = YAML.parse(fs.readFileSync(`${callsFile}.compose`, 'utf8'));
-    expect(compose.services.host.image).toBe('syntrocontainer/silverstripe-dev:8.5-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:1.10.0-8.3-apache');
+    expect(compose.services.host.image).toBe('ghcr.io/syntro-opensource/ssdev-host:8.5-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:1.10.0-8.3-apache');
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

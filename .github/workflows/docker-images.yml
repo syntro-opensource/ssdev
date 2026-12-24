@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 concurrency:
   group: container-images
@@ -68,8 +69,9 @@ jobs:
           driver: docker
       - uses: docker/login-action@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Define architecture-specific build references and pinned agent versions
         id: refs
@@ -87,11 +89,11 @@ jobs:
           test -n "$opencode_version"
           suffix="${BUILD_ID}-${ARCH}-${PHP_VERSION}-apache"
           {
-            echo "host=syntrocontainer/silverstripe-dev:${suffix}"
-            echo "base=syntrocontainer/ssdev-agent-base:${suffix}"
-            echo "pi=syntrocontainer/ssdev-agent-pi:${suffix}"
-            echo "copilot=syntrocontainer/ssdev-agent-copilot:${suffix}"
-            echo "opencode=syntrocontainer/ssdev-agent-opencode:${suffix}"
+            echo "host=ghcr.io/syntro-opensource/ssdev-host:${suffix}"
+            echo "base=ghcr.io/syntro-opensource/ssdev-agent-base:${suffix}"
+            echo "pi=ghcr.io/syntro-opensource/ssdev-agent-pi:${suffix}"
+            echo "copilot=ghcr.io/syntro-opensource/ssdev-agent-copilot:${suffix}"
+            echo "opencode=ghcr.io/syntro-opensource/ssdev-agent-opencode:${suffix}"
             echo "build_id=$BUILD_ID"
             echo "pi_version=$pi_version"
             echo "copilot_version=$copilot_version"
@@ -323,8 +325,9 @@ jobs:
           driver: docker
       - uses: docker/login-action@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Download AMD64 validated build
         uses: actions/download-artifact@v7
@@ -361,7 +364,11 @@ jobs:
               and (.agent_versions | keys | sort == ["copilot", "opencode", "pi"])
               and (.images | keys | sort == ["base", "copilot", "host", "opencode", "pi"])
               and ([.images[].digest] | all(test("^sha256:[0-9a-f]{64}$")))
-              and ([.images[].ref] | all(test("^syntrocontainer/[^:]+:[^:]+$")))
+              and (.images.host.ref | test("^ghcr[.]io/syntro-opensource/ssdev-host:[^:]+$"))
+              and (.images.base.ref | test("^ghcr[.]io/syntro-opensource/ssdev-agent-base:[^:]+$"))
+              and (.images.pi.ref | test("^ghcr[.]io/syntro-opensource/ssdev-agent-pi:[^:]+$"))
+              and (.images.copilot.ref | test("^ghcr[.]io/syntro-opensource/ssdev-agent-copilot:[^:]+$"))
+              and (.images.opencode.ref | test("^ghcr[.]io/syntro-opensource/ssdev-agent-opencode:[^:]+$"))
             ' "$metadata" >/dev/null
           done
 
@@ -403,11 +410,11 @@ jobs:
             fi
           done
 
-          host_repo=syntrocontainer/silverstripe-dev
-          base_repo=syntrocontainer/ssdev-agent-base
-          pi_repo=syntrocontainer/ssdev-agent-pi
-          copilot_repo=syntrocontainer/ssdev-agent-copilot
-          opencode_repo=syntrocontainer/ssdev-agent-opencode
+          host_repo=ghcr.io/syntro-opensource/ssdev-host
+          base_repo=ghcr.io/syntro-opensource/ssdev-agent-base
+          pi_repo=ghcr.io/syntro-opensource/ssdev-agent-pi
+          copilot_repo=ghcr.io/syntro-opensource/ssdev-agent-copilot
+          opencode_repo=ghcr.io/syntro-opensource/ssdev-agent-opencode
           suffix="${BUILD_ID}-${PHP_VERSION}-apache"
           host="${host_repo}:${suffix}"
           base="${base_repo}:${suffix}"
@@ -425,13 +432,9 @@ jobs:
 
           promote_regular=false
           case "$BRANCH" in
-            master)
+            master|update-docker-images-for-agents|add/included-coding-agents)
               promote_regular=true
               host_regular="${host_repo}:${PHP_VERSION}-apache"
-              base_regular="${base_repo}:${PHP_VERSION}-apache"
-              ;;
-            update-docker-images-for-agents|add/included-coding-agents)
-              promote_regular=true
               base_regular="${base_repo}:${PHP_VERSION}-apache"
               ;;
             *)

@@ -73,13 +73,18 @@ remain only on intermediate architecture images. Before promoting regular or
 version-specific tags, the job verifies that the workflow commit is the current branch
 HEAD. Outdated or unverifiable commits skip those tags while retaining build-specific
 manifests. See [coding agent images](coding-agent-images.md#tags-and-publishing).
+Publishing uses GHCR authentication and records the OCI source label on every
+image. After the first push, set all five packages to **Public** and verify
+anonymous AMD64/ARM64 pulls with a clean Docker configuration; authenticated CI
+does not prove anonymous access.
 
-For real Docker integration tests during migration, set
-`SSDEV_DOCKER_INTEGRATION=1` and provide tagged references through
-`SSDEV_TEST_HOST_IMAGE`, `SSDEV_TEST_AGENT_IMAGE`,
+For real Docker integration tests, set `SSDEV_DOCKER_INTEGRATION=1` and provide
+tagged references through `SSDEV_TEST_HOST_IMAGE`, `SSDEV_TEST_AGENT_IMAGE`,
 `SSDEV_TEST_COPILOT_IMAGE`, `SSDEV_TEST_OPENCODE_IMAGE`, and
-`SSDEV_TEST_AGENT_BASE_IMAGE`. The helper passes host and all agent references
-as global CLI options. Use build-specific references for the exact hierarchy;
+`SSDEV_TEST_AGENT_BASE_IMAGE`. The defaults are the GHCR `ssdev-host` and agent
+images. The helper passes host and all agent references as global CLI options.
+Use build-specific GHCR references for the exact hierarchy until rolling tags
+are available; explicit Docker Hub and custom registries remain supported, and
 registry ports are supported. See
 [coding agent images](coding-agent-images.md#validation) for the complete
 publishing and migration policy.

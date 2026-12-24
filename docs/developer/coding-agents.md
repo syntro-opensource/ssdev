@@ -8,9 +8,9 @@ run as the non-root user `agent` (UID/GID 1000) and work in `/workspace`.
 
 | Agent | Image repository | Default command |
 | --- | --- | --- |
-| Pi | `syntrocontainer/ssdev-agent-pi` | `pi` |
-| GitHub Copilot CLI | `syntrocontainer/ssdev-agent-copilot` | `copilot` |
-| OpenCode | `syntrocontainer/ssdev-agent-opencode` | `opencode` |
+| Pi | `ghcr.io/syntro-opensource/ssdev-agent-pi` | `pi` |
+| GitHub Copilot CLI | `ghcr.io/syntro-opensource/ssdev-agent-copilot` | `copilot` |
+| OpenCode | `ghcr.io/syntro-opensource/ssdev-agent-opencode` | `opencode` |
 
 By default, the agent tag is the effective `host-version` (initially `8.4-apache`),
 so the agent and Silverstripe host use the same PHP runtime. Use the independent
@@ -28,11 +28,12 @@ ssdev --host-version 8.3-apache agent pi
 ssdev --host-version 8.4-apache --pi-version 1.10.0-8.4-apache agent pi
 ```
 
-The unified container workflow publishes a rolling `<host-version>` tag and a
-version-specific `<agent-version>-<host-version>` tag. The agent name is not
-part of the tag. Availability depends on a successful publishing run; regular
-Silverstripe host tags remain with the upstream workflows repository until the
-migration reaches `master`. See [Configuration](configuration.md#image-resolution)
+The unified container workflow publishes all five ssdev-owned images to GHCR,
+including a rolling `<host-version>` tag and a version-specific
+`<agent-version>-<host-version>` tag for each agent. The agent name is not part
+of the tag. Availability depends on a successful publishing run and the GHCR
+packages being set to **Public** for anonymous pulls. See
+[Configuration](configuration.md#image-resolution)
 for compatibility and custom image examples, [`docker/php-versions.json`](../../docker/php-versions.json)
 for the authoritative build matrix, and [the container image guide](../agents/coding-agent-images.md)
 for publishing and local builds. The upstream
@@ -118,9 +119,10 @@ checkout. Instance isolation itself still works for worktrees.
 ## Direct Docker usage
 
 The examples below use the rolling `8.4-apache` convention after the
-corresponding workflow has published it. During migration, use an explicitly
-available build-specific tag or a local image instead; do not assume a new
-rolling tag exists. Legacy `latest` tags are not created by the new workflow.
+corresponding workflow has published it and the GHCR package has been set to
+**Public**. Until then, use an explicitly available build-specific tag or a local
+image instead; do not assume a new rolling tag exists. Legacy `latest` tags are
+not created by the workflow.
 Mount the project into `/workspace` and pass credentials through the
 environment:
 
@@ -128,7 +130,7 @@ environment:
 docker run --rm -it \
   -v "$PWD:/workspace" \
   -e ANTHROPIC_API_KEY \
-  syntrocontainer/ssdev-agent-pi:8.4-apache
+  ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache
 ```
 
 For Copilot CLI, pass a token with the Copilot Requests permission through
@@ -138,14 +140,14 @@ For Copilot CLI, pass a token with the Copilot Requests permission through
 docker run --rm -it \
   -v "$PWD:/workspace" \
   -e GH_TOKEN \
-  syntrocontainer/ssdev-agent-copilot:8.4-apache
+  ghcr.io/syntro-opensource/ssdev-agent-copilot:8.4-apache
 ```
 
 For OpenCode, pass your provider API key or mount an OpenCode configuration.
 Override the default command with `bash` to use the tooling directly:
 
 ```sh
-docker run --rm -it -v "$PWD:/workspace" syntrocontainer/ssdev-agent-opencode:8.4-apache bash
+docker run --rm -it -v "$PWD:/workspace" ghcr.io/syntro-opensource/ssdev-agent-opencode:8.4-apache bash
 ```
 
 Playwright browsers are stored in `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`).

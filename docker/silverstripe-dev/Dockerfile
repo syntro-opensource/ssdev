@@ -1,5 +1,6 @@
 ARG PHP_VERSION
 FROM php:${PHP_VERSION}-apache AS devenv
+LABEL org.opencontainers.image.source="https://github.com/syntro-opensource/ssdev"
 ENV DEBIAN_FRONTEND=noninteractive
 
 # ----------------------

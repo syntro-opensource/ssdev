@@ -81,7 +81,7 @@ test('reuses the running instance host version in host and agent images', async 
   const callback = jest.fn(async (config) => {
     const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
     expect(compose.services.host.image).toBe('example/host:8.2-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.2-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.2-apache');
   });
   await withComposeConfig({ ...args, codingAgent: 'pi' }, callback);
 });
@@ -95,7 +95,7 @@ test('preserves an explicit agent version when reusing an instance', async () =>
   }, async (config) => {
     const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
     expect(compose.services.host.image).toBe('example/host:8.2-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:1.10.0-8.5-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:1.10.0-8.5-apache');
   });
 });
 
@@ -108,7 +108,7 @@ test('prefers an explicit host version over the instance label', async () => {
   }, async (config) => {
     const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
     expect(compose.services.host.image).toBe('example/host:8.5-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.5-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.5-apache');
   });
 });
 
@@ -121,7 +121,7 @@ test('keeps a legacy tagged host authoritative over the instance label', async (
   }, async (config) => {
     const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
     expect(compose.services.host.image).toBe('example/host:8.3-apache');
-    expect(compose.services.agent.image).toBe('syntrocontainer/ssdev-agent-pi:8.3-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.3-apache');
   });
 });
 

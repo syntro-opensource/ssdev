@@ -72,15 +72,17 @@ manifest exclusion and Composer autoload isolation.
 
 ## Container development tests
 
-The consolidated host and agent images have platform smoke tests and opt-in real
-Docker integration tests. CI builds and smoke-tests AMD64 and ARM64 natively
+The consolidated GHCR host and agent images have platform smoke tests and opt-in
+real Docker integration tests. CI builds and smoke-tests AMD64 and ARM64 natively
 without registry pulls during smoke testing, then creates multi-platform
 manifests from validated build digests only after both architectures pass. Smoke
 containers use `--pull=never` when `SSDEV_SMOKE_PULL=0`, so missing local images fail
 without registry access. Publishing retries may combine matching artifacts from
 different attempts; outdated workflow commits skip rolling-tag promotion but retain
-build-specific manifests. See
+build-specific manifests. After the first push, set all five GHCR packages to
+**Public** and verify anonymous pulls on both architectures with a clean Docker
+configuration. See
 [the agent testing guide](../agents/testing.md#container-image-validation) for
 commands, exact build-specific image overrides, supported platforms, and the
-current migration limitations. The authoritative PHP build matrix is
+public visibility steps. The authoritative PHP build matrix is
 [`docker/php-versions.json`](../../docker/php-versions.json), not a CLI allowlist.

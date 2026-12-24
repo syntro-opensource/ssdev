@@ -7,15 +7,15 @@ workflow is `.github/workflows/docker-images.yml`; the obsolete
 ## Image hierarchy
 
 ```text
-syntrocontainer/silverstripe-dev:<host-version>
+ghcr.io/syntro-opensource/ssdev-host:<host-version>
     |
     +-- ssdev host container
     |
-    +-- syntrocontainer/ssdev-agent-base:<host-version>
+    +-- ghcr.io/syntro-opensource/ssdev-agent-base:<host-version>
             |
-            +-- syntrocontainer/ssdev-agent-pi
-            +-- syntrocontainer/ssdev-agent-copilot
-            +-- syntrocontainer/ssdev-agent-opencode
+            +-- ghcr.io/syntro-opensource/ssdev-agent-pi
+            +-- ghcr.io/syntro-opensource/ssdev-agent-copilot
+            +-- ghcr.io/syntro-opensource/ssdev-agent-opencode
 ```
 
 The host sources are in `docker/silverstripe-dev/`. They were migrated from
@@ -97,13 +97,14 @@ with Docker Buildx.
 
 ## Tags and publishing
 
-The public repositories remain unchanged. The workflow uses these tags:
+All ssdev-owned images are published exclusively to GHCR. The workflow uses
+these tags:
 
 | Image | Rolling/runtime tag | Version-specific tag | Build-specific tag |
 | --- | --- | --- | --- |
-| `syntrocontainer/silverstripe-dev` | `<php>-apache` | none | `sha-<commit>-<run>-<php>-apache` |
-| `syntrocontainer/ssdev-agent-base` | `<host-version>` | none | same unique build identity |
-| each `syntrocontainer/ssdev-agent-*` | `<host-version>` | `<agent-version>-<host-version>` | same unique build identity |
+| `ghcr.io/syntro-opensource/ssdev-host` | `<php>-apache` | none | `sha-<commit>-<run>-<php>-apache` |
+| `ghcr.io/syntro-opensource/ssdev-agent-base` | `<host-version>` | none | same unique build identity |
+| each `ghcr.io/syntro-opensource/ssdev-agent-*` | `<host-version>` | `<agent-version>-<host-version>` | same unique build identity |
 
 The run ID makes repeated workflow runs distinct. Architecture jobs use
 `sha-<commit>-<run>-<attempt>-<arch>-<php>-apache` for intermediate references.
@@ -123,14 +124,40 @@ Publishing is branch-dependent:
 | Branch | Host regular tag | Agent base rolling tag | Agent rolling/version tags | Build-specific tags |
 | --- | --- | --- | --- | --- |
 | `master` | publish | publish | publish | publish |
-| `update-docker-images-for-agents` | do not publish | publish temporarily | publish temporarily | publish |
-| `add/included-coding-agents` | do not publish | publish temporarily | publish temporarily | publish |
+| `update-docker-images-for-agents` | publish temporarily | publish temporarily | publish temporarily | publish |
+| `add/included-coding-agents` | publish temporarily | publish temporarily | publish temporarily | publish |
 | any other branch | do not publish | do not publish | do not publish | publish isolated tags only |
 
-The temporary agent exceptions must be removed after the migration reaches
-`master`. Regular Silverstripe runtime tags remain under the upstream workflows
-repository until then. Docker Hub authentication continues to use
-`DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+The temporary host and agent exceptions must be removed after the migration
+reaches `master`. Publishing authenticates to `ghcr.io` with `github.actor` and
+`GITHUB_TOKEN`; no Docker Hub publishing credentials are used. The upstream
+`syntro-opensource/workflows` repository and all existing Docker Hub images,
+tags, and publishing workflows remain untouched.
+
+Every image carries the OCI label
+`org.opencontainers.image.source=https://github.com/syntro-opensource/ssdev`.
+
+### First publication and anonymous access
+
+GHCR packages are not publicly pullable until a package administrator sets each
+of the five packages to **Public** in
+[GitHub's package visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
+This is a one-time manual step after the first push. Authenticated CI publishing
+does not verify anonymous access. After visibility is enabled, verify each
+`8.4-apache` image on AMD64 and ARM64 with a clean Docker configuration and no
+registry credentials, for example:
+
+```sh
+for image in ssdev-host ssdev-agent-base ssdev-agent-pi ssdev-agent-copilot ssdev-agent-opencode; do
+  for platform in linux/amd64 linux/arm64; do
+    DOCKER_CONFIG="$(mktemp -d)" docker pull --platform "$platform" \
+      "ghcr.io/syntro-opensource/${image}:8.4-apache"
+  done
+done
+```
+
+Record any remaining visibility changes separately from authenticated workflow
+results.
 
 The unified workflow runs on relevant pushes, manual dispatch, and every Monday
 at 00:00 UTC (`0 0 * * 1`). It builds `linux/amd64` and `linux/arm64` in separate
@@ -172,24 +199,26 @@ The real Docker integration tests can use the exact migration hierarchy through
 `SSDEV_TEST_COPILOT_IMAGE`, `SSDEV_TEST_OPENCODE_IMAGE`, and
 `SSDEV_TEST_AGENT_BASE_IMAGE`. Each reference must include a tag; registry ports
 are supported. The helper converts host and all three agent references into
-global ssdev CLI arguments. Use `SSDEV_DOCKER_INTEGRATION=1` to opt in. During
-migration, use build-specific host/agent references rather than relying on the
-upstream host's mutable runtime tags. See [testing](testing.md).
+global ssdev CLI arguments. Use `SSDEV_DOCKER_INTEGRATION=1` to opt in. Use
+build-specific GHCR references until the corresponding rolling tags have been
+published; explicit Docker Hub and custom repositories remain supported. See
+[testing](testing.md).
 
 Images built from the same source runtime are aligned, but locally cached images
 or independently pulled mutable tags can differ. ssdev does not query a registry
 or infer PHP versions from image names or metadata.
 
-## Final migration checklist
+## GHCR migration checklist
 
 1. Verify successful builds of the complete hierarchy for every matrix runtime
    and both architectures.
 2. Verify container smoke tests and ssdev project/module integration tests.
-3. Verify availability of the new agent rolling and version-specific tags.
-4. Merge the consolidated implementation into `master` (not part of this change).
-5. Verify ssdev publishes the regular Silverstripe runtime tags from `master`.
-6. Coordinate retirement of the old Silverstripe publishing workflow in
-   `syntro-opensource/workflows` separately; do not modify that repository here.
-7. Remove the temporary agent publishing exceptions for the implementation and
-   integration branches.
-8. Verify existing consumers still resolve their unchanged image references.
+3. Verify multi-platform manifests and applicable tags for all five GHCR images.
+4. Set every GHCR package to **Public**, then verify anonymous AMD64 and ARM64
+   pulls with a clean Docker configuration.
+5. Verify branch restrictions, partial retries, and stale-commit protection.
+6. Verify explicit Docker Hub and custom image references still work unchanged.
+7. Remove the temporary host and agent publishing exceptions after the feature
+   reaches `master`.
+8. Leave `syntro-opensource/workflows` and all existing Docker Hub images,
+   tags, and publishing workflows untouched.

@@ -19,6 +19,6 @@ The image builds independently with, for example:
 
 ```sh
 docker build --build-arg PHP_VERSION=8.4 \
-  -t syntrocontainer/silverstripe-dev:local-8.4-apache \
+  -t ghcr.io/syntro-opensource/ssdev-host:local-8.4-apache \
   docker/silverstripe-dev
 ```

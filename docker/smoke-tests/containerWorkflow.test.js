@@ -15,7 +15,7 @@ const digests = {
   arm64: `sha256:${'c'.repeat(64)}`,
 };
 const repositories = {
-  host: 'silverstripe-dev',
+  host: 'ssdev-host',
   base: 'ssdev-agent-base',
   pi: 'ssdev-agent-pi',
   copilot: 'ssdev-agent-copilot',
@@ -58,7 +58,7 @@ function makeArtifact(architecture, options = {}) {
   const images = {};
   Object.entries(repositories).forEach(([name, repository]) => {
     images[name] = {
-      ref: `syntrocontainer/${repository}:sha-${artifactCommit}-${artifactRun}-${attempt}-${architecture}-${phpVersion}-apache`,
+      ref: `ghcr.io/syntro-opensource/${repository}:sha-${artifactCommit}-${artifactRun}-${attempt}-${architecture}-${phpVersion}-apache`,
       digest: digests[architecture],
     };
   });
@@ -121,11 +121,11 @@ test('accepts matching architecture artifacts from different attempts', () => {
   expect(result.status).toBe(0);
   const calls = dockerCalls(workspace);
   expect(calls).toHaveLength(5);
-  const buildTag = `syntrocontainer/silverstripe-dev:sha-${commit}-${runId}-8.4-apache`;
+  const buildTag = `ghcr.io/syntro-opensource/ssdev-host:sha-${commit}-${runId}-8.4-apache`;
   expect(calls[0]).toContain(buildTag);
-  expect(calls[0]).not.toContain(`syntrocontainer/silverstripe-dev:sha-${commit}-${runId}-1-8.4-apache`);
-  expect(calls[0]).toContain(`syntrocontainer/silverstripe-dev@${digests.amd64}`);
-  expect(calls[0]).toContain(`syntrocontainer/silverstripe-dev@${digests.arm64}`);
+  expect(calls[0]).not.toContain(`ghcr.io/syntro-opensource/ssdev-host:sha-${commit}-${runId}-1-8.4-apache`);
+  expect(calls[0]).toContain(`ghcr.io/syntro-opensource/ssdev-host@${digests.amd64}`);
+  expect(calls[0]).toContain(`ghcr.io/syntro-opensource/ssdev-host@${digests.arm64}`);
 });
 
 test.each([
@@ -136,6 +136,20 @@ test.each([
 ])('rejects artifacts with a different %s', (label, arm64Options) => {
   const workspace = makeWorkspace();
   writeArtifacts(workspace, { attempt: 1 }, { attempt: 1, ...arm64Options });
+
+  const result = runManifest(workspace);
+
+  expect(result.status).not.toBe(0);
+  expect(dockerCalls(workspace)).toHaveLength(0);
+});
+
+test.each(Object.keys(repositories))('rejects a non-GHCR artifact reference for %s', (image) => {
+  const workspace = makeWorkspace();
+  writeArtifacts(workspace);
+  const metadataPath = path.join(workspace.directory, 'artifacts', 'amd64', 'build.json');
+  const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+  metadata.images[image].ref = `syntrocontainer/${repositories[image]}:invalid`;
+  fs.writeFileSync(metadataPath, JSON.stringify(metadata));
 
   const result = runManifest(workspace);
 
@@ -156,9 +170,9 @@ test('skips regular and version-specific tags for an outdated workflow commit', 
   calls.forEach((call) => {
     expect(call.filter((argument) => argument === '-t')).toHaveLength(1);
   });
-  expect(calls.flat()).not.toContain('syntrocontainer/silverstripe-dev:8.4-apache');
-  expect(calls.flat()).not.toContain('syntrocontainer/ssdev-agent-pi:8.4-apache');
-  expect(calls.flat()).not.toContain('syntrocontainer/ssdev-agent-pi:1.11.0-8.4-apache');
+  expect(calls.flat()).not.toContain('ghcr.io/syntro-opensource/ssdev-host:8.4-apache');
+  expect(calls.flat()).not.toContain('ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache');
+  expect(calls.flat()).not.toContain('ghcr.io/syntro-opensource/ssdev-agent-pi:1.11.0-8.4-apache');
 });
 
 test('retains build-specific manifests when the branch HEAD cannot be resolved', () => {
@@ -176,7 +190,7 @@ test('retains build-specific manifests when the branch HEAD cannot be resolved',
   });
 });
 
-test('preserves branch publishing restrictions for the current commit', () => {
+test('allows regular host and agent tags on authorised development branches', () => {
   const workspace = makeWorkspace();
   writeArtifacts(workspace);
 
@@ -184,8 +198,24 @@ test('preserves branch publishing restrictions for the current commit', () => {
 
   expect(result.status).toBe(0);
   const calls = dockerCalls(workspace);
-  expect(calls[0]).not.toContain('syntrocontainer/silverstripe-dev:8.4-apache');
-  expect(calls[1]).toContain('syntrocontainer/ssdev-agent-base:8.4-apache');
-  expect(calls[2]).toContain('syntrocontainer/ssdev-agent-pi:8.4-apache');
-  expect(calls[2]).toContain('syntrocontainer/ssdev-agent-pi:1.11.0-8.4-apache');
+  expect(calls[0]).toContain('ghcr.io/syntro-opensource/ssdev-host:8.4-apache');
+  expect(calls[1]).toContain('ghcr.io/syntro-opensource/ssdev-agent-base:8.4-apache');
+  expect(calls[2]).toContain('ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache');
+  expect(calls[2]).toContain('ghcr.io/syntro-opensource/ssdev-agent-pi:1.11.0-8.4-apache');
+});
+
+test('keeps other branches limited to build-specific tags', () => {
+  const workspace = makeWorkspace();
+  writeArtifacts(workspace);
+
+  const result = runManifest(workspace, { branch: 'feature/ghcr' });
+
+  expect(result.status).toBe(0);
+  const calls = dockerCalls(workspace);
+  expect(calls).toHaveLength(5);
+  calls.forEach((call) => {
+    expect(call.filter((argument) => argument === '-t')).toHaveLength(1);
+  });
+  expect(calls.flat()).not.toContain('ghcr.io/syntro-opensource/ssdev-host:8.4-apache');
+  expect(calls.flat()).not.toContain('ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache');
 });

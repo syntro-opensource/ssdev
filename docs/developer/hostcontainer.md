@@ -1,7 +1,8 @@
 # Managing the Host Container
 
-By default, ssdev uses the [syntrocontainer/silverstripe-dev:8.4-apache](https://hub.docker.com/r/syntrocontainer/silverstripe-dev/tags)
-container to serve your project. Its sources are maintained in
+By default, ssdev uses the [ghcr.io/syntro-opensource/ssdev-host:8.4-apache](https://github.com/syntro-opensource/ssdev/pkgs/container/ssdev-host)
+container to serve your project. GHCR packages must be set to **Public** after
+their first publication to allow anonymous pulls. Its sources are maintained in
 `docker/silverstripe-dev/`; the shared agent images inherit the same host
 runtime. See [the container image guide](../agents/coding-agent-images.md) for
 the build hierarchy, runtime matrix, tags, and publishing policy.
@@ -53,7 +54,7 @@ configuration is:
 ```json
 {
   "ssdev": {
-    "image-host": "syntrocontainer/silverstripe-dev",
+    "image-host": "ghcr.io/syntro-opensource/ssdev-host",
     "host-version": "8.0-apache-buster"
   }
 }
