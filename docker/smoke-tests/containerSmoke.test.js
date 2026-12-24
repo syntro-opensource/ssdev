@@ -28,7 +28,10 @@ function makeWorkspace() {
 }
 
 function runFunctions(workspace, invocation, pull = '0') {
-  return spawnSync('bash', ['-c', `${functionDefinitions}\n${invocation}`], {
+  // A script file keeps BASH_SOURCE set when the shell uses nounset mode.
+  const scriptPath = path.join(workspace.directory, 'smoke-functions.sh');
+  fs.writeFileSync(scriptPath, `${functionDefinitions}\n${invocation}`);
+  return spawnSync('bash', [scriptPath], {
     cwd: workspace.directory,
     encoding: 'utf8',
     env: {
