@@ -33,6 +33,7 @@ npm run phpcbf
 - `cli.test.js` spawns the real CLI to cover parsing, package configuration, command wiring, and Docker failures.
 - `commands/*.test.js` covers command and provisioning behavior.
 - `docker/**/*.test.js` covers Compose generation, instance discovery, agent naming, locking, and command proxying.
+- `docker/smoke-tests/*.test.js` covers mixed-attempt publishing artifacts, incompatible artifact rejection, stale-commit tag restrictions, and mocked smoke pull policies.
 - Tests use temporary directories and fake Docker executables where isolation is needed.
 - The deterministic real Docker scenarios in `docker/agent.integration.test.js` cover fresh real-Composer initialization in an empty volume, agent startup, successful and failing non-root dependency updates, shared dependency/autoloader contents, environment variables, asset permissions, and the managed development-app link. Run the fresh scenario with `SSDEV_DOCKER_INTEGRATION=1 npx jest docker/agent.integration.test.js --runInBand -t 'fresh module'`, or run all integration tests with `SSDEV_DOCKER_INTEGRATION=1 npx jest --runInBand`.
 
@@ -58,11 +59,20 @@ CI uses the Buildx `docker` driver and loads each image into the local Docker
 store. Only the Silverstripe development build uses `pull: true`; child builds
 use `pull: false` and inherit the exact locally built parent. CI sets
 `SSDEV_SMOKE_PULL=0` and `SSDEV_SMOKE_PLATFORMS` to the single platform for each
-native job, so smoke tests never pull images. A missing local image fails the
-check instead of triggering a registry request. Architecture-specific images
-are pushed only after every smoke test passes. Local smoke tests use local
-images by default; set `SSDEV_SMOKE_PULL=1` only when explicitly requesting the
-legacy pull fallback.
+native job, so smoke tests never pull images. A central wrapper passes
+`--pull=never` to every smoke-test `docker run`; a missing local image fails without
+triggering a registry request. Architecture-specific images are pushed only after
+every smoke test passes. Local smoke tests use local images by default; set
+`SSDEV_SMOKE_PULL=1` only when explicitly requesting the legacy pull fallback and
+normal Docker run behavior.
+
+The manifest job accepts architecture artifacts from different attempts within one
+workflow run, provided their commit SHA, run ID, PHP version, and agent versions match.
+Final build-specific tags use `sha-<commit>-<run>-<php>-apache`; attempt-specific tags
+remain only on intermediate architecture images. Before promoting regular or
+version-specific tags, the job verifies that the workflow commit is the current branch
+HEAD. Outdated or unverifiable commits skip those tags while retaining build-specific
+manifests. See [coding agent images](coding-agent-images.md#tags-and-publishing).
 
 For real Docker integration tests during migration, set
 `SSDEV_DOCKER_INTEGRATION=1` and provide tagged references through

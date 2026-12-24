@@ -344,6 +344,8 @@ jobs:
         env:
           PHP_VERSION: ${{ matrix.php_version }}
           BRANCH: ${{ github.ref_name }}
+          WORKFLOW_COMMIT: ${{ github.sha }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           for architecture in amd64 arm64; do
@@ -363,11 +365,34 @@ jobs:
             ' "$metadata" >/dev/null
           done
 
-          if [ "$(jq -r '.build_id' artifacts/amd64/build.json)" != "$(jq -r '.build_id' artifacts/arm64/build.json)" ]; then
-            echo "Architecture build artifacts have different build IDs; refusing to mix images." >&2
+          amd64_build_id=$(jq -r '.build_id' artifacts/amd64/build.json)
+          arm64_build_id=$(jq -r '.build_id' artifacts/arm64/build.json)
+          build_id_pattern='^sha-([0-9a-f]{40})-([0-9]+)-([0-9]+)$'
+          if [[ "$amd64_build_id" =~ $build_id_pattern ]]; then
+            commit_sha=${BASH_REMATCH[1]}
+            run_id=${BASH_REMATCH[2]}
+          else
+            echo "Invalid AMD64 build ID; refusing to mix images." >&2
             exit 1
           fi
-          BUILD_ID=$(jq -r '.build_id' artifacts/amd64/build.json)
+          if [[ "$arm64_build_id" =~ $build_id_pattern ]]; then
+            if [ "${BASH_REMATCH[1]}" != "$commit_sha" ] || [ "${BASH_REMATCH[2]}" != "$run_id" ]; then
+              echo "Architecture build artifacts have different commit SHAs or workflow run IDs; refusing to mix images." >&2
+              exit 1
+            fi
+          else
+            echo "Invalid ARM64 build ID; refusing to mix images." >&2
+            exit 1
+          fi
+          if [ "$commit_sha" != "$WORKFLOW_COMMIT" ] || [ "$run_id" != "$WORKFLOW_RUN_ID" ]; then
+            echo "Build artifacts do not match the workflow commit and run ID." >&2
+            exit 1
+          fi
+          if [ "$(jq -r '.php_version' artifacts/amd64/build.json)" != "$(jq -r '.php_version' artifacts/arm64/build.json)" ]; then
+            echo "Architecture build artifacts have different PHP versions; refusing to mix images." >&2
+            exit 1
+          fi
+          BUILD_ID="sha-${commit_sha}-${run_id}"
           pi_version=$(jq -r '.agent_versions.pi' artifacts/amd64/build.json)
           copilot_version=$(jq -r '.agent_versions.copilot' artifacts/amd64/build.json)
           opencode_version=$(jq -r '.agent_versions.opencode' artifacts/amd64/build.json)
@@ -398,12 +423,15 @@ jobs:
           copilot_version_regular="${copilot_repo}:${copilot_version}-${PHP_VERSION}-apache"
           opencode_version_regular="${opencode_repo}:${opencode_version}-${PHP_VERSION}-apache"
 
+          promote_regular=false
           case "$BRANCH" in
             master)
+              promote_regular=true
               host_regular="${host_repo}:${PHP_VERSION}-apache"
               base_regular="${base_repo}:${PHP_VERSION}-apache"
               ;;
             update-docker-images-for-agents|add/included-coding-agents)
+              promote_regular=true
               base_regular="${base_repo}:${PHP_VERSION}-apache"
               ;;
             *)
@@ -415,6 +443,31 @@ jobs:
               opencode_version_regular=
               ;;
           esac
+
+          if [ "$promote_regular" = true ]; then
+            if ! git fetch --no-tags origin "refs/heads/$BRANCH"; then
+              echo "Could not verify the current $BRANCH HEAD; skipping regular and version-specific tag promotion." >&2
+              promote_regular=false
+            else
+              if ! branch_head=$(git rev-parse FETCH_HEAD); then
+                echo "Could not resolve the current $BRANCH HEAD; skipping regular and version-specific tag promotion." >&2
+                promote_regular=false
+              elif [ "$branch_head" != "$WORKFLOW_COMMIT" ]; then
+                echo "Workflow commit $WORKFLOW_COMMIT is outdated for $BRANCH (current HEAD $branch_head); skipping regular and version-specific tag promotion. Build-specific manifests will still be created."
+                promote_regular=false
+              fi
+            fi
+          fi
+          if [ "$promote_regular" = false ]; then
+            host_regular=
+            base_regular=
+            pi_regular=
+            copilot_regular=
+            opencode_regular=
+            pi_version_regular=
+            copilot_version_regular=
+            opencode_version_regular=
+          fi
 
           create_manifest() {
             local key=$1 repository=$2 build_tag=$3 regular_tag=${4:-} version_tag=${5:-}

@@ -22,15 +22,28 @@ fail() {
   exit 1
 }
 
+pull_enabled=false
+if [ "${SSDEV_SMOKE_PULL:-0}" = 1 ]; then
+  pull_enabled=true
+fi
+
+run_container() {
+  if [ "$pull_enabled" = true ]; then
+    docker run "$@"
+  else
+    docker run --pull=never "$@"
+  fi
+}
+
 pull_image() {
-  if [ "${SSDEV_SMOKE_PULL:-0}" = 1 ]; then
+  if [ "$pull_enabled" = true ]; then
     docker pull --platform "$1" "$2" >/dev/null
   fi
 }
 
 run_php_metadata() {
   local platform=$1 image=$2 output=$3
-  docker run --rm --platform "$platform" --entrypoint php "$image" -r '
+  run_container --rm --platform "$platform" --entrypoint php "$image" -r '
     $extensions = get_loaded_extensions();
     sort($extensions);
     echo json_encode([
@@ -77,16 +90,16 @@ check_alignment() {
 
 check_composer() {
   local platform=$1 image=$2
-  docker run --rm --platform "$platform" --entrypoint composer "$image" --version >/dev/null
+  run_container --rm --platform "$platform" --entrypoint composer "$image" --version >/dev/null
 }
 
 check_host_apache() {
   local platform=$1 image=$2
-  docker run --rm --platform "$platform" --entrypoint apache2ctl "$image" -t >/dev/null
-  docker run --rm --platform "$platform" --entrypoint sh "$image" -c \
+  run_container --rm --platform "$platform" --entrypoint apache2ctl "$image" -t >/dev/null
+  run_container --rm --platform "$platform" --entrypoint sh "$image" -c \
     'test "$DOCUMENT_ROOT" = /var/www/html && test "$APACHE_SERVER_NAME" = localhost'
   container_name="ssdev-smoke-host-$$-${platform//\//-}"
-  if ! docker run -d --name "$container_name" --platform "$platform" "$image" >/dev/null; then
+  if ! run_container -d --name "$container_name" --platform "$platform" "$image" >/dev/null; then
     fail "could not start the default Apache command for $image"
   fi
   local smoke_file="ssdev-smoke-$$-${platform//\//-}.php"
@@ -117,7 +130,7 @@ check_host() {
     local platform_id=${platform//\//-}
     local metadata="$tmp_dir/host-only-$platform_id.json"
     pull_image "$platform" "$image"
-    docker run --rm --platform "$platform" --entrypoint sh "$image" -c \
+    run_container --rm --platform "$platform" --entrypoint sh "$image" -c \
       'test "$(id -u)" = 33 && test "$(id -un)" = www-data && test "$HOME" = /var/www'
     run_php_metadata "$platform" "$image" "$metadata"
     check_php_version "$metadata" "$expected"
@@ -138,7 +151,7 @@ check_host() {
 
 check_tools() {
   local platform=$1 image=$2
-  docker run --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
+  run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
 set -eu
 test "$(id -u)" = 1000
 test "$(id -g)" = 1000
@@ -176,7 +189,7 @@ test -f /opt/ssdev/moduleConfig.js
 test ! -S /var/run/docker.sock
 composer --version >/dev/null
 EOF
-  docker run --rm --platform "$platform" \
+  run_container --rm --platform "$platform" \
     -v "$script_dir/browser-smoke.js:/tmp/ssdev-browser-smoke.js:ro" \
     --entrypoint bash "$image" -c \
     'NODE_PATH="$(npm root -g)" node /tmp/ssdev-browser-smoke.js'
@@ -185,10 +198,10 @@ EOF
 check_config() {
   local platform=$1 image=$2 expected_cmd=$3
   if ! docker image inspect "$image" >/dev/null 2>&1; then
-    if [ "${SSDEV_SMOKE_PULL:-0}" != 1 ]; then
+    if [ "$pull_enabled" = false ]; then
       fail "image $image is not available locally; refusing to pull during smoke testing"
     fi
-    docker pull --platform "$platform" "$image" >/dev/null
+    pull_image "$platform" "$image"
   fi
   local config
   config=$(docker image inspect --format '{{json .Config}}' "$image")
@@ -204,7 +217,7 @@ check_config() {
 
 check_user_override() {
   local platform=$1 image=$2
-  docker run --rm --platform "$platform" --user 12345:12345 --group-add 33 \
+  run_container --rm --platform "$platform" --user 12345:12345 --group-add 33 \
     --entrypoint sh "$image" -c '
       set -eu
       test "$(id -u)" = 12345
@@ -217,7 +230,7 @@ check_user_override() {
 
 check_default_shell() {
   local platform=$1 image=$2 pid attempt
-  docker run --rm --platform "$platform" "$image" </dev/null >/dev/null &
+  run_container --rm --platform "$platform" "$image" </dev/null >/dev/null &
   pid=$!
   for attempt in {1..20}; do
     if ! kill -0 "$pid" 2>/dev/null; then
@@ -236,7 +249,7 @@ check_default_shell() {
 check_stop() {
   local platform=$1 image=$2
   container_name="ssdev-smoke-stop-$$-${platform//\//-}"
-  docker run -d --name "$container_name" --platform "$platform" --entrypoint bash "$image" -c \
+  run_container -d --name "$container_name" --platform "$platform" --entrypoint bash "$image" -c \
     'trap "exit 0" TERM; while :; do sleep 1; done' >/dev/null
   sleep 1
   docker stop -t 5 "$container_name" >/dev/null
@@ -249,7 +262,7 @@ check_stop() {
 
 check_no_apache() {
   local platform=$1 image=$2
-  docker run --rm --platform "$platform" --entrypoint bash "$image" -c \
+  run_container --rm --platform "$platform" --entrypoint bash "$image" -c \
     '! pgrep -x apache2 >/dev/null'
 }
 
@@ -283,7 +296,7 @@ check_agent() {
     check_no_apache "$platform" "$image"
     check_stop "$platform" "$image"
     local output
-    if ! output=$(docker run --rm --platform "$platform" --entrypoint "$agent" "$image" --version 2>&1); then
+    if ! output=$(run_container --rm --platform "$platform" --entrypoint "$agent" "$image" --version 2>&1); then
       printf '%s\n' "$output" >&2
       fail "$agent --version failed"
     fi

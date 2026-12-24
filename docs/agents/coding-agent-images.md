@@ -101,19 +101,22 @@ The public repositories remain unchanged. The workflow uses these tags:
 
 | Image | Rolling/runtime tag | Version-specific tag | Build-specific tag |
 | --- | --- | --- | --- |
-| `syntrocontainer/silverstripe-dev` | `<php>-apache` | none | `sha-<commit>-<run>-<attempt>-<php>-apache` |
+| `syntrocontainer/silverstripe-dev` | `<php>-apache` | none | `sha-<commit>-<run>-<php>-apache` |
 | `syntrocontainer/ssdev-agent-base` | `<host-version>` | none | same unique build identity |
 | each `syntrocontainer/ssdev-agent-*` | `<host-version>` | `<agent-version>-<host-version>` | same unique build identity |
 
-The run ID and attempt make repeated scheduled builds of one commit distinct.
-Architecture jobs use `sha-<commit>-<run>-<attempt>-<arch>-<php>-apache` for
-intermediate references. After both architectures pass validation, the final job
-creates the corresponding multi-platform `sha-<commit>-<run>-<attempt>-<php>-apache`
-manifests. Regular and version-specific tags are created only after both
-validated architecture artifacts are present. No generic `latest` or version-only
-tags are created, and existing legacy tags are not deleted. The agent name is never added to a tag.
-Availability of a new runtime tag depends on a successful workflow run; this change
-does not assert that unpublished tags already exist.
+The run ID makes repeated workflow runs distinct. Architecture jobs use
+`sha-<commit>-<run>-<attempt>-<arch>-<php>-apache` for intermediate references.
+After both architectures pass validation, the final job creates the corresponding
+multi-platform `sha-<commit>-<run>-<php>-apache` manifests. The attempt is kept in
+intermediate references but excluded from final tags so an architecture retry can
+reuse the other architecture's artifact. Artifacts must have matching commit SHA,
+workflow run ID, PHP version, and agent versions; their exact recorded digests are
+still used. Regular and version-specific tags are created only after both validated
+architecture artifacts are present. No generic `latest` or version-only tags are
+created, and existing legacy tags are not deleted. The agent name is never added to
+a tag. Availability of a new runtime tag depends on a successful workflow run; this
+change does not assert that unpublished tags already exist.
 
 Publishing is branch-dependent:
 
@@ -144,8 +147,13 @@ repeating an already completed tag operation is idempotent. Inline Buildx caches
 are embedded in the architecture images and imported from the exact local parent
 for each child build. The GHA and local cache-export backends are not supported
 by the `docker` driver on classic runners, so no unsupported cross-run cache
-export is attempted. A workflow-level concurrency group prevents an older run
-from overwriting a newer run's tags.
+export is attempted. A workflow-level concurrency group remains in place, and the
+publishing job additionally fetches the current branch HEAD before promoting any
+regular or version-specific tag. If the workflow commit is outdated, or the HEAD
+cannot be verified, promotion is skipped with an informational message; build-specific
+manifests are still created. This protects rolling tags when an older workflow run is
+manually retried. Independent publishing retries can use artifacts from different
+run attempts without rebuilding successful architecture images.
 
 ## Validation
 
@@ -154,9 +162,10 @@ Composer, Apache, the shared tools, browser startup (including Chromium), agent
 versions, non-root behavior, UID/GID overrides, default commands, and clean
 stopping. Set `SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
 for a local run. CI sets `SSDEV_SMOKE_PULL=0` and selects one platform per native
-job. Every image is loaded locally before testing, and a missing image fails
-instead of causing a pull. Set `SSDEV_SMOKE_PULL=1` only to explicitly enable the
-legacy pull fallback for local debugging.
+job. A central container-run wrapper adds `docker run --pull=never` to every smoke-test
+container in this mode. Every image is loaded locally before testing, and a missing
+image fails without any registry access. Set `SSDEV_SMOKE_PULL=1` only to explicitly
+enable the legacy pull fallback and normal Docker run behavior for local debugging.
 
 The real Docker integration tests can use the exact migration hierarchy through
 `SSDEV_TEST_HOST_IMAGE`, `SSDEV_TEST_AGENT_IMAGE`,

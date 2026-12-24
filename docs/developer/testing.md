@@ -75,7 +75,11 @@ manifest exclusion and Composer autoload isolation.
 The consolidated host and agent images have platform smoke tests and opt-in real
 Docker integration tests. CI builds and smoke-tests AMD64 and ARM64 natively
 without registry pulls during smoke testing, then creates multi-platform
-manifests from validated build digests only after both architectures pass. See
+manifests from validated build digests only after both architectures pass. Smoke
+containers use `--pull=never` when `SSDEV_SMOKE_PULL=0`, so missing local images fail
+without registry access. Publishing retries may combine matching artifacts from
+different attempts; outdated workflow commits skip rolling-tag promotion but retain
+build-specific manifests. See
 [the agent testing guide](../agents/testing.md#container-image-validation) for
 commands, exact build-specific image overrides, supported platforms, and the
 current migration limitations. The authoritative PHP build matrix is
