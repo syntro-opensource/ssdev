@@ -149,6 +149,41 @@ check_host() {
   done
 }
 
+check_tool_discovery() {
+  local platform=$1 image=$2
+  run_container --rm --user 0:0 --platform "$platform" --entrypoint sh "$image" -c '
+    set -eu
+    test "$PWD" = /workspace
+    rm -rf /var/www/html/vendor/bin /workspace/module/vendor/bin
+    test ! -e /var/www/html/vendor/bin
+    if command -v ssdev-application-tool >/dev/null 2>&1; then
+      echo "unexpected preinstalled discovery tool" >&2
+      exit 1
+    fi
+    composer_path=$(command -v composer)
+    command -v node >/dev/null
+    command -v npm >/dev/null
+    mkdir -p /var/www/html/vendor/bin /workspace/module/vendor/bin
+    printf "#!/bin/sh\n" > /var/www/html/vendor/bin/ssdev-application-tool
+    echo "echo application" >> /var/www/html/vendor/bin/ssdev-application-tool
+    printf "#!/bin/sh\n" > /workspace/module/vendor/bin/ssdev-application-tool
+    echo "echo module" >> /workspace/module/vendor/bin/ssdev-application-tool
+    printf "#!/bin/sh\n" > /var/www/html/vendor/bin/composer
+    echo "echo application-composer" >> /var/www/html/vendor/bin/composer
+    printf "#!/bin/sh\n" > /workspace/module/vendor/bin/composer
+    echo "echo module-composer" >> /workspace/module/vendor/bin/composer
+    chmod +x /var/www/html/vendor/bin/ssdev-application-tool /workspace/module/vendor/bin/ssdev-application-tool /var/www/html/vendor/bin/composer /workspace/module/vendor/bin/composer
+    test "$(command -v ssdev-application-tool)" = /var/www/html/vendor/bin/ssdev-application-tool
+    test "$(ssdev-application-tool)" = application
+    test "$(/workspace/module/vendor/bin/ssdev-application-tool)" = module
+    test "$(sh -c "command -v composer")" = "$composer_path"
+    case "$PATH" in
+      *"/workspace/module/vendor/bin"*) echo "module Composer binaries must not be added globally" >&2; exit 1 ;;
+      *node_modules/.bin*) echo "project Node binaries must not be added globally" >&2; exit 1 ;;
+    esac
+  '
+}
+
 check_tools() {
   local platform=$1 image=$2
   run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
@@ -189,6 +224,7 @@ test -f /opt/ssdev/moduleConfig.js
 test ! -S /var/run/docker.sock
 composer --version >/dev/null
 EOF
+  check_tool_discovery "$platform" "$image"
   run_container --rm --platform "$platform" \
     -v "$script_dir/browser-smoke.js:/tmp/ssdev-browser-smoke.js:ro" \
     --entrypoint bash "$image" -c \

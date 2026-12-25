@@ -79,6 +79,49 @@ Instances owned by another directory are never adopted. Explicit mode labels
 take precedence; older instances without labels use the previous Compose
 project-name detection, including when only the ownership label is missing.
 
+## Development environment and Composer tools
+
+Agents started by `ssdev agent` receive the following variables in both
+interactive and unattended sessions:
+
+| Variable | Project mode | Module mode |
+| --- | --- | --- |
+| `SSDEV_MODE` | `project` | `module` |
+| `SSDEV_PROJECT_DIR` | `/var/www/html` | `/workspace/module` |
+| `SSDEV_APP_DIR` | `/var/www/html` | `/var/www/html` |
+| `SSDEV_VENDOR_DIR` | `/var/www/html/vendor` | `/var/www/html/vendor` |
+| `SSDEV_BIN_DIR` | `/var/www/html/vendor/bin` | `/var/www/html/vendor/bin` |
+| `SSDEV_APP_URL` | `http://host` | `http://host` |
+
+`SSDEV_APP_URL` addresses the internal Compose `host` service, rather than a
+published host port. The values follow the effective mode when an existing
+ssdev instance is reused.
+
+The shared agent image appends `/var/www/html/vendor/bin` to the existing
+`PATH`. Arbitrary Composer-installed development tools are therefore
+discoverable without a hardcoded tool list, while existing system and agent
+executables retain precedence:
+
+```sh
+echo "$SSDEV_MODE"
+command -v phpunit
+phpunit --version
+command -v phpstan
+phpstan --version
+curl "$SSDEV_APP_URL"
+```
+
+The binary directory does not need to exist at startup. Binaries installed
+later, including through `ssdev-update-module-deps`, are discovered in the
+existing agent session without a restart. In module mode the generated
+application remains authoritative for Composer dependencies; the module
+checkout's `vendor/bin` is not added globally, so execute module-local binaries
+explicitly when required. The agent's working directory remains
+`/var/www/html` in project mode and `/workspace/module` in module mode. Use
+`cd "$SSDEV_APP_DIR"` explicitly when application-level configuration is
+needed. Frontend tools continue to use the repository's package-manager
+scripts; `node_modules/.bin` is not added globally.
+
 Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
 one explicitly or `--no-tty` to disable it; native agent arguments do not force
 TTY support off. Arguments after `--` are forwarded unchanged, provisioning does

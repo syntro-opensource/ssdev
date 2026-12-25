@@ -35,6 +35,13 @@ agent images inherit `BASE_IMAGE` and contain only their agent-specific npm
 installation and configuration. They run as non-root `agent` (UID/GID 1000),
 with `HOME=/home/agent` and `/workspace` as the default directory.
 
+The shared base appends `/var/www/html/vendor/bin` to the inherited `PATH`.
+Existing system and agent executables retain precedence. This keeps arbitrary
+application Composer binaries discoverable, including binaries installed after
+container startup, without adding module-local or `node_modules/.bin`
+directories. The directory may be absent; PATH lookup does not require ssdev to
+create it.
+
 Shared tools remain Node.js 24/npm, Python 3/pip/venv, `uv`/`uvx` 0.14.0,
 Playwright 1.66.1 with Chromium and Xvfb, GitHub CLI 2.108.0, Git, ripgrep, jq,
 make, curl/wget, OpenSSH client, zip/unzip, and the existing ssdev provisioning
@@ -189,9 +196,10 @@ run attempts without rebuilding successful architecture images.
 ## Validation
 
 `docker/smoke-tests/container-smoke.sh` checks PHP alignment and configuration,
-Composer, Apache, the shared tools, browser startup (including Chromium), agent
-versions, non-root behavior, UID/GID overrides, default commands, and clean
-stopping. Set `SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
+Composer, Apache, Composer binary discovery, the shared tools, browser startup
+(including Chromium), agent versions, non-root behavior, UID/GID overrides,
+default commands, and clean stopping. Set
+`SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
 for a local run. CI sets `SSDEV_SMOKE_PULL=0` and selects one platform per native
 job. A central container-run wrapper adds `docker run --pull=never` to every smoke-test
 container in this mode. Every image is loaded locally before testing, and a missing

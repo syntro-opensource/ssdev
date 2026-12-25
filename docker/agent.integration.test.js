@@ -338,9 +338,6 @@ integration('real Docker updates module dependencies as the non-root agent', () 
       agent: {
         image: agentBaseImage,
         entrypoint: ['/bin/sh'],
-        environment: {
-          PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-        },
         volumes: [{
           type: 'bind', source: fixture, target: '/fixture', read_only: true,
         }],
@@ -353,9 +350,11 @@ case "$1" in
   update)
     if grep -q '\\^fail' "$COMPOSER"; then exit 42; fi
     constraint=$(php -r '$j=json_decode(file_get_contents(getenv("COMPOSER")), true); echo $j["require-dev"]["example/dependency"] ?? "";')
-    mkdir -p vendor/example/dependency
+    mkdir -p vendor/example/dependency vendor/bin
     printf '%s\\n' "$constraint" > vendor/example/dependency/constraint.txt
     printf '<?php // %s\\n' "$constraint" > vendor/autoload.php
+    printf '#!/bin/sh\\necho updated-tool\\n' > vendor/bin/ssdev-updated-tool
+    chmod +x vendor/bin/ssdev-updated-tool
     ;;
   vendor-expose) : ;;
   *) exit 82 ;;
@@ -363,6 +362,7 @@ esac
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(directory, 'pi'), `#!/bin/sh
 set -eu
+export PATH="/fixture/bin:$PATH"
 test "$(id -u)" -ne 0
 id -G | tr ' ' '\\n' | grep -qx 33
 set_dependency() {
@@ -373,6 +373,24 @@ assert_constraint() {
 }
 ssdev-update-module-deps
 assert_constraint '^1'
+test "$PWD" = /workspace/module
+test "$SSDEV_MODE" = module
+test "$SSDEV_PROJECT_DIR" = /workspace/module
+test "$SSDEV_APP_DIR" = /var/www/html
+test "$SSDEV_VENDOR_DIR" = /var/www/html/vendor
+test "$SSDEV_BIN_DIR" = /var/www/html/vendor/bin
+test "$SSDEV_APP_URL" = http://host
+attempt=0
+until response=$(curl -fsS "$SSDEV_APP_URL/ssdev-probe.txt" 2>/dev/null) && [ "$response" = ssdev-probe-content ]; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 30 ]; then
+    echo "application probe failed: $response" >&2
+    exit 1
+  fi
+  sleep 1
+done
+test "$(command -v ssdev-updated-tool)" = /var/www/html/vendor/bin/ssdev-updated-tool
+test "$(ssdev-updated-tool)" = updated-tool
 set_dependency '^fail'
 if ssdev-update-module-deps; then
   echo 'failing dependency update unexpectedly succeeded' >&2
@@ -388,7 +406,7 @@ test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
   try {
     const seed = run('docker', ['run', '--rm', '--user', '0:0', '--entrypoint', 'sh', '-v', `${volume}:/app`,
       hostImage, '-c',
-      'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json && printf "{}" > /app/.ssdev-base-composer.json && ln -s /workspace/module/development/app /app/dev-app && printf /workspace/module/development/app > /app/.ssdev-dev-app'], directory);
+      'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json && printf "{}" > /app/.ssdev-base-composer.json && ln -s /workspace/module/development/app /app/dev-app && printf /workspace/module/development/app > /app/.ssdev-dev-app && printf ssdev-probe-content > /app/ssdev-probe.txt'], directory);
     expect(seed.status).toBe(0);
     const result = run(process.execPath, [cli, 'agent', 'pi'], directory);
     expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual(
@@ -461,17 +479,20 @@ class Dependency { public const VERSION = '${version}'; }
 `);
   });
   const environment = {
-    PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     HOME: '/fixture/home',
     COMPOSER_CACHE_DIR: '/tmp/ssdev-composer-cache',
     COMPOSER_DISABLE_NETWORK: '1',
+  };
+  const hostEnvironment = {
+    ...environment,
+    PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
   };
   const fixtureVolume = {
     type: 'bind', source: fixture, target: '/fixture', read_only: true,
   };
   fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
     services: {
-      host: { environment, volumes: [fixtureVolume] },
+      host: { environment: hostEnvironment, volumes: [fixtureVolume] },
       agent: {
         image: agentBaseImage,
         entrypoint: ['/bin/sh'],
@@ -497,6 +518,7 @@ class Dependency { public const VERSION = '${version}'; }
   ].join('\n'), { mode: 0o755 });
   fs.writeFileSync(path.join(directory, 'pi'), `#!/bin/sh
 set -eu
+export PATH="/fixture/bin:$PATH"
 test "$(id -u)" -ne 0
 id -G | tr ' ' '\\n' | grep -qx 33
 test "$SS_DEFAULT_ADMIN_USERNAME" = admin

@@ -35,7 +35,7 @@ npm run phpcbf
 - `docker/**/*.test.js` covers Compose generation, instance discovery, agent naming, locking, and command proxying.
 - `docker/smoke-tests/*.test.js` covers mixed-attempt publishing artifacts, incompatible artifact rejection, stale-commit tag restrictions, and mocked smoke pull policies.
 - Tests use temporary directories and fake Docker executables where isolation is needed.
-- The deterministic real Docker scenarios in `docker/agent.integration.test.js` cover fresh real-Composer initialization in an empty volume, agent startup, successful and failing non-root dependency updates, shared dependency/autoloader contents, environment variables, asset permissions, and the managed development-app link. Run the fresh scenario with `SSDEV_DOCKER_INTEGRATION=1 npx jest docker/agent.integration.test.js --runInBand -t 'fresh module'`, or run all integration tests with `SSDEV_DOCKER_INTEGRATION=1 npx jest --runInBand`.
+- The deterministic real Docker scenarios in `docker/agent.integration.test.js` cover fresh real-Composer initialization in an empty volume, agent startup, successful and failing non-root dependency updates, shared dependency/autoloader contents, environment variables, immediate Composer binary discovery, application URL reachability, asset permissions, and the managed development-app link. Run the fresh scenario with `SSDEV_DOCKER_INTEGRATION=1 npx jest docker/agent.integration.test.js --runInBand -t 'fresh module'`, or run all integration tests with `SSDEV_DOCKER_INTEGRATION=1 npx jest --runInBand`.
 
 ## Container image validation
 
