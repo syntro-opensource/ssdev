@@ -230,6 +230,7 @@ EOF
   check_tool_discovery "$platform" "$image"
   check_proxy "$platform" "$image"
   check_proxy_tty "$platform" "$image"
+  check_proxy_ctrl_c "$platform" "$image"
   run_container --rm --platform "$platform" \
     -v "$script_dir/browser-smoke.js:/tmp/ssdev-browser-smoke.js:ro" \
     --entrypoint bash "$image" -c \
@@ -297,6 +298,49 @@ check_proxy_tty() {
      test -t 1
      export SSDEV_MODE=project SSDEV_APP_DIR=/tmp
      ssdev exec -- sh -c 'test -t 0 && test -t 1 && test \"\$PWD\" = \"\$SSDEV_APP_DIR\"'"
+}
+
+check_proxy_ctrl_c() {
+  local platform=$1 image=$2
+  run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'SMOKE'
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat > "$work/child.js" <<'CHILD'
+const fs = require('fs');
+let count = 0;
+let timer;
+process.on('SIGINT', () => {
+  count += 1;
+  fs.writeFileSync(process.env.SSDEV_TEST_COUNT_FILE, String(count));
+  clearTimeout(timer);
+  timer = setTimeout(() => process.exit(42), 100);
+});
+fs.writeFileSync(process.env.SSDEV_TEST_READY_FILE, String(process.pid));
+setInterval(() => {}, 1000);
+CHILD
+export SSDEV_MODE=project
+export SSDEV_APP_DIR="$work"
+export SSDEV_TEST_READY_FILE="$work/ready"
+export SSDEV_TEST_COUNT_FILE="$work/count"
+set +e
+(
+  while [ ! -f "$SSDEV_TEST_READY_FILE" ]; do sleep 0.05; done
+  printf '\003'
+) | timeout 10 script -q -e -c "exec ssdev exec -- node $work/child.js" /dev/null >"$work/output" 2>&1
+status=$?
+set -e
+if [ "$status" -ne 42 ] || [ ! -f "$SSDEV_TEST_COUNT_FILE" ]; then
+  cat "$work/output" >&2
+  echo "PTY proxy status was $status" >&2
+  exit 1
+fi
+count=$(cat "$SSDEV_TEST_COUNT_FILE")
+if [ "$count" != 1 ]; then
+  echo "expected one SIGINT, received $count" >&2
+  exit 1
+fi
+SMOKE
 }
 
 check_config() {

@@ -50,13 +50,15 @@ function applicationDirectory() {
   const appDir = process.env.SSDEV_APP_DIR;
   if (!appDir) fail('SSDEV_APP_DIR is not set; cannot determine the application directory');
   let stats;
+  let effectiveAppDir;
   try {
     stats = fs.statSync(appDir);
+    effectiveAppDir = fs.realpathSync(appDir);
   } catch (error) {
     fail(`SSDEV_APP_DIR does not name an accessible directory: ${appDir}`);
   }
   if (!stats.isDirectory()) fail(`SSDEV_APP_DIR does not name a directory: ${appDir}`);
-  return appDir;
+  return effectiveAppDir;
 }
 
 function propagateResult(result, command) {
@@ -66,11 +68,15 @@ function propagateResult(result, command) {
     if (result.error.code === 'EACCES') status = 126;
     fail(`could not execute '${command}': ${result.error.message}`, status);
   }
-  const signal = result.signal || result.receivedSignal;
+  const { signal } = result;
   if (signal) {
     const signalNumber = constants.signals[signal];
     if (!signalNumber) fail(`cannot propagate unknown signal '${signal}'`);
     process.exitCode = 128 + signalNumber;
+    if (signal === 'SIGPIPE') {
+      process.exit(process.exitCode);
+      return;
+    }
     // Match the host CLI: allow cleanup handlers to re-send the signal.
     setTimeout(() => {}, 1000);
     process.kill(process.pid, signal);
@@ -81,20 +87,24 @@ function propagateResult(result, command) {
 
 function runProcess(command, args, options = {}) {
   return new Promise((resolve) => {
+    const cwd = options.cwd || process.cwd();
+    const useProcessGroup = process.platform !== 'win32';
     const child = spawn(command, args, {
-      cwd: options.cwd,
-      env: process.env,
+      cwd,
+      env: { ...process.env, PWD: cwd },
       stdio: 'inherit',
+      // Terminal signals then reach only the proxy, not both processes.
+      detached: useProcessGroup,
     });
     const handlers = {};
-    let receivedSignal;
     let settled = false;
     const childRunning = () => child.pid
       && child.exitCode === null && child.signalCode === null;
     const signalChild = (signal) => {
       if (!childRunning()) return;
       try {
-        child.kill(signal);
+        if (useProcessGroup) process.kill(-child.pid, signal);
+        else child.kill(signal);
       } catch (error) {
         if (error.code !== 'ESRCH') throw error;
       }
@@ -106,10 +116,7 @@ function runProcess(command, args, options = {}) {
       });
       process.removeListener('exit', killChild);
     };
-    const forward = (signal) => {
-      receivedSignal = signal;
-      signalChild(signal);
-    };
+    const forward = (signal) => signalChild(signal);
     FORWARDED_SIGNALS.forEach((signal) => {
       handlers[signal] = () => forward(signal);
       process.on(signal, handlers[signal]);
@@ -119,7 +126,7 @@ function runProcess(command, args, options = {}) {
       if (settled) return;
       settled = true;
       removeListeners();
-      resolve({ ...result, receivedSignal });
+      resolve(result);
     };
     child.once('error', (error) => {
       killChild();

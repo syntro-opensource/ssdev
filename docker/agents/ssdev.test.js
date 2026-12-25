@@ -37,7 +37,7 @@ const fs = require('fs');
 ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) => {
   process.on(signal, () => {
     fs.writeFileSync(process.env.SSDEV_TEST_EXIT_FILE, signal);
-    process.exit(0);
+    process.exit(Number(process.env.SSDEV_TEST_SIGNAL_EXIT || 0));
   });
 });
 fs.writeFileSync(process.env.SSDEV_TEST_PID_FILE, String(process.pid));
@@ -161,6 +161,22 @@ test.each(['project', 'module'])('executes locally in the application directory 
   expect(result.stderr).toBe('child stderr');
 });
 
+test('aligns child cwd and PWD in module mode without changing ssdev environment', () => {
+  const fixtureData = fixture('module');
+  fixtureData.env.PWD = fixtureData.moduleDir;
+  const result = run(fixtureData, [
+    'exec', '--', process.execPath, '-e',
+    'process.stdout.write(JSON.stringify({ cwd: process.cwd(), pwd: process.env.PWD, project: process.env.SSDEV_PROJECT_DIR }))',
+  ]);
+
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({
+    cwd: fixtureData.appDir,
+    pwd: fixtureData.appDir,
+    project: fixtureData.moduleDir,
+  });
+});
+
 test.each([
   { prefix: ['exec'] },
   { prefix: ['run', 'host'] },
@@ -222,6 +238,59 @@ test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('forwards %s sent to the proxy to the
     expect(fs.readFileSync(exitFile, 'utf8')).toBe(signal);
   } finally {
     if (childPid) killProcess(childPid, 'SIGKILL');
+    if (proxy.exitCode === null && proxy.signalCode === null) proxy.kill('SIGKILL');
+  }
+});
+
+test('preserves the child exit status when it handles SIGTERM', async () => {
+  const fixtureData = fixture();
+  const pidFile = path.join(fixtureData.directory, 'child.pid');
+  const exitFile = path.join(fixtureData.directory, 'child-exit');
+  fixtureData.env.SSDEV_TEST_PID_FILE = pidFile;
+  fixtureData.env.SSDEV_TEST_EXIT_FILE = exitFile;
+  fixtureData.env.SSDEV_TEST_SIGNAL_EXIT = '42';
+  const proxy = spawn(process.execPath, [command, 'exec', '--', 'sleeper'], {
+    cwd: fixtureData.callerDir,
+    env: fixtureData.env,
+    stdio: 'ignore',
+  });
+  const exited = once(proxy, 'exit');
+  let childPid;
+  try {
+    await waitFor(() => fs.existsSync(pidFile), 'child did not start');
+    childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    proxy.kill('SIGTERM');
+    const [status, signal] = await exited;
+    expect(status).toBe(42);
+    expect(signal).toBeNull();
+    expect(fs.readFileSync(exitFile, 'utf8')).toBe('SIGTERM');
+  } finally {
+    if (childPid) killProcess(childPid, 'SIGKILL');
+    if (proxy.exitCode === null && proxy.signalCode === null) proxy.kill('SIGKILL');
+  }
+});
+
+test('propagates SIGPIPE from a closed output pipeline without delay', async () => {
+  const fixtureData = fixture();
+  const proxy = spawn(process.execPath, [command, 'exec', '--', 'yes', 'x'], {
+    cwd: fixtureData.callerDir,
+    env: fixtureData.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const exited = once(proxy, 'exit');
+  const started = Date.now();
+  let output = false;
+  proxy.stdout.on('data', () => { output = true; });
+  try {
+    await waitFor(() => output, 'child produced no output');
+    proxy.stdout.destroy();
+    const [status, signal] = await exited;
+    expect(status).toBe(141);
+    expect(signal).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1000);
+  } finally {
+    proxy.stdout.destroy();
+    proxy.stderr.destroy();
     if (proxy.exitCode === null && proxy.signalCode === null) proxy.kill('SIGKILL');
   }
 });

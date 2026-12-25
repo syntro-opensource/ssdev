@@ -79,6 +79,12 @@ Instances owned by another directory are never adopted. Explicit mode labels
 take precedence; older instances without labels use the previous Compose
 project-name detection, including when only the ownership label is missing.
 
+Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
+one explicitly or `--no-tty` to disable it; native agent arguments do not force
+TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
+not consume their piped input, and the agent's exit code and signals are
+propagated.
+
 ## Development environment and Composer tools
 
 Agents started by `ssdev agent` receive the following variables in both
@@ -162,9 +168,10 @@ command string. Arguments, environment variables, standard input, output, error,
 exit statuses, and signals are preserved, including TTYs. `SIGINT`, `SIGTERM`,
 and `SIGHUP` sent to the proxy are forwarded to the executed command. Commands
 run as the existing non-root agent user, and the caller's working directory is
-unchanged. In module
-mode the caller remains in `/workspace/module`, while proxy commands execute in
-`/var/www/html`; project mode uses `/var/www/html` for both. Module dependency
+unchanged. The child's `PWD` is set to the effective `SSDEV_APP_DIR`, while
+`SSDEV_PROJECT_DIR` and all other ssdev environment variables are preserved. In
+module mode the caller remains in `/workspace/module`, while proxy commands
+execute in `/var/www/html`; project mode uses `/var/www/html` for both. Module dependency
 updates are unsupported in project mode and return an error. Lifecycle and
 infrastructure commands such as `up`, `serve`, `down`, `build`, and `pull`, and
 services other than the `host` alias, are rejected. Other host-side commands,
@@ -172,11 +179,8 @@ including `agent`, `init`, `print`, `ports`, `status`, and `wait`, are
 intentionally outside the proxy subset. Use the host-side CLI from the host
 machine for those operations.
 
-Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
-one explicitly or `--no-tty` to disable it; native agent arguments do not force
-TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
-not consume their piped input, and the agent's exit code and signals are
-propagated.
+The internal proxy inherits the existing agent TTY and its standard streams; it
+does not allocate or configure a TTY itself.
 
 Inside a module-mode agent, run `ssdev update-module-deps` (or the existing
 `ssdev-update-module-deps` command) to synchronize the mounted Silverstripe
