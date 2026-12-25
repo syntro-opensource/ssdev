@@ -39,6 +39,29 @@ test('module agents work in the mounted module checkout', () => {
   });
 });
 
+test.each([
+  ['project', {
+    SSDEV_MODE: 'project',
+    SSDEV_PROJECT_DIR: '/var/www/html',
+    SSDEV_APP_DIR: '/var/www/html',
+    SSDEV_VENDOR_DIR: '/var/www/html/vendor',
+    SSDEV_BIN_DIR: '/var/www/html/vendor/bin',
+    SSDEV_APP_URL: 'http://host',
+  }],
+  ['module', {
+    SSDEV_MODE: 'module',
+    SSDEV_PROJECT_DIR: '/workspace/module',
+    SSDEV_APP_DIR: '/var/www/html',
+    SSDEV_VENDOR_DIR: '/var/www/html/vendor',
+    SSDEV_BIN_DIR: '/var/www/html/vendor/bin',
+    SSDEV_APP_URL: 'http://host',
+  }],
+])('exposes the %s development environment to agents', (mode, expected) => {
+  const service = agentService({ ...args, mode, codingAgent: 'pi' });
+
+  expect(service.environment).toEqual(expect.objectContaining(expected));
+});
+
 test.each(['project', 'module'])('preserves Silverstripe environment for a Linux %s agent', (mode) => {
   const platform = jest.spyOn(os, 'platform').mockReturnValue('linux');
   const uid = jest.spyOn(process, 'getuid').mockReturnValue(501);

@@ -339,7 +339,7 @@ integration('real Docker updates module dependencies as the non-root agent', () 
         image: agentBaseImage,
         entrypoint: ['/bin/sh'],
         environment: {
-          PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+          PATH: '/fixture/bin:/var/www/html/vendor/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
         },
         volumes: [{
           type: 'bind', source: fixture, target: '/fixture', read_only: true,
@@ -353,9 +353,11 @@ case "$1" in
   update)
     if grep -q '\\^fail' "$COMPOSER"; then exit 42; fi
     constraint=$(php -r '$j=json_decode(file_get_contents(getenv("COMPOSER")), true); echo $j["require-dev"]["example/dependency"] ?? "";')
-    mkdir -p vendor/example/dependency
+    mkdir -p vendor/example/dependency vendor/bin
     printf '%s\\n' "$constraint" > vendor/example/dependency/constraint.txt
     printf '<?php // %s\\n' "$constraint" > vendor/autoload.php
+    printf '#!/bin/sh\\necho updated-tool\\n' > vendor/bin/ssdev-updated-tool
+    chmod +x vendor/bin/ssdev-updated-tool
     ;;
   vendor-expose) : ;;
   *) exit 82 ;;
@@ -373,6 +375,24 @@ assert_constraint() {
 }
 ssdev-update-module-deps
 assert_constraint '^1'
+test "$PWD" = /workspace/module
+test "$SSDEV_MODE" = module
+test "$SSDEV_PROJECT_DIR" = /workspace/module
+test "$SSDEV_APP_DIR" = /var/www/html
+test "$SSDEV_VENDOR_DIR" = /var/www/html/vendor
+test "$SSDEV_BIN_DIR" = /var/www/html/vendor/bin
+test "$SSDEV_APP_URL" = http://host
+attempt=0
+until curl -sS -o /dev/null "$SSDEV_APP_URL" 2>/dev/null; do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge 30 ]; then
+    echo 'application URL is not reachable' >&2
+    exit 1
+  fi
+  sleep 1
+done
+test "$(command -v ssdev-updated-tool)" = /var/www/html/vendor/bin/ssdev-updated-tool
+test "$(ssdev-updated-tool)" = updated-tool
 set_dependency '^fail'
 if ssdev-update-module-deps; then
   echo 'failing dependency update unexpectedly succeeded' >&2

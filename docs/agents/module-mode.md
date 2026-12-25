@@ -23,6 +23,8 @@ The module checkout is bind-mounted at `/workspace/module`. The generated Silver
 
 `module-deps` becomes `require-dev` configuration in the generated instance. `update-module-deps` regenerates that configuration from the saved recipe base and performs a full Composer update. The module's own root Composer development settings are not inherited.
 
+The generated application's `/var/www/html/vendor/bin` is on the agent `PATH`, ahead of the inherited system paths. `ssdev-update-module-deps` installs binaries there, so newly added tools are discoverable in the existing agent session without restarting it. The module checkout's `vendor/bin` is not added implicitly; agents can still invoke it explicitly. The agent remains in `/workspace/module`, and application-level configuration requires an explicit `cd /var/www/html` (or `cd "$SSDEV_APP_DIR"`).
+
 Vendor Plugin resolves the path-repository symlink before deriving the public path, so it can expose `/workspace/module` under `_resources/dule`. Provisioning and subsequent `ensure` runs synchronize local module exposures to the Composer-installed path under the configured resources directory and remove matching incorrect symlinks without replacing unrelated paths. The actual Composer and Vendor Plugin behavior is covered by `docker/moduleResources.integration.test.js`.
 
 `module-app` must be a non-empty relative path to a strict subdirectory of the module checkout. ssdev maintains the managed `/var/www/html/dev-app` link; it does not replace unrelated conflicts or run Silverstripe database builds automatically.

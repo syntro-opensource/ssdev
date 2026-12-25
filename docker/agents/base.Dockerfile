@@ -3,6 +3,8 @@
 ARG SSDEV_HOST_IMAGE=ghcr.io/syntro-opensource/ssdev-host:8.4-apache
 FROM ${SSDEV_HOST_IMAGE}
 
+ENV PATH="/var/www/html/vendor/bin:${PATH}"
+
 LABEL org.opencontainers.image.source="https://github.com/syntro-opensource/ssdev"
 
 USER root

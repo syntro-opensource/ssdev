@@ -12,17 +12,30 @@ function agentService(args) {
   if (!image) throw new Error(`Unknown coding agent: ${args.codingAgent}`);
   const user = agentUser();
   const host = hostEnv(args, { includeApache: false });
+  const moduleMode = args.mode === 'module';
+  const projectDir = moduleMode ? '/workspace/module' : '/var/www/html';
+  const appDir = '/var/www/html';
+  const vendorDir = `${appDir}/vendor`;
   const service = {
     image,
     labels: instanceLabels(args),
     ...host,
     ...hostVolumes(args, { includeHostUser: false }),
     ...user,
-    working_dir: args.mode === 'module' ? '/workspace/module' : '/var/www/html',
+    working_dir: projectDir,
     depends_on: ['host'],
   };
-  service.environment = { ...host.environment, ...user.environment };
-  if (args.mode === 'module') {
+  service.environment = {
+    ...host.environment,
+    ...user.environment,
+    SSDEV_MODE: moduleMode ? 'module' : 'project',
+    SSDEV_PROJECT_DIR: projectDir,
+    SSDEV_APP_DIR: appDir,
+    SSDEV_VENDOR_DIR: vendorDir,
+    SSDEV_BIN_DIR: `${vendorDir}/bin`,
+    SSDEV_APP_URL: 'http://host',
+  };
+  if (moduleMode) {
     const commands = path.join(__dirname, '..', '..', 'commands');
     const agents = path.join(__dirname, '..', 'agents');
     service.environment = {
