@@ -27,6 +27,8 @@ Use `npx ssdev --help` to try ssdev without a global installation. For a standal
 | `ssdev up` / `ssdev serve` | Start the environment. |
 | `ssdev url` | Print the running web URL. |
 | `ssdev ports` | Show published host and database ports. |
+| `ssdev status` / `ssdev status --json` | Inspect lifecycle and readiness without changing the environment. |
+| `ssdev wait [--timeout <seconds>]` | Wait until the environment is ready. |
 | `ssdev down` | Stop the environment; `-v` also removes volumes. |
 | `ssdev run -- <command>` | Run a command in a fresh container. |
 | `ssdev exec -- <command>` | Run a command in the running host container. |
@@ -41,6 +43,7 @@ Use `npx ssdev --help` to try ssdev without a global installation. For a standal
 - [Configuration](configuration.md): options and `package.json` settings.
 - [Host container](hostcontainer.md): custom images and Compose overrides.
 - [Custom services](services.md): additional Docker services.
+- [Environment status and readiness](environment-status.md): JSON status, health checks, and scripted waits.
 - [Composer dependencies](composer.md): dependency management.
 - [Module development](modules.md): module mode, development apps, and workflows.
 - [Executing tests](testing.md): PHPUnit, PHPStan, and other tools.

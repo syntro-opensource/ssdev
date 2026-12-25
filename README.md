@@ -12,6 +12,7 @@ ssdev provides a Docker-based development environment for Silverstripe applicati
 - Project and module modes for applications and standalone modules.
 - Custom host/database images, Compose services, and Composer dependencies.
 - Agent mode for isolated parallel worktrees with dynamic ports.
+- Read-only environment inspection with `ssdev status [--json]` and bounded readiness waits with `ssdev wait`.
 - Isolated Docker images for Pi, GitHub Copilot CLI, and OpenCode coding agents, inheriting the host PHP runtime by default and runnable interactively or unattended with `ssdev agent <name>`.
 - Commands for startup, inspection, execution, builds, and cleanup.
 
@@ -41,6 +42,8 @@ From a Silverstripe project root:
 
 ```sh
 ssdev up
+ssdev status
+ssdev wait
 ssdev url
 ssdev down
 ```
@@ -63,6 +66,7 @@ Then follow the [module development guide](docs/developer/modules.md).
 - [Configuration](docs/developer/configuration.md)
 - [Host container](docs/developer/hostcontainer.md)
 - [Custom services](docs/developer/services.md)
+- [Environment status and readiness](docs/developer/environment-status.md)
 - [Composer dependencies](docs/developer/composer.md)
 - [Module development](docs/developer/modules.md)
 - [Executing tests](docs/developer/testing.md)

@@ -9,6 +9,8 @@
 | `agent <name> [args..]` | `commands/agent.js`, `docker/getRootComposeFile/agentService.js` | Adds an `agent` Compose service depending on `host`, ensures module provisioning, and forwards agent arguments/status. |
 | `url` | `commands/url.js` | Requires a running instance and prints the selected web URL. |
 | `ports` | `commands/ports.js` | Requires a running instance and prints host/database bindings. |
+| `status` | `commands/status.js`, `docker/readiness.js` | Discovers running or stopped instances and reports lifecycle/readiness without mutation; supports `--json`. |
+| `wait` | `commands/wait.js`, `docker/readiness.js` | Polls the same readiness evaluation with bounded checks; default timeout is 120 seconds. |
 | `print` | `commands/print.js` | Prints the generated default Compose YAML without starting anything. |
 | `pull`, `build` | `commands/pull.js`, `commands/build.js` | Pull or build all configured services. |
 | `init` | `commands/init.js` | Runs Composer `create-project` in the selected container. |
