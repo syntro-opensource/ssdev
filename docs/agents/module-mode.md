@@ -11,6 +11,8 @@
 - Fresh initialization runs Composer in a named `project` child of a temporary directory inside the managed volume, then moves all files, including dotfiles, into the root. The active `.ssdev-provision.lock` is never removed or replaced, and Composer never receives a non-empty target.
 - Host and agent provisioning share the `.ssdev-provision.lock` `flock()` around initialization, updates, and permission preparation. The lock is released in `finally` or by process termination and is never held for the whole agent session.
 - The agent receives read-only mounts of the current PHP provisioner, configuration helper, and updater. This keeps provisioning compatible with the installed ssdev version instead of relying on a mutable image tag.
+- The `ssdev` proxy itself is baked into the shared agent base image at `/usr/local/bin/ssdev`; it is not live bind-mounted like those provisioning helpers. Proxy changes therefore require rebuilding and republishing the base and derived agent images. The updater still uses the live-mounted implementation.
+- The proxy accepts no additional `update-module-deps` arguments. Configuration comes from the module manifest and the environment captured at agent launch; host CLI options are not parsed by the proxy.
 - `exec`, `print`, `pull`, `build`, and `down` do not provision the module instance.
 
 ## Storage and mounts

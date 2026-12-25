@@ -1,5 +1,6 @@
 /* eslint-env jest */
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
+const { once } = require('events');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -30,6 +31,17 @@ process.stdout.write('child stdout' + input);
 process.stderr.write('child stderr');
 if (process.env.SSDEV_TEST_SIGNAL) process.kill(process.pid, process.env.SSDEV_TEST_SIGNAL);
 process.exit(Number(process.env.SSDEV_TEST_EXIT || 0));
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'sleeper'), `#!/usr/bin/env node
+const fs = require('fs');
+['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) => {
+  process.on(signal, () => {
+    fs.writeFileSync(process.env.SSDEV_TEST_EXIT_FILE, signal);
+    process.exit(0);
+  });
+});
+fs.writeFileSync(process.env.SSDEV_TEST_PID_FILE, String(process.pid));
+setInterval(() => {}, 1000);
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'ssdev-update-module-deps'), `#!/usr/bin/env node
 const fs = require('fs');
@@ -64,8 +76,8 @@ process.exit(Number(process.env.SSDEV_TEST_UPDATE_EXIT || 0));
   };
 }
 
-function run(fixtureData, args, options = {}) {
-  return spawnSync(process.execPath, [command, ...args], {
+function runWithProxy(proxyCommand, fixtureData, args, options = {}) {
+  return spawnSync(process.execPath, [proxyCommand, ...args], {
     cwd: fixtureData.callerDir,
     env: fixtureData.env,
     encoding: 'utf8',
@@ -73,8 +85,39 @@ function run(fixtureData, args, options = {}) {
   });
 }
 
+function run(fixtureData, args, options = {}) {
+  return runWithProxy(command, fixtureData, args, options);
+}
+
+function installedProxy(fixtureData) {
+  const proxyCommand = path.join(fixtureData.directory, 'ssdev.js');
+  const localUpdater = path.join(fixtureData.directory, 'ssdev-update-module-deps');
+  fs.copyFileSync(command, proxyCommand);
+  fs.copyFileSync(path.join(fixtureData.directory, 'bin', 'ssdev-update-module-deps'), localUpdater);
+  fs.chmodSync(localUpdater, 0o755);
+  return proxyCommand;
+}
+
 function recorded(fixtureData) {
   return JSON.parse(fs.readFileSync(fixtureData.record, 'utf8'));
+}
+
+function killProcess(pid, signal) {
+  try {
+    process.kill(pid, signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
+function waitFor(predicate, message, timeout = 2000) {
+  const deadline = Date.now() + timeout;
+  function check() {
+    if (predicate()) return Promise.resolve();
+    if (Date.now() >= deadline) return Promise.reject(new Error(message));
+    return new Promise((resolve) => { setTimeout(resolve, 20); }).then(check);
+  }
+  return check();
 }
 
 function runFromShell(fixtureData, args) {
@@ -104,12 +147,12 @@ afterEach(() => {
 test.each(['project', 'module'])('executes locally in the application directory in %s mode', (mode) => {
   const fixtureData = fixture(mode);
   const result = run(fixtureData, [
-    'run', '--', 'record', 'argument with spaces', ';$HOME', '*', '"quoted"',
+    'run', '--', 'record', 'argument with spaces', ';$HOME', '*', '"quoted"', '--',
   ]);
 
   expect(result.status).toBe(0);
   expect(recorded(fixtureData)).toEqual({
-    args: ['argument with spaces', ';$HOME', '*', '"quoted"'],
+    args: ['argument with spaces', ';$HOME', '*', '"quoted"', '--'],
     cwd: fixtureData.appDir,
     input: '',
     value: 'value with spaces',
@@ -157,6 +200,32 @@ test('propagates the executed command signal', () => {
   expect(result.status).toBeNull();
 });
 
+test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('forwards %s sent to the proxy to the child', async (signal) => {
+  const fixtureData = fixture();
+  const pidFile = path.join(fixtureData.directory, 'child.pid');
+  const exitFile = path.join(fixtureData.directory, 'child-exit');
+  fixtureData.env.SSDEV_TEST_PID_FILE = pidFile;
+  fixtureData.env.SSDEV_TEST_EXIT_FILE = exitFile;
+  const proxy = spawn(process.execPath, [command, 'exec', '--', 'sleeper'], {
+    cwd: fixtureData.callerDir,
+    env: fixtureData.env,
+    stdio: 'ignore',
+  });
+  const exited = once(proxy, 'exit');
+  let childPid;
+  try {
+    await waitFor(() => fs.existsSync(pidFile), 'child did not start');
+    childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    proxy.kill(signal);
+    await exited;
+    await waitFor(() => fs.existsSync(exitFile), `child did not receive ${signal}`, 1000);
+    expect(fs.readFileSync(exitFile, 'utf8')).toBe(signal);
+  } finally {
+    if (childPid) killProcess(childPid, 'SIGKILL');
+    if (proxy.exitCode === null && proxy.signalCode === null) proxy.kill('SIGKILL');
+  }
+});
+
 test('reports commands that cannot be found', () => {
   const fixtureData = fixture();
   const result = run(fixtureData, ['exec', '--', 'ssdev-command-that-does-not-exist']);
@@ -165,16 +234,84 @@ test('reports commands that cannot be found', () => {
   expect(result.stderr).toContain('could not execute');
 });
 
+test('returns 126 for a non-executable command', () => {
+  const fixtureData = fixture();
+  fs.writeFileSync(path.join(fixtureData.appDir, 'not-executable'), '');
+  const result = run(fixtureData, ['exec', '--', './not-executable']);
+
+  expect(result.status).toBe(126);
+  expect(result.stderr).toContain('could not execute');
+});
+
+test('resolves relative commands from SSDEV_APP_DIR', () => {
+  const fixtureData = fixture();
+  const binDir = path.join(fixtureData.appDir, 'vendor', 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(path.join(binDir, 'phpunit'), [
+    '#!/bin/sh',
+    'test "$PWD" = "$SSDEV_APP_DIR"',
+  ].join('\n'), { mode: 0o755 });
+  const result = run(fixtureData, ['exec', '--', 'vendor/bin/phpunit']);
+
+  expect(result.status).toBe(0);
+});
+
+test('allows option-like command names after the separator', () => {
+  const fixtureData = fixture();
+  fs.writeFileSync(path.join(fixtureData.directory, 'bin', '--help'), '#!/bin/sh\nexit 0\n', {
+    mode: 0o755,
+  });
+  const result = run(fixtureData, ['run', '--', '--help']);
+
+  expect(result.status).toBe(0);
+});
+
 test('delegates module dependency updates to the existing command', () => {
   const fixtureData = fixture('module');
   fixtureData.env.SSDEV_TEST_UPDATE_EXIT = '17';
-  const result = run(fixtureData, ['update-module-deps']);
+  const result = runWithProxy(installedProxy(fixtureData), fixtureData, ['update-module-deps']);
   const invocation = JSON.parse(fs.readFileSync(fixtureData.updateRecord, 'utf8'));
 
   expect(result.status).toBe(17);
   expect(result.stdout).toBe('updater stdout');
   expect(result.stderr).toBe('updater stderr');
   expect(invocation).toEqual({ args: [], cwd: fixtureData.moduleDir, mode: 'module' });
+});
+
+test('delegates updates from a different caller directory', () => {
+  const fixtureData = fixture('module');
+  const result = runWithProxy(installedProxy(fixtureData), fixtureData, ['update-module-deps'], {
+    cwd: fixtureData.appDir,
+  });
+  const invocation = JSON.parse(fs.readFileSync(fixtureData.updateRecord, 'utf8'));
+
+  expect(result.status).toBe(0);
+  expect(invocation.cwd).toBe(fixtureData.appDir);
+});
+
+test('uses the updater beside the installed proxy instead of PATH', () => {
+  const fixtureData = fixture('module');
+  const proxyCommand = installedProxy(fixtureData);
+  fixtureData.env.PATH = [
+    path.dirname(process.execPath), '/usr/bin', '/bin',
+  ].join(path.delimiter);
+  const result = runWithProxy(proxyCommand, fixtureData, ['update-module-deps']);
+
+  expect(result.status).toBe(0);
+  expect(fs.existsSync(fixtureData.updateRecord)).toBe(true);
+});
+
+test.each([
+  { mode: 'module', marker: '0', message: 'SSDEV_MODULE_MODE' },
+  { mode: 'project', marker: '1', message: 'only available in module mode' },
+])('rejects drifted module environment: $mode/$marker', ({ mode, marker, message }) => {
+  const fixtureData = fixture(mode);
+  fixtureData.env.SSDEV_MODULE_MODE = marker;
+  const result = run(fixtureData, ['update-module-deps']);
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(message);
+  expect(fs.existsSync(fixtureData.updateRecord)).toBe(false);
 });
 
 test('rejects module dependency updates in project mode', () => {
@@ -193,6 +330,15 @@ test('prints only the internal application URL', () => {
   expect(result.status).toBe(0);
   expect(result.stdout).toBe('http://host\n');
   expect(result.stderr).toBe('');
+});
+
+test('preserves a module URL with a port and path', () => {
+  const fixtureData = fixture('module');
+  fixtureData.env.SSDEV_APP_URL = 'http://host:8080/base';
+  const result = run(fixtureData, ['url']);
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe('http://host:8080/base\n');
 });
 
 test.each([
@@ -216,6 +362,18 @@ test('rejects execution in another service', () => {
 
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("the service 'database' is not available");
+
+  const withoutSeparator = run(fixtureData, ['exec', 'database', 'mysql']);
+  expect(withoutSeparator.status).toBe(1);
+  expect(withoutSeparator.stderr).toContain("the service 'database' is not available");
+});
+
+test('reports a repeated host alias as a missing separator', () => {
+  const fixtureData = fixture();
+  const result = run(fixtureData, ['run', 'host', 'host', '--', 'true']);
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("expected '--' immediately after the host alias");
 });
 
 test.each([
@@ -224,6 +382,8 @@ test.each([
   { args: ['exec', '--'] },
   { args: ['run', 'host'] },
   { args: ['url', 'extra'] },
+  { args: ['--help', 'extra'] },
+  { args: ['help', 'extra'] },
   { args: ['update-module-deps', 'extra'] },
 ])('rejects missing or invalid arguments: $args', ({ args }) => {
   const fixtureData = fixture();
@@ -248,6 +408,12 @@ test('rejects invalid execution configuration', () => {
   const result = run(fixtureData, ['exec', '--', 'record']);
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('SSDEV_MODE');
+  expect(run(fixtureData, ['url']).status).toBe(1);
+  expect(run(fixtureData, ['--help']).status).toBe(1);
+
+  delete fixtureData.env.SSDEV_MODE;
+  expect(run(fixtureData, ['url']).status).toBe(1);
+  expect(run(fixtureData, ['--help']).status).toBe(1);
 });
 
 test('rejects missing or malformed application URLs', () => {

@@ -139,7 +139,7 @@ socket access and does not provision environments or install dependencies.
 | `ssdev exec host -- <command>` | Same as `exec`; `host` is only an alias. |
 | `ssdev update-module-deps` | Delegate to `ssdev-update-module-deps` in module mode. |
 | `ssdev url` | Print `SSDEV_APP_URL` for internal access. |
-| `ssdev --help` | Show the supported subset and execution context. |
+| `ssdev --help` / `ssdev help` | Show the supported subset and execution context. |
 
 For example:
 
@@ -151,16 +151,26 @@ ssdev update-module-deps
 curl "$(ssdev url)"
 ```
 
+The application’s `vendor/bin` directory is already on `PATH` in these images,
+so the `phpstan` example needs no absolute path. The proxy’s
+`update-module-deps` form accepts no additional arguments. It delegates to the
+existing updater, which uses the module manifest and configuration captured at
+agent launch; host-side global options are not parsed inside the container.
+
 `run` and `exec` invoke the executable directly without reconstructing a shell
 command string. Arguments, environment variables, standard input, output, error,
-exit statuses, and signals are preserved. Commands run as the existing
-non-root agent user, and the caller's working directory is unchanged. In module
+exit statuses, and signals are preserved, including TTYs. `SIGINT`, `SIGTERM`,
+and `SIGHUP` sent to the proxy are forwarded to the executed command. Commands
+run as the existing non-root agent user, and the caller's working directory is
+unchanged. In module
 mode the caller remains in `/workspace/module`, while proxy commands execute in
 `/var/www/html`; project mode uses `/var/www/html` for both. Module dependency
 updates are unsupported in project mode and return an error. Lifecycle and
 infrastructure commands such as `up`, `serve`, `down`, `build`, and `pull`, and
-services other than the `host` alias, are rejected. Use the host-side CLI from
-the host machine for those operations.
+services other than the `host` alias, are rejected. Other host-side commands,
+including `agent`, `init`, `print`, `ports`, `status`, and `wait`, are
+intentionally outside the proxy subset. Use the host-side CLI from the host
+machine for those operations.
 
 Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
 one explicitly or `--no-tty` to disable it; native agent arguments do not force

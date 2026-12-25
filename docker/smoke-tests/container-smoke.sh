@@ -219,7 +219,7 @@ zip -v >/dev/null
 unzip -v >/dev/null
 test -x /usr/local/bin/ssdev
 node --check /usr/local/bin/ssdev
-ssdev --help | grep -F 'current agent container' >/dev/null
+SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps
 node --check /usr/local/bin/ssdev-update-module-deps
 test -f /opt/ssdev/moduleProvisioning.php
@@ -229,6 +229,7 @@ composer --version >/dev/null
 EOF
   check_tool_discovery "$platform" "$image"
   check_proxy "$platform" "$image"
+  check_proxy_tty "$platform" "$image"
   run_container --rm --platform "$platform" \
     -v "$script_dir/browser-smoke.js:/tmp/ssdev-browser-smoke.js:ro" \
     --entrypoint bash "$image" -c \
@@ -239,6 +240,7 @@ check_proxy() {
   local platform=$1 image=$2
   run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
 set -eu
+test "$(id -u)" = 1000
 export SSDEV_MODE=project
 export SSDEV_PROJECT_DIR=/tmp/ssdev-proxy-app
 export SSDEV_APP_DIR=/tmp/ssdev-proxy-app
@@ -285,6 +287,16 @@ ssdev exec -- sh -c 'test "$PWD" = "$SSDEV_APP_DIR"'
 test "$PWD" = "$before"
 test ! -S /var/run/docker.sock
 EOF
+}
+
+check_proxy_tty() {
+  local platform=$1 image=$2
+  run_container --rm -t --platform "$platform" --entrypoint bash "$image" -c \
+    "set -eu
+     test -t 0
+     test -t 1
+     export SSDEV_MODE=project SSDEV_APP_DIR=/tmp
+     ssdev exec -- sh -c 'test -t 0 && test -t 1 && test \"\$PWD\" = \"\$SSDEV_APP_DIR\"'"
 }
 
 check_config() {
