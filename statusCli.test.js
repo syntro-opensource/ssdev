@@ -1,6 +1,8 @@
 /* eslint-env jest */
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
+const http = require('http');
+const net = require('net');
 const os = require('os');
 const path = require('path');
 const agentProjectName = require('./docker/agentProjectName');
@@ -27,25 +29,77 @@ function run(args, context) {
   });
 }
 
-function readyDockerSource(project) {
+function runAsync(args, context, timeout = 3000) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, ...args], {
+      cwd: context.directory,
+      env: context.env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error('CLI did not exit within the test bound'));
+    }, timeout);
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      resolve({ status, stdout, stderr });
+    });
+  });
+}
+
+function listen(server) {
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+}
+
+function close(server) {
+  return new Promise((resolve) => {
+    server.close(resolve);
+  });
+}
+
+function readyDockerSource(
+  project,
+  execSource = "console.log('ready'); process.exit(0);",
+  hostPorts = {},
+  states = {},
+) {
+  const hostState = states.host || 'running';
+  const databaseState = states.database || 'running';
   return `
 const args = process.argv.slice(2);
 const directory = process.cwd();
+const hostPorts = ${JSON.stringify(hostPorts)};
+const hostState = ${JSON.stringify(hostState)};
+const databaseState = ${JSON.stringify(databaseState)};
 if (args[0] === 'ps') {
   if (args.some((argument) => argument.includes('com.syntro.ssdev.instance'))) {
     console.log('${project}\\thost\\t${project}\\t' + directory + '\\tuser\\tproject');
   } else if (args.some((argument) => argument.includes('{{.State}}'))) {
-    console.log('host-id\\thost\\trunning\\t' + directory);
-    console.log('database-id\\tdatabase\\trunning\\t' + directory);
+    console.log('host-id\\thost\\t' + hostState + '\\t' + directory);
+    console.log('database-id\\tdatabase\\t' + databaseState + '\\t' + directory);
   } else {
     const filter = args.find((argument) => argument.startsWith('label=com.docker.compose.service='));
     const service = filter ? filter.slice('label=com.docker.compose.service='.length) : 'host';
     console.log(service + '-id\\t' + directory);
   }
 } else if (args[0] === 'inspect') {
-  if (args.includes('{{json .State}}')) console.log('{"Status":"running"}\\n{"Status":"running"}');
-  else console.log('{}');
-} else if (args[0] === 'exec') process.exit(0);
+  if (args.includes('{{json .State}}')) console.log(JSON.stringify({ Status: hostState }) + '\\n' + JSON.stringify({ Status: databaseState }));
+  else console.log(JSON.stringify(args.includes('host-id') ? hostPorts : {}));
+} else if (args[0] === 'exec') { ${execSource} }
 else process.exit(97);
 `;
 }
@@ -99,6 +153,21 @@ test('wait bounds a hanging Docker check by its deadline', () => {
   }
 });
 
+test('status --json propagates unexpected Docker exec failures', () => {
+  const context = fixture((directory) => readyDockerSource(
+    agentProjectName(directory),
+    "console.error('failed to connect to the docker API: connection refused'); process.exit(1);",
+  ));
+  try {
+    const result = run(['status', '--json'], context);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('failed to connect to the docker API');
+  } finally {
+    fs.rmSync(context.directory, { recursive: true, force: true });
+  }
+});
+
 test('wait succeeds and status prefers stored instance settings', () => {
   const context = fixture((directory) => readyDockerSource(agentProjectName(directory)));
   try {
@@ -106,6 +175,8 @@ test('wait succeeds and status prefers stored instance settings', () => {
     expect(waiting.status).toBe(0);
     expect(waiting.stdout).toBe('');
     expect(waiting.stderr).toBe('');
+    const immediate = run(['wait', '--timeout', '0'], context);
+    expect(immediate.status).toBe(0);
 
     const result = run(['status', '--json', '--mode', 'module'], context);
     expect(result.status).toBe(0);
@@ -113,6 +184,84 @@ test('wait succeeds and status prefers stored instance settings', () => {
       state: 'running', mode: 'project', agentMode: false, ready: true,
     });
   } finally {
+    fs.rmSync(context.directory, { recursive: true, force: true });
+  }
+});
+
+test('wait exits after a continuously streaming HTTP response', async () => {
+  let response;
+  let interval;
+  const server = http.createServer((request, outgoing) => {
+    response = outgoing;
+    outgoing.writeHead(200, { 'Content-Type': 'text/plain' });
+    outgoing.write('chunk');
+    interval = setInterval(() => outgoing.write('chunk'), 10);
+  });
+  await listen(server);
+  const { port } = server.address();
+  const context = fixture((directory) => readyDockerSource(
+    agentProjectName(directory),
+    undefined,
+    { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: String(port) }] },
+  ));
+  try {
+    const started = Date.now();
+    const result = await runAsync(['wait', '--timeout', '1'], context, 2000);
+    expect(result.status).toBe(0);
+    expect(Date.now() - started).toBeLessThan(2000);
+  } finally {
+    clearInterval(interval);
+    if (response) response.destroy();
+    await close(server);
+    fs.rmSync(context.directory, { recursive: true, force: true });
+  }
+});
+
+test.each(['host', 'database'])('wait exits promptly for a failed %s service', (failed) => {
+  const states = failed === 'host' ? { host: 'exited' } : { database: 'exited' };
+  const context = fixture((directory) => readyDockerSource(
+    agentProjectName(directory),
+    undefined,
+    {},
+    states,
+  ));
+  try {
+    const started = Date.now();
+    const result = run(['wait', '--timeout', '10'], context);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(failed);
+    expect(Date.now() - started).toBeLessThan(3000);
+  } finally {
+    fs.rmSync(context.directory, { recursive: true, force: true });
+  }
+});
+
+test('wait enforces its deadline for slow HTTP headers', async () => {
+  const sockets = new Set();
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    socket.write('HTTP/1.1 200 OK\r\n');
+    const interval = setInterval(() => socket.write('X-Slow: yes\r\n'), 10);
+    socket.on('close', () => clearInterval(interval));
+  });
+  await listen(server);
+  const { port } = server.address();
+  const context = fixture((directory) => readyDockerSource(
+    agentProjectName(directory),
+    undefined,
+    { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: String(port) }] },
+  ));
+  try {
+    const started = Date.now();
+    const result = await runAsync(['wait', '--timeout', '0.2'], context, 2000);
+    expect(result.status).toBe(2);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(result.stderr).toContain('Timed out');
+  } finally {
+    sockets.forEach((socket) => socket.destroy());
+    await close(server);
     fs.rmSync(context.directory, { recursive: true, force: true });
   }
 });

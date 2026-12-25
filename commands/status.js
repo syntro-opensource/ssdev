@@ -11,6 +11,7 @@ function formatStatus(status) {
     `URL: ${status.url || 'not published'}`,
     `Checks: ${Object.entries(status.checks).map(([name, value]) => `${name}=${value}`).join(', ')}`,
   ];
+  if (status.failedServices.length) lines.push(`Failed services: ${status.failedServices.join(', ')}`);
   if (status.pending.length) lines.push(`Waiting for: ${status.pending.join(', ')}`);
   return lines.join('\n');
 }

@@ -2,12 +2,13 @@
 const childProcess = require('child_process');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 
 jest.mock('child_process', () => ({ execFile: jest.fn() }));
 
 const {
   inspectEnvironment, waitForEnvironment, validateTimeout, terminalError,
-  probeHttp, PROVISIONING_PROBE,
+  probeHttp, PROVISIONING_PROBE, selectContainers, failedServices, lifecycleState,
 } = require('./readiness');
 const agentProjectName = require('./agentProjectName');
 
@@ -79,12 +80,12 @@ function mockEnvironment(options = {}) {
         } else callbackResult(callback, 'ready');
       } else if (script.includes('fsockopen("database"')) {
         databaseAttempts += 1;
-        if (databaseAttempts <= (options.databaseFailures || 0)) callbackFailure(callback);
-        else callbackResult(callback);
+        if (databaseAttempts <= (options.databaseFailures || 0)) callbackFailure(callback, 'unavailable');
+        else callbackResult(callback, 'ready');
       } else {
         webAttempts += 1;
-        if (webAttempts <= (options.webFailures || 0)) callbackFailure(callback);
-        else callbackResult(callback);
+        if (webAttempts <= (options.webFailures || 0)) callbackFailure(callback, 'unavailable');
+        else callbackResult(callback, 'ready');
       }
       return;
     }
@@ -150,7 +151,36 @@ test('distinguishes starting and stopped instances from readiness', async () => 
 
   childProcess.execFile.mockReset();
   mockEnvironment({ hostState: 'exited', databaseState: 'exited' });
-  await expect(inspectEnvironment()).resolves.toMatchObject({ state: 'stopped', ready: false, url: null });
+  await expect(inspectEnvironment()).resolves.toMatchObject({
+    state: 'stopped', ready: false, url: null, failedServices: [],
+  });
+});
+
+test.each([
+  ['host', 'exited', 'running'],
+  ['database', 'running', 'exited'],
+])('detects a failed %s service while the other is running', async (failed, hostState, databaseState) => {
+  mockEnvironment({ hostState, databaseState });
+
+  const status = await inspectEnvironment();
+
+  expect(status).toMatchObject({ state: 'failed', ready: false, failedServices: [failed] });
+  expect(terminalError(status).message).toContain(failed);
+  expect(childProcess.execFile.mock.calls.some(([, args]) => args[0] === 'exec')).toBe(false);
+});
+
+test('ignores stopped containers when active replacements or restarts exist', () => {
+  const selected = selectContainers([
+    ['old-host', 'host', 'exited'],
+    ['new-host', 'host', 'running'],
+    ['old-database', 'database', 'exited'],
+    ['restarting-database', 'database', 'restarting'],
+  ]);
+
+  expect(selected.host[0]).toBe('new-host');
+  expect(selected.database[0]).toBe('restarting-database');
+  expect(failedServices(selected)).toEqual([]);
+  expect(lifecycleState(selected)).toBe('starting');
 });
 
 test('reports unhealthy containers without changing lifecycle state', async () => {
@@ -249,6 +279,71 @@ test('probeHttp treats any valid HTTP status as reachable', async () => {
   }
 });
 
+test('probeHttp enforces an absolute deadline for slow headers', async () => {
+  const sockets = new Set();
+  const server = net.createServer((socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+    socket.write('HTTP/1.1 200 OK\r\n');
+    const interval = setInterval(() => socket.write('X-Slow: yes\r\n'), 10);
+    socket.on('close', () => clearInterval(interval));
+  });
+  await listen(server);
+  let timer;
+  try {
+    const pending = new Promise((resolve) => {
+      timer = setTimeout(() => resolve('pending'), 300);
+    });
+    const result = await Promise.race([
+      probeHttp(`http://127.0.0.1:${server.address().port}`, { timeout: 80 }),
+      pending,
+    ]);
+    expect(result).toBe(false);
+  } finally {
+    clearTimeout(timer);
+    sockets.forEach((socket) => socket.destroy());
+    await close(server);
+  }
+});
+
+test('probeHttp closes a continuously streaming response after headers', async () => {
+  let response;
+  let interval;
+  let closed = false;
+  let markClosed;
+  let timer;
+  const closedPromise = new Promise((resolve) => {
+    markClosed = resolve;
+  });
+  const server = http.createServer((request, outgoing) => {
+    response = outgoing;
+    outgoing.writeHead(200, { 'Content-Type': 'text/plain' });
+    outgoing.write('chunk');
+    interval = setInterval(() => outgoing.write('chunk'), 10);
+    outgoing.on('close', () => {
+      closed = true;
+      clearInterval(interval);
+      markClosed();
+    });
+  });
+  await listen(server);
+  try {
+    await expect(probeHttp(`http://127.0.0.1:${server.address().port}`, { timeout: 500 }))
+      .resolves.toBe(true);
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), 200);
+    });
+    await Promise.race([closedPromise, timeout]);
+    clearTimeout(timer);
+    expect(closed).toBe(true);
+  } finally {
+    clearTimeout(timer);
+    clearInterval(interval);
+    if (response) response.destroy();
+    await close(server);
+  }
+});
+
 function makeStatus(overrides = {}) {
   return {
     instance: project,
@@ -257,6 +352,7 @@ function makeStatus(overrides = {}) {
     agentMode: false,
     ready: true,
     url: null,
+    failedServices: [],
     checks: {
       containers: 'ready',
       health: 'ready',
@@ -299,6 +395,17 @@ test('wait validates timeouts and reports bounded timeout exit status', async ()
   await expect(waitForEnvironment({ timeout: 0 }, {
     inspectEnvironment: async () => makeStatus({ state: 'starting', ready: false, pending: ['containers'] }),
   })).rejects.toMatchObject({ exitCode: 2, message: /Timed out after 0 seconds/ });
+});
+
+test('wait names a failed required service instead of timing out', async () => {
+  await expect(waitForEnvironment({ timeout: 0 }, {
+    inspectEnvironment: async () => makeStatus({
+      state: 'failed',
+      ready: false,
+      failedServices: ['database'],
+      pending: ['containers'],
+    }),
+  })).rejects.toMatchObject({ exitCode: 1, message: /database/ });
 });
 
 test('wait fails promptly for absent and stopped environments', async () => {

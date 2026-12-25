@@ -7,6 +7,7 @@ const {
 const REQUIRED_SERVICES = ['host', 'database'];
 const DEFAULT_CHECK_TIMEOUT = 2000;
 const STOPPED_STATES = new Set(['exited', 'dead']);
+const ACTIVE_STATES = new Set(['running', 'restarting', 'created', 'paused', 'removing']);
 const CHECK_LABELS = {
   containers: 'containers',
   health: 'health checks',
@@ -23,6 +24,7 @@ function absentStatus(args = {}) {
     agentMode: Boolean(args.agent),
     ready: false,
     url: null,
+    failedServices: [],
     checks: {
       containers: 'absent',
       health: 'unknown',
@@ -39,7 +41,7 @@ function pendingChecks(checks) {
     .filter((name) => !['ready', 'not-applicable'].includes(checks[name]));
 }
 
-function makeStatus(instance, state, checks, url, args = {}) {
+function makeStatus(instance, state, checks, url, args = {}, failedServicesList = []) {
   const ready = state === 'running' && Object.values(checks)
     .every((value) => ['ready', 'not-applicable'].includes(value));
   const mode = instance.mode || args.mode;
@@ -50,6 +52,7 @@ function makeStatus(instance, state, checks, url, args = {}) {
     agentMode: Boolean(instance.agent),
     ready,
     url,
+    failedServices: failedServicesList,
     checks,
     pending: pendingChecks(checks),
   };
@@ -82,8 +85,9 @@ function selectContainers(rows) {
   const selected = {};
   REQUIRED_SERVICES.forEach((service) => {
     const matches = rows.filter(([, name]) => name === service);
-    // A replaced container can leave an old stopped container beside the active one.
-    selected[service] = matches.find(([, , state]) => state === 'running') || matches[0];
+    // Prefer an active replacement over an old stopped container.
+    selected[service] = matches.find(([, , state]) => state === 'running')
+      || matches.find(([, , state]) => ACTIVE_STATES.has(state)) || matches[0];
   });
   return selected;
 }
@@ -98,12 +102,20 @@ async function inspectStates(containers, options) {
 }
 
 function lifecycleState(containers) {
-  const known = REQUIRED_SERVICES.map((service) => containers[service]).filter(Boolean);
-  if (!known.length) return 'starting';
+  const fullyStopped = REQUIRED_SERVICES.every((service) => containers[service]
+    && STOPPED_STATES.has(containers[service][2]));
+  if (fullyStopped) return 'stopped';
   if (REQUIRED_SERVICES.every((service) => containers[service]
     && containers[service][2] === 'running')) return 'running';
-  if (known.every((container) => STOPPED_STATES.has(container[2]))) return 'stopped';
-  return 'starting';
+  const failed = REQUIRED_SERVICES.some((service) => containers[service]
+    && STOPPED_STATES.has(containers[service][2]));
+  return failed ? 'failed' : 'starting';
+}
+
+function failedServices(containers) {
+  if (lifecycleState(containers) === 'stopped') return [];
+  return REQUIRED_SERVICES.filter((service) => containers[service]
+    && STOPPED_STATES.has(containers[service][2]));
 }
 
 function healthState(containers, states, state) {
@@ -152,69 +164,106 @@ function probeHttp(url, options) {
   if (!timeout) return Promise.resolve(false);
   return new Promise((resolve) => {
     let settled = false;
-    const done = (reachable) => {
+    let timer;
+    let request;
+    const done = (reachable, response) => {
       if (settled) return;
       settled = true;
+      if (timer) clearTimeout(timer);
+      if (response) response.destroy();
+      if (request) request.destroy();
       resolve(reachable);
     };
-    const request = http.request(url, { method: 'GET', agent: false }, (response) => {
-      response.resume();
-      // Any valid HTTP response proves that the webserver is reachable.
-      done(true);
-    });
-    request.on('error', () => done(false));
-    request.setTimeout(timeout, () => {
-      request.destroy();
+    // This timer covers connection setup and headers, not just socket inactivity.
+    timer = setTimeout(() => done(false), timeout);
+    try {
+      request = http.request(url, { method: 'GET', agent: false }, (response) => {
+        // Any valid response headers prove reachability; do not consume the body.
+        done(true, response);
+      });
+      request.on('error', () => done(false));
+      request.end();
+    } catch (error) {
       done(false);
-    });
-    request.end();
+    }
   });
 }
 
-function isDockerQueryError(error) {
-  if (['ENOENT', 'EACCES'].includes(error.code)) return true;
-  const message = `${error.message || ''} ${error.stderr || ''}`;
-  return /Cannot connect to the Docker daemon|docker daemon is not running|docker: command not found|permission denied|Error response from daemon|unable to configure the Docker daemon/i.test(message);
+function probeResult(output) {
+  return (output || '').trim();
+}
+
+function probeError(error, result) {
+  const diagnostics = (error.stderr || '').trim();
+  const originalMessage = error.message || '';
+  const message = diagnostics && !originalMessage.includes(diagnostics)
+    ? `${originalMessage}\n${diagnostics}` : originalMessage;
+  const fallback = `Readiness probe failed${result ? `: ${result}` : '.'}`;
+  const finalMessage = !message || message === 'probe failed' ? fallback : message;
+  return Object.assign(new Error(finalMessage), {
+    code: error.code,
+    stdout: error.stdout,
+    stderr: error.stderr,
+    exitCode: error.exitCode,
+  });
 }
 
 async function probeDocker(args, options) {
+  let output;
   try {
-    await docker(args, options);
-    return 'ready';
+    output = await docker(args, options);
   } catch (error) {
-    if (isDockerQueryError(error)) throw error;
-    return 'pending';
+    const result = probeResult(error.stdout);
+    if (['pending', 'unavailable'].includes(result)) return 'pending';
+    throw probeError(error, result);
   }
+  const result = probeResult(output);
+  if (result === 'ready') return 'ready';
+  if (['pending', 'unavailable'].includes(result)) return 'pending';
+  throw new Error(`Readiness probe returned an unexpected result${result ? `: ${result}` : '.'}`);
 }
 
 function httpProbe(port) {
   return `$socket = @fsockopen("127.0.0.1", ${port}, $errorNumber, $errorMessage, 1);`
-    + ' if (!$socket) { exit(1); }'
-    + ' fwrite($socket, "GET / HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n");'
-    + ' $line = fgets($socket); fclose($socket);'
-    + ' exit($line && strpos($line, "HTTP/") === 0 ? 0 : 2);';
+    + ' if (!$socket) { echo "unavailable"; exit(1); }'
+    + ' @fwrite($socket, "GET / HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n");'
+    + ' $line = @fgets($socket); fclose($socket);'
+    + ' if ($line && strpos($line, "HTTP/") === 0) { echo "ready"; exit(0); }'
+    + ' echo "unavailable"; exit(1);';
 }
 
 function databaseProbe(port) {
   return `$socket = @fsockopen("database", ${port}, $errorNumber, $errorMessage, 1);`
-    + ' if (!$socket) { exit(1); } fclose($socket);';
+    + ' if (!$socket) { echo "unavailable"; exit(1); }'
+    + ' fclose($socket); echo "ready";';
 }
 
 const PROVISIONING_PROBE = '$root = "/var/www/html";'
-  + '$required = [".ssdev-initialized", "composer.json", "vendor/autoload.php"];'
-  + '$missing = array_values(array_filter($required, function ($file) use ($root) { return !is_file($root . "/" . $file); }));'
-  + 'if ($missing) { echo is_file($root . "/.ssdev-initialized") ? "incomplete" : "pending"; exit(1); }'
-  + 'echo "ready";';
+  + '$lockPath = $root . "/.ssdev-provision.lock"; $lock = null;'
+  + 'if (is_file($lockPath)) { $lock = @fopen($lockPath, "r");'
+  + ' if ($lock === false) { echo "error"; exit(3); }'
+  + ' if (!flock($lock, LOCK_SH | LOCK_NB)) { fclose($lock); echo "pending"; exit(1); } }'
+  + '$result = "ready"; $exitCode = 0;'
+  + 'try { $required = [".ssdev-initialized", ".ssdev-base-composer.json", "composer.json", "vendor/autoload.php"];'
+  + ' $missing = array_values(array_filter($required, function ($file) use ($root) { return !is_file($root . "/" . $file); }));'
+  + ' if ($missing) { $result = is_file($root . "/.ssdev-initialized") ? "incomplete" : "pending"; $exitCode = 1; }'
+  + '} finally { if (is_resource($lock)) { flock($lock, LOCK_UN); fclose($lock); } }'
+  + 'echo $result; exit($exitCode);';
 
 async function provisioningState(container, options) {
   if (!container) return 'pending';
+  let output;
   try {
-    await docker(['exec', container[0], 'php', '-r', PROVISIONING_PROBE], options);
-    return 'ready';
+    output = await docker(['exec', container[0], 'php', '-r', PROVISIONING_PROBE], options);
   } catch (error) {
-    if (isDockerQueryError(error)) throw error;
-    return (error.stdout || '').trim() === 'incomplete' ? 'incomplete' : 'pending';
+    const result = probeResult(error.stdout);
+    if (result === 'pending') return 'pending';
+    if (result === 'incomplete') return 'incomplete';
+    throw probeError(error, result);
   }
+  const result = probeResult(output);
+  if (['ready', 'pending', 'incomplete'].includes(result)) return result;
+  throw new Error(`Module provisioning probe returned an unexpected result${result ? `: ${result}` : '.'}`);
 }
 
 async function inspectEnvironment(args = {}, options = {}) {
@@ -227,6 +276,7 @@ async function inspectEnvironment(args = {}, options = {}) {
   const containers = selectContainers(rows);
   const states = await inspectStates(containers, dockerOptions);
   const state = lifecycleState(containers);
+  const failedServicesList = failedServices(containers);
   const mode = (instance.mode || args.mode) === 'module' ? 'module' : 'project';
   const { host, database } = containers;
   const hostRunning = Boolean(host && host[2] === 'running');
@@ -234,6 +284,7 @@ async function inspectEnvironment(args = {}, options = {}) {
   let containerCheck = 'pending';
   if (state === 'running') containerCheck = 'ready';
   else if (state === 'stopped') containerCheck = 'stopped';
+  else if (state === 'failed') containerCheck = 'failed';
   let provisioningCheck = 'not-applicable';
   if (mode === 'module') provisioningCheck = hostRunning ? 'pending' : 'unknown';
   const checks = {
@@ -254,6 +305,7 @@ async function inspectEnvironment(args = {}, options = {}) {
     } catch (error) {
       if (error.message !== 'No published TCP port found for the host service.') throw error;
     }
+    if (state === 'failed') return makeStatus(instance, state, checks, url, args, failedServicesList);
     if (url) {
       const reachable = await probeHttp(url, dockerOptions);
       checks.web = reachable ? 'ready' : 'unavailable';
@@ -271,23 +323,25 @@ async function inspectEnvironment(args = {}, options = {}) {
     if (mode === 'module') checks.provisioning = await provisioningState(host, dockerOptions);
   }
 
-  return makeStatus(instance, state, checks, url, args);
+  return makeStatus(instance, state, checks, url, args, failedServicesList);
 }
 
 function terminalError(status) {
+  let error = null;
   if (status.state === 'absent') {
-    return new Error('No ssdev environment found in this directory. Run ssdev up first.');
+    error = new Error('No ssdev environment found in this directory. Run ssdev up first.');
+  } else if (status.state === 'stopped') {
+    error = new Error('The ssdev environment is stopped. Run ssdev up before waiting for readiness.');
+  } else if (status.failedServices && status.failedServices.length) {
+    const label = status.failedServices.length === 1 ? 'service' : 'services';
+    error = new Error(`Required ${label} failed: ${status.failedServices.join(', ')}.`);
+  } else if (status.checks.health === 'unhealthy') {
+    error = new Error('The ssdev environment has unhealthy service containers.');
+  } else if (status.checks.provisioning === 'incomplete') {
+    error = new Error('Module provisioning is incomplete; inspect the host container logs before retrying.');
   }
-  if (status.state === 'stopped') {
-    return new Error('The ssdev environment is stopped. Run ssdev up before waiting for readiness.');
-  }
-  if (status.checks.health === 'unhealthy') {
-    return new Error('The ssdev environment has unhealthy service containers.');
-  }
-  if (status.checks.provisioning === 'incomplete') {
-    return new Error('Module provisioning is incomplete; inspect the host container logs before retrying.');
-  }
-  return null;
+  if (error) error.exitCode = 1;
+  return error;
 }
 
 function delay(milliseconds) {
@@ -306,11 +360,26 @@ function validateTimeout(value) {
   return timeout;
 }
 
+function timeoutError(timeout, status) {
+  const pending = status && status.pending
+    ? status.pending.map((name) => CHECK_LABELS[name] || name).join(', ') : 'environment';
+  const error = new Error(`Timed out after ${timeout} seconds; waiting for ${pending}.`);
+  error.exitCode = 2;
+  return error;
+}
+
 async function waitForEnvironment(args = {}, dependencies = {}) {
   const inspect = dependencies.inspectEnvironment || inspectEnvironment;
   const sleep = dependencies.delay || delay;
   const pollInterval = dependencies.pollInterval === undefined ? 1000 : dependencies.pollInterval;
   const timeout = validateTimeout(args.timeout === undefined ? 120 : args.timeout);
+  if (timeout === 0) {
+    const status = await inspect(args, { timeout: DEFAULT_CHECK_TIMEOUT });
+    if (status.ready) return status;
+    const terminal = terminalError(status);
+    if (terminal) throw terminal;
+    throw timeoutError(0, status);
+  }
   const deadline = Date.now() + timeout * 1000;
   let lastStatus;
 
@@ -338,11 +407,7 @@ async function waitForEnvironment(args = {}, dependencies = {}) {
   }
   /* eslint-enable no-constant-condition, no-await-in-loop, no-continue */
 
-  const pending = lastStatus
-    ? lastStatus.pending.map((name) => CHECK_LABELS[name] || name).join(', ') : 'environment';
-  const error = new Error(`Timed out after ${timeout} seconds; waiting for ${pending}.`);
-  error.exitCode = 2;
-  throw error;
+  throw timeoutError(timeout, lastStatus);
 }
 
 module.exports = {
@@ -352,6 +417,8 @@ module.exports = {
   terminalError,
   // Exported for focused tests of the probe and lifecycle rules.
   lifecycleState,
+  failedServices,
+  selectContainers,
   healthState,
   probeHttp,
   httpProbe,
