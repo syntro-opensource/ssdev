@@ -44,8 +44,8 @@ create it.
 
 Shared tools remain Node.js 24/npm, Python 3/pip/venv, `uv`/`uvx` 0.14.0,
 Playwright 1.66.1 with Chromium and Xvfb, GitHub CLI 2.108.0, Git, ripgrep, jq,
-make, curl/wget, OpenSSH client, zip/unzip, and the existing ssdev provisioning
-helpers. Node.js is installed from NodeSource on the inherited Debian base;
+make, curl/wget, OpenSSH client, zip/unzip, the existing ssdev provisioning
+helpers, and the container-internal `ssdev` command proxy. Node.js is installed from NodeSource on the inherited Debian base;
 distribution PHP packages are not installed, so the host's inherited PHP
 extension set remains authoritative. The pinned agent versions are Pi 1.11.0,
 Copilot CLI 1.0.129, and OpenCode 2.6.7. Credentials are supplied at runtime,

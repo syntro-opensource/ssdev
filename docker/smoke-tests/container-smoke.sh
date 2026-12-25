@@ -217,6 +217,9 @@ wget --version >/dev/null
 ssh -V >/dev/null 2>&1
 zip -v >/dev/null
 unzip -v >/dev/null
+test -x /usr/local/bin/ssdev
+node --check /usr/local/bin/ssdev
+ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps
 node --check /usr/local/bin/ssdev-update-module-deps
 test -f /opt/ssdev/moduleProvisioning.php
@@ -225,10 +228,63 @@ test ! -S /var/run/docker.sock
 composer --version >/dev/null
 EOF
   check_tool_discovery "$platform" "$image"
+  check_proxy "$platform" "$image"
   run_container --rm --platform "$platform" \
     -v "$script_dir/browser-smoke.js:/tmp/ssdev-browser-smoke.js:ro" \
     --entrypoint bash "$image" -c \
     'NODE_PATH="$(npm root -g)" node /tmp/ssdev-browser-smoke.js'
+}
+
+check_proxy() {
+  local platform=$1 image=$2
+  run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
+set -eu
+export SSDEV_MODE=project
+export SSDEV_PROJECT_DIR=/tmp/ssdev-proxy-app
+export SSDEV_APP_DIR=/tmp/ssdev-proxy-app
+export SSDEV_APP_URL=http://host
+export SSDEV_MODULE_MODE=0
+export SSDEV_TEST_VALUE='value with spaces'
+mkdir -p "$SSDEV_APP_DIR" /workspace/module
+cd /workspace
+before=$PWD
+output=$(printf 'proxy input' | ssdev exec -- sh -c \
+  'test "$PWD" = "$SSDEV_APP_DIR" && test "$1" = "argument with spaces" && test "$SSDEV_TEST_VALUE" = "value with spaces" && cat' \
+  sh 'argument with spaces')
+test "$output" = 'proxy input'
+test "$PWD" = "$before"
+ssdev run host -- true
+test "$PWD" = "$before"
+test "$(ssdev url)" = http://host
+if ssdev exec -- sh -c 'exit 23'; then
+  echo 'proxy did not propagate the child exit status' >&2
+  exit 1
+else
+  test "$?" -eq 23
+fi
+if ssdev down >/tmp/ssdev-proxy-error 2>&1; then
+  echo 'unsupported lifecycle command unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -F 'host machine' /tmp/ssdev-proxy-error >/dev/null
+if ssdev exec database -- mysql >/tmp/ssdev-proxy-error 2>&1; then
+  echo 'unsupported service unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -F "service 'database'" /tmp/ssdev-proxy-error >/dev/null
+if ssdev update-module-deps >/tmp/ssdev-proxy-error 2>&1; then
+  echo 'project-mode dependency update unexpectedly succeeded' >&2
+  exit 1
+fi
+export SSDEV_MODE=module
+export SSDEV_PROJECT_DIR=/workspace/module
+export SSDEV_MODULE_MODE=1
+cd /workspace/module
+before=$PWD
+ssdev exec -- sh -c 'test "$PWD" = "$SSDEV_APP_DIR"'
+test "$PWD" = "$before"
+test ! -S /var/run/docker.sock
+EOF
 }
 
 check_config() {
@@ -261,6 +317,11 @@ check_user_override() {
       groups=$(id -G)
       case " $groups " in *" 33 "*) ;; *) exit 1 ;; esac
       touch /tmp/ssdev-uid-gid-override
+      proxy_uid=$(
+        SSDEV_MODE=project SSDEV_PROJECT_DIR=/tmp SSDEV_APP_DIR=/tmp SSDEV_APP_URL=http://host \
+          ssdev exec -- id -u
+      )
+      test "$proxy_uid" = 12345
     '
 }
 

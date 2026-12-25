@@ -112,15 +112,55 @@ curl "$SSDEV_APP_URL"
 ```
 
 The binary directory does not need to exist at startup. Binaries installed
-later, including through `ssdev-update-module-deps`, are discovered in the
+later, including through `ssdev update-module-deps`, are discovered in the
 existing agent session without a restart. In module mode the generated
 application remains authoritative for Composer dependencies; the module
 checkout's `vendor/bin` is not added globally, so execute module-local binaries
 explicitly when required. The agent's working directory remains
 `/var/www/html` in project mode and `/workspace/module` in module mode. Use
-`cd "$SSDEV_APP_DIR"` explicitly when application-level configuration is
-needed. Frontend tools continue to use the repository's package-manager
-scripts; `node_modules/.bin` is not added globally.
+`ssdev run` or `ssdev exec` for application-level commands; the proxy selects
+`SSDEV_APP_DIR` without changing the caller's directory. Direct tool invocations
+retain their native configuration discovery behaviour. Frontend tools continue
+to use the repository's package-manager scripts; `node_modules/.bin` is not
+added globally.
+
+## Container-internal ssdev proxy
+
+Every Pi, Copilot CLI, and OpenCode image includes `/usr/local/bin/ssdev` on its
+standard `PATH`. This is a lightweight proxy for the current agent container,
+not the host-side ssdev CLI. It needs no Docker, Docker Compose, or Docker
+socket access and does not provision environments or install dependencies.
+
+| Command | Container-internal behaviour |
+| --- | --- |
+| `ssdev run -- <command>` | Execute locally in `SSDEV_APP_DIR`. |
+| `ssdev exec -- <command>` | Identical to `run`. |
+| `ssdev run host -- <command>` | Same as `run`; `host` is only an alias. |
+| `ssdev exec host -- <command>` | Same as `exec`; `host` is only an alias. |
+| `ssdev update-module-deps` | Delegate to `ssdev-update-module-deps` in module mode. |
+| `ssdev url` | Print `SSDEV_APP_URL` for internal access. |
+| `ssdev --help` | Show the supported subset and execution context. |
+
+For example:
+
+```sh
+ssdev run -- composer show
+ssdev exec -- vendor/bin/phpunit
+ssdev exec host -- phpstan analyse "$SSDEV_PROJECT_DIR/src"
+ssdev update-module-deps
+curl "$(ssdev url)"
+```
+
+`run` and `exec` invoke the executable directly without reconstructing a shell
+command string. Arguments, environment variables, standard input, output, error,
+exit statuses, and signals are preserved. Commands run as the existing
+non-root agent user, and the caller's working directory is unchanged. In module
+mode the caller remains in `/workspace/module`, while proxy commands execute in
+`/var/www/html`; project mode uses `/var/www/html` for both. Module dependency
+updates are unsupported in project mode and return an error. Lifecycle and
+infrastructure commands such as `up`, `serve`, `down`, `build`, and `pull`, and
+services other than the `host` alias, are rejected. Use the host-side CLI from
+the host machine for those operations.
 
 Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
 one explicitly or `--no-tty` to disable it; native agent arguments do not force
@@ -128,9 +168,10 @@ TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
 not consume their piped input, and the agent's exit code and signals are
 propagated.
 
-Inside a module-mode agent, run `ssdev-update-module-deps` to synchronize the
-mounted Silverstripe installation with the module's current `ssdev.module-deps`
-settings. The updater re-reads `package.json` on every invocation, preserves
+Inside a module-mode agent, run `ssdev update-module-deps` (or the existing
+`ssdev-update-module-deps` command) to synchronize the mounted Silverstripe
+installation with the module's current `ssdev.module-deps` settings. The updater
+re-reads `package.json` on every invocation, preserves
 explicit CLI overrides, supports modules without a `package.json`, and refuses
 to initialize an incomplete instance. It uses the same locked PHP provisioner
 as the host command and needs neither host Docker access nor a Docker socket.

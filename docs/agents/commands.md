@@ -16,7 +16,8 @@
 | `init` | `commands/init.js` | Runs Composer `create-project` in the selected container. |
 | `update-module-deps` | `commands/updateModuleDeps.js` | Host-side no-op in project mode; requests an `update` provisioning action in module mode. |
 | `ssdev-update-module-deps` (inside module agents) | `docker/agents/ssdev-update-module-deps.js` | Updates the mounted Silverstripe instance without host Docker access; refuses outside module-mode agents. |
+| `ssdev` (inside agent containers) | `docker/agents/ssdev.js` | Provides the supported container-local `run`/`exec`, module dependency update, URL, and help subset without Docker access. |
 
-`run` and `exec` pass commands after `--` to Docker Compose. `cli.js` forwards their exit codes and signals without adding an ssdev error message for the child command. Provisioning or instance-discovery failures are reported by ssdev before the child command starts.
+The host-side `run` and `exec` pass commands after `--` to Docker Compose. `cli.js` forwards their exit codes and signals without adding an ssdev error message for the child command. Provisioning or instance-discovery failures are reported by ssdev before the child command starts. Inside agent containers, the separate `ssdev` proxy instead executes the supported subset locally without Docker Compose.
 
 The user-facing command overview is in [docs/developer/README.md](../developer/README.md).

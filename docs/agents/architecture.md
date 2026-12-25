@@ -4,7 +4,9 @@
 
 `docker/silverstripe-dev/` provides the PHP/Apache/Composer host image.
 `docker/agents/base.Dockerfile` inherits that exact image and adds shared agent
-tooling; the Pi, Copilot CLI, and OpenCode Dockerfiles inherit the shared base.
+tooling, including the container-internal `ssdev` proxy at
+`/usr/local/bin/ssdev`; the Pi, Copilot CLI, and OpenCode Dockerfiles inherit the
+shared base.
 `docker/php-versions.json` is the single build matrix, and
 `.github/workflows/docker-images.yml` coordinates builds, smoke tests, and GHCR tags.
 It builds AMD64 and ARM64 natively with local parent images and smoke tests,
