@@ -16,6 +16,13 @@ const {
 
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
 
+function commandStatus(command) {
+  return Promise.resolve(command).catch((error) => {
+    console.error(error.message || error); // eslint-disable-line no-console
+    process.exitCode = error.exitCode || 1;
+  });
+}
+
 function proxyCommandStatus(command) {
   return command.then(({ exitCode, signal }) => {
     if (signal) {
@@ -232,6 +239,26 @@ parser
   )
   .command('url', 'print the running web server URL', (yargs) => {}, (argv) => commands.url(argv)) // eslint-disable-line no-unused-vars
   .command('ports', 'show the running web server and database port bindings', (yargs) => {}, (argv) => commands.ports(argv)) // eslint-disable-line no-unused-vars
+  .command(
+    'status',
+    'inspect the environment without changing it',
+    (yargs) => yargs.option('json', {
+      type: 'boolean',
+      default: false,
+      description: 'Write a stable JSON status object to stdout',
+    }),
+    (argv) => commandStatus(commands.status(argv)),
+  )
+  .command(
+    'wait',
+    'wait until the environment is ready (default timeout: 120 seconds)',
+    (yargs) => yargs.option('timeout', {
+      type: 'number',
+      default: 120,
+      description: 'Maximum time to wait in seconds',
+    }),
+    (argv) => commandStatus(commands.wait(argv)),
+  )
 // stop the devenv
   .command(
     'down',
@@ -432,5 +459,5 @@ parser
   .parseAsync()
   .catch((error) => {
     console.error(error.message || error); // eslint-disable-line no-console
-    process.exitCode = 1;
+    process.exitCode = error.exitCode || 1;
   });

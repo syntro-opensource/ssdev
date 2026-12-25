@@ -10,6 +10,8 @@ const updateModuleDeps = require('./updateModuleDeps');
 const url = require('./url');
 const ports = require('./ports');
 const agent = require('./agent');
+const status = require('./status');
+const wait = require('./wait');
 
 module.exports = {
   serve,
@@ -24,4 +26,6 @@ module.exports = {
   agent,
   url,
   ports,
+  status,
+  wait,
 };
