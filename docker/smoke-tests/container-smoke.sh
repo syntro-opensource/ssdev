@@ -160,7 +160,7 @@ check_tool_discovery() {
       echo "unexpected preinstalled discovery tool" >&2
       exit 1
     fi
-    command -v composer >/dev/null
+    composer_path=$(command -v composer)
     command -v node >/dev/null
     command -v npm >/dev/null
     mkdir -p /var/www/html/vendor/bin /workspace/module/vendor/bin
@@ -168,9 +168,15 @@ check_tool_discovery() {
     echo "echo application" >> /var/www/html/vendor/bin/ssdev-application-tool
     printf "#!/bin/sh\n" > /workspace/module/vendor/bin/ssdev-application-tool
     echo "echo module" >> /workspace/module/vendor/bin/ssdev-application-tool
-    chmod +x /var/www/html/vendor/bin/ssdev-application-tool /workspace/module/vendor/bin/ssdev-application-tool
+    printf "#!/bin/sh\n" > /var/www/html/vendor/bin/composer
+    echo "echo application-composer" >> /var/www/html/vendor/bin/composer
+    printf "#!/bin/sh\n" > /workspace/module/vendor/bin/composer
+    echo "echo module-composer" >> /workspace/module/vendor/bin/composer
+    chmod +x /var/www/html/vendor/bin/ssdev-application-tool /workspace/module/vendor/bin/ssdev-application-tool /var/www/html/vendor/bin/composer /workspace/module/vendor/bin/composer
     test "$(command -v ssdev-application-tool)" = /var/www/html/vendor/bin/ssdev-application-tool
     test "$(ssdev-application-tool)" = application
+    test "$(/workspace/module/vendor/bin/ssdev-application-tool)" = module
+    test "$(sh -c "command -v composer")" = "$composer_path"
     case "$PATH" in
       *"/workspace/module/vendor/bin"*) echo "module Composer binaries must not be added globally" >&2; exit 1 ;;
       *node_modules/.bin*) echo "project Node binaries must not be added globally" >&2; exit 1 ;;

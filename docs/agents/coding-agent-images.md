@@ -35,11 +35,12 @@ agent images inherit `BASE_IMAGE` and contain only their agent-specific npm
 installation and configuration. They run as non-root `agent` (UID/GID 1000),
 with `HOME=/home/agent` and `/workspace` as the default directory.
 
-The shared base prepends `/var/www/html/vendor/bin` to the inherited `PATH`.
-This keeps arbitrary application Composer binaries discoverable, including
-binaries installed after container startup, without adding module-local or
-`node_modules/.bin` directories. The directory may be absent; PATH lookup does
-not require ssdev to create it.
+The shared base appends `/var/www/html/vendor/bin` to the inherited `PATH`.
+Existing system and agent executables retain precedence. This keeps arbitrary
+application Composer binaries discoverable, including binaries installed after
+container startup, without adding module-local or `node_modules/.bin`
+directories. The directory may be absent; PATH lookup does not require ssdev to
+create it.
 
 Shared tools remain Node.js 24/npm, Python 3/pip/venv, `uv`/`uvx` 0.14.0,
 Playwright 1.66.1 with Chromium and Xvfb, GitHub CLI 2.108.0, Git, ripgrep, jq,

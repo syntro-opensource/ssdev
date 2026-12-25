@@ -338,9 +338,6 @@ integration('real Docker updates module dependencies as the non-root agent', () 
       agent: {
         image: agentBaseImage,
         entrypoint: ['/bin/sh'],
-        environment: {
-          PATH: '/fixture/bin:/var/www/html/vendor/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-        },
         volumes: [{
           type: 'bind', source: fixture, target: '/fixture', read_only: true,
         }],
@@ -365,6 +362,7 @@ esac
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(directory, 'pi'), `#!/bin/sh
 set -eu
+export PATH="/fixture/bin:$PATH"
 test "$(id -u)" -ne 0
 id -G | tr ' ' '\\n' | grep -qx 33
 set_dependency() {
@@ -383,10 +381,10 @@ test "$SSDEV_VENDOR_DIR" = /var/www/html/vendor
 test "$SSDEV_BIN_DIR" = /var/www/html/vendor/bin
 test "$SSDEV_APP_URL" = http://host
 attempt=0
-until curl -sS -o /dev/null "$SSDEV_APP_URL" 2>/dev/null; do
+until response=$(curl -fsS "$SSDEV_APP_URL/ssdev-probe.txt" 2>/dev/null) && [ "$response" = ssdev-probe-content ]; do
   attempt=$((attempt + 1))
   if [ "$attempt" -ge 30 ]; then
-    echo 'application URL is not reachable' >&2
+    echo "application probe failed: $response" >&2
     exit 1
   fi
   sleep 1
@@ -408,7 +406,7 @@ test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
   try {
     const seed = run('docker', ['run', '--rm', '--user', '0:0', '--entrypoint', 'sh', '-v', `${volume}:/app`,
       hostImage, '-c',
-      'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json && printf "{}" > /app/.ssdev-base-composer.json && ln -s /workspace/module/development/app /app/dev-app && printf /workspace/module/development/app > /app/.ssdev-dev-app'], directory);
+      'mkdir -p /app/vendor && touch /app/vendor/autoload.php /app/.ssdev-initialized && printf "{}" > /app/composer.json && printf "{}" > /app/.ssdev-base-composer.json && ln -s /workspace/module/development/app /app/dev-app && printf /workspace/module/development/app > /app/.ssdev-dev-app && printf ssdev-probe-content > /app/ssdev-probe.txt'], directory);
     expect(seed.status).toBe(0);
     const result = run(process.execPath, [cli, 'agent', 'pi'], directory);
     expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual(
@@ -481,17 +479,20 @@ class Dependency { public const VERSION = '${version}'; }
 `);
   });
   const environment = {
-    PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     HOME: '/fixture/home',
     COMPOSER_CACHE_DIR: '/tmp/ssdev-composer-cache',
     COMPOSER_DISABLE_NETWORK: '1',
+  };
+  const hostEnvironment = {
+    ...environment,
+    PATH: '/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
   };
   const fixtureVolume = {
     type: 'bind', source: fixture, target: '/fixture', read_only: true,
   };
   fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
     services: {
-      host: { environment, volumes: [fixtureVolume] },
+      host: { environment: hostEnvironment, volumes: [fixtureVolume] },
       agent: {
         image: agentBaseImage,
         entrypoint: ['/bin/sh'],
@@ -517,6 +518,7 @@ class Dependency { public const VERSION = '${version}'; }
   ].join('\n'), { mode: 0o755 });
   fs.writeFileSync(path.join(directory, 'pi'), `#!/bin/sh
 set -eu
+export PATH="/fixture/bin:$PATH"
 test "$(id -u)" -ne 0
 id -G | tr ' ' '\\n' | grep -qx 33
 test "$SS_DEFAULT_ADMIN_USERNAME" = admin

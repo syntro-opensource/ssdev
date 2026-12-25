@@ -97,9 +97,10 @@ interactive and unattended sessions:
 published host port. The values follow the effective mode when an existing
 ssdev instance is reused.
 
-The shared agent image prepends `/var/www/html/vendor/bin` to the existing
+The shared agent image appends `/var/www/html/vendor/bin` to the existing
 `PATH`. Arbitrary Composer-installed development tools are therefore
-discoverable without a hardcoded tool list:
+discoverable without a hardcoded tool list, while existing system and agent
+executables retain precedence:
 
 ```sh
 echo "$SSDEV_MODE"
@@ -113,7 +114,8 @@ curl "$SSDEV_APP_URL"
 The binary directory does not need to exist at startup. Binaries installed
 later, including through `ssdev-update-module-deps`, are discovered in the
 existing agent session without a restart. In module mode the generated
-application's binaries take precedence; execute module-local binaries
+application remains authoritative for Composer dependencies; the module
+checkout's `vendor/bin` is not added globally, so execute module-local binaries
 explicitly when required. The agent's working directory remains
 `/var/www/html` in project mode and `/workspace/module` in module mode. Use
 `cd "$SSDEV_APP_DIR"` explicitly when application-level configuration is
