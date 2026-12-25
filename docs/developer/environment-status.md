@@ -104,7 +104,10 @@ closed after valid headers without consuming a streaming body. If no web port is
 published, the probe runs inside the host container and `url` remains `null`.
 Inspection uses read-only Docker and PHP probes; it does not run module
 provisioning. Expected probe states are explicit results; unexpected Docker
-execution failures are query errors.
+execution failures are query errors. Known unhealthy services return a terminal
+error before HTTP or database probes. If a probe exhausts the overall deadline,
+its check remains `pending` and no later probes are started; timeout diagnostics
+identify outstanding checks such as the webserver.
 
 ## Wait for readiness
 

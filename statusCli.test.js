@@ -242,11 +242,16 @@ test.each(['host', 'database'])('wait exits promptly for a failed %s service', (
 
 test('wait enforces its deadline for slow HTTP headers', async () => {
   const sockets = new Set();
+  let connections = 0;
   const server = net.createServer((socket) => {
+    connections += 1;
     sockets.add(socket);
     let interval;
     const stop = () => clearInterval(interval);
-    socket.on('error', stop);
+    socket.on('error', (error) => {
+      stop();
+      if (!['EPIPE', 'ECONNRESET'].includes(error.code)) throw error;
+    });
     socket.on('close', () => {
       sockets.delete(socket);
       stop();
@@ -265,10 +270,12 @@ test('wait enforces its deadline for slow HTTP headers', async () => {
   ));
   try {
     const started = Date.now();
-    const result = await runAsync(['wait', '--timeout', '0.2'], context, 2000);
+    const result = await runAsync(['wait', '--timeout', '0.5'], context, 2000);
     expect(result.status).toBe(2);
     expect(Date.now() - started).toBeLessThan(2000);
+    expect(connections).toBeGreaterThan(0);
     expect(result.stderr).toContain('Timed out');
+    expect(result.stderr).toContain('webserver');
   } finally {
     sockets.forEach((socket) => socket.destroy());
     await close(server);

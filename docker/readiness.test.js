@@ -8,7 +8,7 @@ jest.mock('child_process', () => ({ execFile: jest.fn() }));
 
 const {
   inspectEnvironment, waitForEnvironment, validateTimeout, terminalError,
-  probeHttp, PROVISIONING_PROBE, selectContainers, failedServices, lifecycleState,
+  probeHttp, PROVISIONING_PROBE, selectContainers, failedServices, lifecycleState, remainingTimeout,
 } = require('./readiness');
 const agentProjectName = require('./agentProjectName');
 
@@ -35,6 +35,18 @@ function close(server) {
   return new Promise((resolve) => {
     server.close(resolve);
   });
+}
+
+function silentServer() {
+  const sockets = new Set();
+  const state = { connections: 0 };
+  const server = net.createServer((socket) => {
+    state.connections += 1;
+    sockets.add(socket);
+    socket.on('error', () => {});
+    socket.on('close', () => sockets.delete(socket));
+  });
+  return { server, sockets, state };
 }
 
 function mockEnvironment(options = {}) {
@@ -279,13 +291,70 @@ test('probeHttp treats any valid HTTP status as reachable', async () => {
   }
 });
 
+test.each([
+  {
+    name: 'per-check limit is smaller', timeout: 80, budget: 360, expected: 80,
+  },
+  {
+    name: 'overall deadline is smaller', timeout: 500, budget: 80, expected: 80,
+  },
+])('remainingTimeout uses the smaller limit when $name', ({ timeout, budget, expected }) => {
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    expect(remainingTimeout({ timeout, deadline: now + budget })).toBe(expected);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test('wait reports unhealthy services before opening HTTP connections', async () => {
+  const { server, sockets, state } = silentServer();
+  await listen(server);
+  mockEnvironment({
+    health: 'unhealthy',
+    hostPorts: { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: String(server.address().port) }] },
+  });
+  try {
+    await expect(waitForEnvironment({ timeout: 0.2 })).rejects.toMatchObject({
+      exitCode: 1,
+      message: /unhealthy/,
+    });
+    expect(state.connections).toBe(0);
+  } finally {
+    sockets.forEach((socket) => socket.destroy());
+    await close(server);
+  }
+});
+
+test('stops after HTTP exhausts the overall deadline', async () => {
+  const { server, sockets } = silentServer();
+  await listen(server);
+  mockEnvironment({
+    hostPorts: { '80/tcp': [{ HostIp: '127.0.0.1', HostPort: String(server.address().port) }] },
+  });
+  try {
+    const status = await inspectEnvironment({}, { timeout: 500, deadline: Date.now() + 80 });
+    expect(status.checks.web).toBe('pending');
+    expect(status.checks.database).toBe('pending');
+    expect(status.pending).toContain('web');
+    expect(childProcess.execFile.mock.calls.some(([, args]) => args[0] === 'exec')).toBe(false);
+  } finally {
+    sockets.forEach((socket) => socket.destroy());
+    await close(server);
+  }
+});
+
 test('probeHttp enforces an absolute deadline for slow headers', async () => {
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket);
     let interval;
     const stop = () => clearInterval(interval);
-    socket.on('error', stop);
+    socket.on('error', (error) => {
+      stop();
+      if (!['EPIPE', 'ECONNRESET'].includes(error.code)) throw error;
+    });
     socket.on('close', () => {
       sockets.delete(socket);
       stop();

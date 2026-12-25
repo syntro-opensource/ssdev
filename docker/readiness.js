@@ -156,7 +156,11 @@ function probeOptions(options) {
 function remainingTimeout(options) {
   const timeout = options.timeout === undefined ? DEFAULT_CHECK_TIMEOUT : options.timeout;
   if (options.deadline === undefined) return timeout;
-  return Math.max(0, options.deadline - Date.now());
+  return Math.max(0, Math.min(timeout, options.deadline - Date.now()));
+}
+
+function deadlineExceeded(options) {
+  return options.deadline !== undefined && Date.now() >= options.deadline;
 }
 
 function probeHttp(url, options) {
@@ -213,6 +217,7 @@ async function probeDocker(args, options) {
   try {
     output = await docker(args, options);
   } catch (error) {
+    if (error.code === 'ETIMEDOUT') return 'pending';
     const result = probeResult(error.stdout);
     if (['pending', 'unavailable'].includes(result)) return 'pending';
     throw probeError(error, result);
@@ -256,6 +261,7 @@ async function provisioningState(container, options) {
   try {
     output = await docker(['exec', container[0], 'php', '-r', PROVISIONING_PROBE], options);
   } catch (error) {
+    if (error.code === 'ETIMEDOUT') return 'pending';
     const result = probeResult(error.stdout);
     if (result === 'pending') return 'pending';
     if (result === 'incomplete') return 'incomplete';
@@ -306,6 +312,9 @@ async function inspectEnvironment(args = {}, options = {}) {
       if (error.message !== 'No published TCP port found for the host service.') throw error;
     }
     if (state === 'failed') return makeStatus(instance, state, checks, url, args, failedServicesList);
+    if (checks.health === 'unhealthy') {
+      return makeStatus(instance, state, checks, url, args, failedServicesList);
+    }
     if (url) {
       const reachable = await probeHttp(url, dockerOptions);
       checks.web = reachable ? 'ready' : 'unavailable';
@@ -314,13 +323,27 @@ async function inspectEnvironment(args = {}, options = {}) {
         'exec', host[0], 'php', '-r', httpProbe(targetPort(hostAddresses, 80)),
       ], dockerOptions);
     }
+    if (deadlineExceeded(dockerOptions)) {
+      checks.web = 'pending';
+      return makeStatus(instance, state, checks, url, args, failedServicesList);
+    }
     if (databaseRunning) {
       databaseAddresses = await publishedAddresses(instance, 'database', database, directory, dockerOptions);
       checks.database = await probeDocker([
         'exec', host[0], 'php', '-r', databaseProbe(targetPort(databaseAddresses, 3306, 3306)),
       ], dockerOptions);
+      if (deadlineExceeded(dockerOptions)) {
+        checks.database = 'pending';
+        return makeStatus(instance, state, checks, url, args, failedServicesList);
+      }
     }
-    if (mode === 'module') checks.provisioning = await provisioningState(host, dockerOptions);
+    if (mode === 'module') {
+      if (deadlineExceeded(dockerOptions)) {
+        return makeStatus(instance, state, checks, url, args, failedServicesList);
+      }
+      checks.provisioning = await provisioningState(host, dockerOptions);
+      if (deadlineExceeded(dockerOptions)) checks.provisioning = 'pending';
+    }
   }
 
   return makeStatus(instance, state, checks, url, args, failedServicesList);
@@ -421,6 +444,7 @@ module.exports = {
   selectContainers,
   healthState,
   probeHttp,
+  remainingTimeout,
   httpProbe,
   databaseProbe,
   PROVISIONING_PROBE,
