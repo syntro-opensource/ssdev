@@ -1,5 +1,6 @@
 const os = require('os');
 const { execSync } = require('child_process');
+const { resolveImages } = require('../docker/imageResolution');
 
 /**
  * init - initializes a new repository
@@ -8,6 +9,7 @@ const { execSync } = require('child_process');
  * @return {void}
  */
 function init(args) {
+  const container = args.container === undefined ? resolveImages(args).host : args.container;
   let command = [
     'docker',
     'run',
@@ -24,7 +26,7 @@ function init(args) {
   }
   command = [
     ...command,
-    args.container,
+    container,
     'composer',
     'create-project',
     '--stability=dev',

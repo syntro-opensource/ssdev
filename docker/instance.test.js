@@ -121,6 +121,30 @@ test('preserves instance and development modes from ownership labels', async () 
   await expect(findInstance(directory)).resolves.toEqual({ project, agent: true, mode: 'module' });
 });
 
+test('preserves the resolved host version from instance labels', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  const project = agentProjectName(directory);
+  reply(`${project}\thost\t${project}\t${directory}\tuser\tproject\t8.2-apache\n`);
+  await expect(findInstance(directory)).resolves.toEqual({
+    project, agent: false, mode: 'project', hostVersion: '8.2-apache',
+  });
+  expect(childProcess.execFile.mock.calls[0][1].join(' ')).toContain('com.syntro.ssdev.host-version');
+});
+
+test('preserves the full running host image from instance labels', async () => {
+  const directory = fs.realpathSync(process.cwd());
+  const project = agentProjectName(directory);
+  reply(`${project}\thost\t${project}\t${directory}\tuser\tproject\t8.2-apache\texample/running:8.2-apache\n`);
+  await expect(findInstance(directory)).resolves.toEqual({
+    project,
+    agent: false,
+    mode: 'project',
+    hostVersion: '8.2-apache',
+    hostImage: 'example/running:8.2-apache',
+  });
+  expect(childProcess.execFile.mock.calls[0][1].join(' ')).toContain('com.syntro.ssdev.host-image');
+});
+
 test('does not adopt a matching ownership marker from another directory', async () => {
   const directory = fs.realpathSync(process.cwd());
   const project = agentProjectName(directory);

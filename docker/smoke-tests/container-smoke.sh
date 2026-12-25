@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mode="${1:-}"
+if [ "$#" -gt 0 ]; then shift; fi
+platforms="${SSDEV_SMOKE_PLATFORMS:-linux/amd64}"
+IFS=',' read -r -a platform_list <<< "$platforms"
+script_dir=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+tmp_dir=$(mktemp -d)
+container_name=
+
+cleanup() {
+  if [ -n "$container_name" ]; then
+    docker rm -f "$container_name" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$tmp_dir"
+}
+trap cleanup EXIT
+
+fail() {
+  printf 'container smoke test: %s\n' "$*" >&2
+  exit 1
+}
+
+pull_enabled=false
+if [ "${SSDEV_SMOKE_PULL:-0}" = 1 ]; then
+  pull_enabled=true
+fi
+
+run_container() {
+  if [ "$pull_enabled" = true ]; then
+    docker run "$@"
+  else
+    docker run --pull=never "$@"
+  fi
+}
+
+pull_image() {
+  if [ "$pull_enabled" = true ]; then
+    docker pull --platform "$1" "$2" >/dev/null
+  fi
+}
+
+run_php_metadata() {
+  local platform=$1 image=$2 output=$3
+  run_container --rm --platform "$platform" --entrypoint php "$image" -r '
+    $extensions = get_loaded_extensions();
+    sort($extensions);
+    echo json_encode([
+      "version" => PHP_VERSION,
+      "binary" => PHP_BINARY,
+      "iniPath" => PHP_CONFIG_FILE_PATH,
+      "iniScanDir" => PHP_CONFIG_FILE_SCAN_DIR,
+      "extensions" => $extensions,
+      "timezone" => ini_get("date.timezone"),
+      "memoryLimit" => ini_get("memory_limit"),
+      "errorLog" => ini_get("error_log"),
+      "opcache" => ini_get("opcache.enable"),
+    ], JSON_UNESCAPED_SLASHES);
+  ' > "$output"
+}
+
+check_php_version() {
+  local metadata=$1 expected=$2
+  local version
+  version=$(jq -r '.version' "$metadata")
+  case "$version" in
+    "$expected".*) ;;
+    *) fail "expected PHP $expected, received $version" ;;
+  esac
+}
+
+check_alignment() {
+  local platform=$1 expected=$2 host=$3
+  shift 3
+  local platform_id=${platform//\//-}
+  local host_metadata="$tmp_dir/host-$platform_id.json"
+  run_php_metadata "$platform" "$host" "$host_metadata"
+  check_php_version "$host_metadata" "$expected"
+  local image metadata
+  for image in "$@"; do
+    metadata="$tmp_dir/$(printf '%s' "$image" | tr '/:@' '___')-$platform_id.json"
+    run_php_metadata "$platform" "$image" "$metadata"
+    check_php_version "$metadata" "$expected"
+    if ! diff -u "$host_metadata" "$metadata"; then
+      fail "PHP runtime, extensions, or configuration differ between $host and $image"
+    fi
+  done
+}
+
+check_composer() {
+  local platform=$1 image=$2
+  run_container --rm --platform "$platform" --entrypoint composer "$image" --version >/dev/null
+}
+
+check_host_apache() {
+  local platform=$1 image=$2
+  run_container --rm --platform "$platform" --entrypoint apache2ctl "$image" -t >/dev/null
+  run_container --rm --platform "$platform" --entrypoint sh "$image" -c \
+    'test "$DOCUMENT_ROOT" = /var/www/html && test "$APACHE_SERVER_NAME" = localhost'
+  container_name="ssdev-smoke-host-$$-${platform//\//-}"
+  if ! run_container -d --name "$container_name" --platform "$platform" "$image" >/dev/null; then
+    fail "could not start the default Apache command for $image"
+  fi
+  local smoke_file="ssdev-smoke-$$-${platform//\//-}.php"
+  docker exec "$container_name" sh -c \
+    'printf "%s\n" "<?php echo \"ssdev-ok\"; ?>" > "/var/www/html/$1"' sh "$smoke_file"
+  local attempt response
+  for attempt in {1..30}; do
+    if [ "$(docker inspect -f '{{.State.Running}}' "$container_name")" != true ]; then
+      docker logs "$container_name" >&2 || true
+      fail "Apache exited during startup"
+    fi
+    if response=$(docker exec "$container_name" curl -fsS "http://127.0.0.1/$smoke_file" 2>/dev/null) \
+      && [ "$response" = ssdev-ok ]; then
+      docker stop -t 10 "$container_name" >/dev/null
+      docker rm "$container_name" >/dev/null
+      container_name=
+      return
+    fi
+    sleep 1
+  done
+  docker logs "$container_name" >&2 || true
+  fail "Apache did not serve the smoke-test PHP response"
+}
+
+check_host() {
+  local image=$1 expected=$2 platform
+  for platform in "${platform_list[@]}"; do
+    local platform_id=${platform//\//-}
+    local metadata="$tmp_dir/host-only-$platform_id.json"
+    pull_image "$platform" "$image"
+    run_container --rm --platform "$platform" --entrypoint sh "$image" -c \
+      'test "$(id -u)" = 33 && test "$(id -un)" = www-data && test "$HOME" = /var/www'
+    run_php_metadata "$platform" "$image" "$metadata"
+    check_php_version "$metadata" "$expected"
+    local extension
+    for extension in bcmath mysqli pdo pdo_mysql intl ldap gd soap tidy xsl zip exif gmp mbstring opcache; do
+      if ! jq -e --arg extension "$extension" '
+        .extensions | map(ascii_downcase | gsub("^zend "; "")) | index($extension) != null
+      ' "$metadata" >/dev/null; then
+        fail "required PHP extension $extension is missing"
+      fi
+    done
+    jq -e '.timezone == "Europe/Zurich" and .memoryLimit == "512M" and .errorLog == "/dev/stderr"' \
+      "$metadata" >/dev/null || fail 'inherited PHP configuration is missing'
+    check_composer "$platform" "$image"
+    check_host_apache "$platform" "$image"
+  done
+}
+
+check_tools() {
+  local platform=$1 image=$2
+  run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'EOF'
+set -eu
+test "$(id -u)" = 1000
+test "$(id -g)" = 1000
+test "$HOME" = /home/agent
+test "$PWD" = /workspace
+node -e 'if (!process.versions.node.startsWith("24.")) process.exit(1)'
+npm --version >/dev/null
+git --version >/dev/null
+gh --version >/dev/null
+python3 --version >/dev/null
+python3 -m pip --version >/dev/null
+venv_dir=$(mktemp -d)
+python3 -m venv "$venv_dir/venv"
+"$venv_dir/venv/bin/python" --version >/dev/null
+rm -rf "$venv_dir"
+uv --version >/dev/null
+uvx --version >/dev/null
+playwright --version >/dev/null
+test -n "${PLAYWRIGHT_BROWSERS_PATH:-}"
+test -d "$PLAYWRIGHT_BROWSERS_PATH"
+test -n "$(find "$PLAYWRIGHT_BROWSERS_PATH" -type f \( -name chrome -o -name headless_shell \) -print -quit)"
+command -v xvfb-run >/dev/null
+rg --version >/dev/null
+jq --version >/dev/null
+make --version >/dev/null
+curl --version >/dev/null
+wget --version >/dev/null
+ssh -V >/dev/null 2>&1
+zip -v >/dev/null
+unzip -v >/dev/null
+test -x /usr/local/bin/ssdev-update-module-deps
+node --check /usr/local/bin/ssdev-update-module-deps
+test -f /opt/ssdev/moduleProvisioning.php
+test -f /opt/ssdev/moduleConfig.js
+test ! -S /var/run/docker.sock
+composer --version >/dev/null
+EOF
+  run_container --rm --platform "$platform" \
+    -v "$script_dir/browser-smoke.js:/tmp/ssdev-browser-smoke.js:ro" \
+    --entrypoint bash "$image" -c \
+    'NODE_PATH="$(npm root -g)" node /tmp/ssdev-browser-smoke.js'
+}
+
+check_config() {
+  local platform=$1 image=$2 expected_cmd=$3
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    if [ "$pull_enabled" = false ]; then
+      fail "image $image is not available locally; refusing to pull during smoke testing"
+    fi
+    pull_image "$platform" "$image"
+  fi
+  local config
+  config=$(docker image inspect --format '{{json .Config}}' "$image")
+  if ! jq -e --argjson cmd "$expected_cmd" '
+    (.Entrypoint == [] or .Entrypoint == null)
+    and .Cmd == $cmd
+    and (.Healthcheck == null or .Healthcheck.Test == ["NONE"])
+    and .StopSignal == "SIGTERM"
+  ' <<< "$config" >/dev/null; then
+    fail "unexpected entrypoint, command, healthcheck, or stop signal for $image: $config"
+  fi
+}
+
+check_user_override() {
+  local platform=$1 image=$2
+  run_container --rm --platform "$platform" --user 12345:12345 --group-add 33 \
+    --entrypoint sh "$image" -c '
+      set -eu
+      test "$(id -u)" = 12345
+      test "$(id -g)" = 12345
+      groups=$(id -G)
+      case " $groups " in *" 33 "*) ;; *) exit 1 ;; esac
+      touch /tmp/ssdev-uid-gid-override
+    '
+}
+
+check_default_shell() {
+  local platform=$1 image=$2 pid attempt
+  run_container --rm --platform "$platform" "$image" </dev/null >/dev/null &
+  pid=$!
+  for attempt in {1..20}; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      if ! wait "$pid"; then
+        fail "default command failed for $image"
+      fi
+      return
+    fi
+    sleep 1
+  done
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  fail "default command did not exit for $image"
+}
+
+check_stop() {
+  local platform=$1 image=$2
+  container_name="ssdev-smoke-stop-$$-${platform//\//-}"
+  run_container -d --name "$container_name" --platform "$platform" --entrypoint bash "$image" -c \
+    'trap "exit 0" TERM; while :; do sleep 1; done' >/dev/null
+  sleep 1
+  docker stop -t 5 "$container_name" >/dev/null
+  local exit_code
+  exit_code=$(docker inspect -f '{{.State.ExitCode}}' "$container_name")
+  docker rm "$container_name" >/dev/null
+  container_name=
+  [ "$exit_code" = 0 ] || fail "container did not stop cleanly"
+}
+
+check_no_apache() {
+  local platform=$1 image=$2
+  run_container --rm --platform "$platform" --entrypoint bash "$image" -c \
+    '! pgrep -x apache2 >/dev/null'
+}
+
+check_base() {
+  local host=$1 image=$2 expected=$3 platform
+  for platform in "${platform_list[@]}"; do
+    pull_image "$platform" "$host"
+    pull_image "$platform" "$image"
+    check_alignment "$platform" "$expected" "$host" "$image"
+    check_composer "$platform" "$image"
+    check_tools "$platform" "$image"
+    check_config "$platform" "$image" '["bash"]'
+    check_user_override "$platform" "$image"
+    check_no_apache "$platform" "$image"
+    check_default_shell "$platform" "$image"
+    check_stop "$platform" "$image"
+  done
+}
+
+check_agent() {
+  local host=$1 base=$2 image=$3 agent=$4 version=$5 expected=$6 platform
+  for platform in "${platform_list[@]}"; do
+    pull_image "$platform" "$host"
+    pull_image "$platform" "$base"
+    pull_image "$platform" "$image"
+    check_alignment "$platform" "$expected" "$host" "$base" "$image"
+    check_composer "$platform" "$image"
+    check_tools "$platform" "$image"
+    check_config "$platform" "$image" "[\"$agent\"]"
+    check_user_override "$platform" "$image"
+    check_no_apache "$platform" "$image"
+    check_stop "$platform" "$image"
+    local output
+    if ! output=$(run_container --rm --platform "$platform" --entrypoint "$agent" "$image" --version 2>&1); then
+      printf '%s\n' "$output" >&2
+      fail "$agent --version failed"
+    fi
+    if ! printf '%s\n' "$output" | grep -F "$version" >/dev/null; then
+      fail "$agent version does not contain $version: $output"
+    fi
+  done
+}
+
+case "$mode" in
+  host)
+    [ "$#" -eq 2 ] || fail 'usage: container-smoke.sh host IMAGE PHP_VERSION'
+    check_host "$1" "$2"
+    ;;
+  base)
+    [ "$#" -eq 3 ] || fail 'usage: container-smoke.sh base HOST_IMAGE BASE_IMAGE PHP_VERSION'
+    check_base "$1" "$2" "$3"
+    ;;
+  agent)
+    [ "$#" -eq 6 ] || fail 'usage: container-smoke.sh agent HOST_IMAGE BASE_IMAGE IMAGE AGENT VERSION PHP_VERSION'
+    check_agent "$1" "$2" "$3" "$4" "$5" "$6"
+    ;;
+  *)
+    fail 'usage: container-smoke.sh host|base|agent ...'
+    ;;
+esac

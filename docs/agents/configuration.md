@@ -6,7 +6,22 @@
 
 The container-internal updater resolves configuration afresh from the mounted module `package.json` on every invocation. Package settings replace stale startup values, explicit CLI overrides retain precedence, and a missing `package.json` falls back to the supplied effective configuration without removing a managed development-app link.
 
-Important defaults and option names are defined in `cli.js`; module provisioning validates `module-deps` and `module-app` in `commands/moduleProvisioning.js`.
+Option names are defined in `cli.js`; image defaults and dynamic resolution live in `docker/imageResolution.js`. Module provisioning validates `module-deps` and `module-app` in `commands/moduleProvisioning.js`.
+
+`docker/imageResolution.js` is the single image-resolution and validation module. It resolves the host as `image-host:host-version` and each agent as `agent-image:(agent-version ?? host-version)` after yargs has merged defaults, `package.json`, and CLI values. Compose generation and project initialization call this module rather than maintaining separate image defaults. Defaults use `ghcr.io/syntro-opensource/ssdev-host` and the three GHCR agent repositories. A tagged legacy `image-host` supplies its tag when `host-version` is absent and no higher-precedence running instance label exists; combining both in one source is an error. Explicit Docker Hub and custom repositories remain unchanged. Agent image options accept repositories only, while version options accept Docker tags. Registry ports are parsed separately from tags.
+
+`cli.js` keeps explicitly supplied global host options separate from the values
+merged by yargs from `package.json`. Running instances carry the resolved host
+tag and full image in `com.syntro.ssdev.host-version` and
+`com.syntro.ssdev.host-image` labels. `docker/withComposeConfig.js` passes those
+labels and the source metadata to `resolveHostWithPrecedence()`.
+
+The precedence is: explicit CLI host version or tagged legacy CLI image;
+running instance host version/image; project host version or tagged legacy
+image; default `8.4-apache`. An explicit CLI repository overrides the running
+repository, otherwise the running full image is reused. Explicit agent versions
+never inherit or rewrite these values. Older instances without the labels retain
+the previous configured/default fallback behavior.
 
 ## Compose composition
 

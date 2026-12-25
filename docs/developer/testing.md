@@ -69,3 +69,21 @@ configure an optional `module-app`. Its source remains under `/workspace/module`
 and is linked into the instance at `/var/www/html/dev-app`. See the
 [development app setup](modules.md#optional-development-app) for the required
 manifest exclusion and Composer autoload isolation.
+
+## Container development tests
+
+The consolidated GHCR host and agent images have platform smoke tests and opt-in
+real Docker integration tests. CI builds and smoke-tests AMD64 and ARM64 natively
+without registry pulls during smoke testing, then creates multi-platform
+manifests from validated build digests only after both architectures pass. Smoke
+containers use `--pull=never` when `SSDEV_SMOKE_PULL=0`, so missing local images fail
+without registry access. Publishing retries may combine matching artifacts from
+different attempts; outdated workflow commits skip rolling-tag promotion but retain
+build-specific manifests. The one-time visibility setup requires all five GHCR
+packages to be **Public**. The published `8.4-apache` images have been verified
+with anonymous pulls on both architectures using a clean Docker configuration.
+See
+[the agent testing guide](../agents/testing.md#container-image-validation) for
+commands, exact build-specific image overrides, supported platforms, and the
+public visibility steps. The authoritative PHP build matrix is
+[`docker/php-versions.json`](../../docker/php-versions.json), not a CLI allowlist.

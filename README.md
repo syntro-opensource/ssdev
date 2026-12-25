@@ -12,7 +12,7 @@ ssdev provides a Docker-based development environment for Silverstripe applicati
 - Project and module modes for applications and standalone modules.
 - Custom host/database images, Compose services, and Composer dependencies.
 - Agent mode for isolated parallel worktrees with dynamic ports.
-- Isolated Docker images for Pi, GitHub Copilot CLI, and OpenCode coding agents, runnable interactively or unattended with `ssdev agent <name>`.
+- Isolated Docker images for Pi, GitHub Copilot CLI, and OpenCode coding agents, inheriting the host PHP runtime by default and runnable interactively or unattended with `ssdev agent <name>`.
 - Commands for startup, inspection, execution, builds, and cleanup.
 
 ## Prerequisites

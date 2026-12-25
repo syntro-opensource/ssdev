@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
+const YAML = require('yaml');
 
 jest.mock('./instance', () => ({ findInstance: jest.fn() }));
 const { findInstance } = require('./instance');
@@ -71,6 +72,57 @@ test('passes the existing instance mode to the callback', async () => {
     agent: true,
     mode: 'module',
   }));
+});
+
+test('reuses the running instance host version in host and agent images', async () => {
+  findInstance.mockResolvedValue({
+    project: 'existing-agent', agent: true, mode: 'module', hostVersion: '8.2-apache',
+  });
+  const callback = jest.fn(async (config) => {
+    const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
+    expect(compose.services.host.image).toBe('example/host:8.2-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.2-apache');
+  });
+  await withComposeConfig({ ...args, codingAgent: 'pi' }, callback);
+});
+
+test('preserves an explicit agent version when reusing an instance', async () => {
+  findInstance.mockResolvedValue({
+    project: 'existing-agent', agent: true, mode: 'module', hostVersion: '8.2-apache',
+  });
+  await withComposeConfig({
+    ...args, codingAgent: 'pi', 'pi-version': '1.10.0-8.5-apache',
+  }, async (config) => {
+    const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
+    expect(compose.services.host.image).toBe('example/host:8.2-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:1.10.0-8.5-apache');
+  });
+});
+
+test('prefers an explicit host version over the instance label', async () => {
+  findInstance.mockResolvedValue({
+    project: 'existing-agent', agent: true, mode: 'module', hostVersion: '8.2-apache',
+  });
+  await withComposeConfig({
+    ...args, codingAgent: 'pi', 'host-version': '8.5-apache',
+  }, async (config) => {
+    const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
+    expect(compose.services.host.image).toBe('example/host:8.5-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.5-apache');
+  });
+});
+
+test('keeps a legacy tagged host authoritative over the instance label', async () => {
+  findInstance.mockResolvedValue({
+    project: 'existing-agent', agent: true, mode: 'module', hostVersion: '8.2-apache',
+  });
+  await withComposeConfig({
+    ...args, codingAgent: 'pi', 'image-host': 'example/host:8.3-apache',
+  }, async (config) => {
+    const compose = YAML.parse(fs.readFileSync(config.config[0], 'utf8'));
+    expect(compose.services.host.image).toBe('example/host:8.3-apache');
+    expect(compose.services.agent.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.3-apache');
+  });
 });
 
 test('requires a current-directory instance when requested', async () => {

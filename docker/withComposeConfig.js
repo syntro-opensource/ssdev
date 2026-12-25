@@ -4,6 +4,7 @@ const getRootComposeFile = require('./getRootComposeFile');
 const getComposeConfig = require('./getComposeConfig');
 const { findInstance, assertProjectAvailable } = require('./instance');
 const agentProjectName = require('./agentProjectName');
+const { HOST_CONFIG, resolveHostWithPrecedence, hostArgs } = require('./imageResolution');
 
 /**
  * This callback type is called `requestCallback` and is displayed as a global symbol.
@@ -41,9 +42,19 @@ async function withComposeConfig(args, callback) {
     throw new Error('An instance is already running in the other mode. Run ssdev down before switching modes.');
   }
   const agent = instance ? instance.agent : !!args.agent;
-  const effectiveArgs = instance
-    ? { ...args, agent, ...(instance.mode ? { mode: instance.mode } : {}) }
-    : { ...args, agent };
+  const hostConfig = args[HOST_CONFIG] || {};
+  const host = resolveHostWithPrecedence(args, {
+    ...hostConfig,
+    instanceHostVersion: instance ? instance.hostVersion : undefined,
+    instanceHostImage: instance ? instance.hostImage : undefined,
+    sourcesProvided: Boolean(args[HOST_CONFIG]),
+  });
+  const effectiveArgs = {
+    ...args,
+    ...hostArgs(host),
+    agent,
+    ...(instance && instance.mode ? { mode: instance.mode } : {}),
+  };
   const rootComposeFile = getRootComposeFile(effectiveArgs);
   const config = getComposeConfig(effectiveArgs, rootComposeFile);
   let override;

@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
-ARG BASE_IMAGE=syntrocontainer/ssdev-agent-base:latest
+ARG BASE_IMAGE=ghcr.io/syntro-opensource/ssdev-agent-base:8.4-apache
 FROM ${BASE_IMAGE}
+
+LABEL org.opencontainers.image.source="https://github.com/syntro-opensource/ssdev"
 
 ARG COPILOT_VERSION=1.0.129
 

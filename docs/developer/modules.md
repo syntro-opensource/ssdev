@@ -35,7 +35,9 @@ The module's root `composer.json` must have a valid Composer package `name`.
 Choose a recipe compatible with the Silverstripe version required by the module,
 and use a host image with a compatible PHP version, Composer, an Apache document
 root at `/var/www/html/public`, and working filesystem symlinks. The default host
-image is configured by ssdev; a project can select another with `image-host`.
+image is configured by ssdev; a project can select another repository with
+`image-host` and its tag with `host-version`. Coding agents inherit that host tag
+unless an explicit agent version is configured.
 
 ## Instance and source layout
 

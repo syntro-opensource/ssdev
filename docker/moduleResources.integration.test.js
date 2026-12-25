@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { hostImage } = require('./integrationTestImages');
 
 const integration = process.env.SSDEV_DOCKER_INTEGRATION === '1' ? test : test.skip;
 
@@ -82,7 +83,7 @@ integration.each(['_resources', 'resources-test'])(
         '-v', `${moduleRoot}:/workspace/module:ro`,
         '-v', `${directory}:/fixture:ro`,
         '-v', `${path.join(__dirname, '..', 'commands', 'moduleProvisioning.php')}:/provision.php:ro`,
-        'syntrocontainer/silverstripe-dev:8.4-apache',
+        hostImage,
         '-c', script, 'sh', update, ensure,
       ], { encoding: 'utf8', timeout: 180000 });
       expect({ status: result.status, stdout: result.stdout, stderr: result.stderr }).toEqual(
@@ -155,7 +156,7 @@ integration.each(['_resources', 'resources-test'])(
       '-e', 'COMPOSER_CACHE_DIR=/tmp/ssdev-composer-cache',
       '-e', 'PATH=/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
     ];
-    const image = 'syntrocontainer/silverstripe-dev:8.4-apache';
+    const image = hostImage;
     const initialScript = [
       'set -eu',
       'cd /var/www/html',
@@ -187,7 +188,8 @@ integration.each(['_resources', 'resources-test'])(
     ].join('\n');
     try {
       const initial = spawnSync('docker', [
-        'run', '--rm', '--entrypoint', 'sh', ...mounts, ...environment, image,
+        // The harness switches to UID 33 with setpriv; do not depend on the image default user.
+        'run', '--rm', '--user', '0:0', '--entrypoint', 'sh', ...mounts, ...environment, image,
         '-c', initialScript, 'sh', ensure, prepare,
       ], { encoding: 'utf8', timeout: 180000 });
       expect({ status: initial.status, stdout: initial.stdout, stderr: initial.stderr }).toEqual(
@@ -195,7 +197,7 @@ integration.each(['_resources', 'resources-test'])(
       );
       writeModule(['client/dist', 'client/new']);
       const agent = spawnSync('docker', [
-        'run', '--rm', '--entrypoint', 'sh', ...mounts, ...environment, image,
+        'run', '--rm', '--user', '0:0', '--entrypoint', 'sh', ...mounts, ...environment, image,
         '-c', agentScript, 'sh', update,
       ], { encoding: 'utf8', timeout: 180000 });
       expect({ status: agent.status, stdout: agent.stdout, stderr: agent.stderr }).toEqual(

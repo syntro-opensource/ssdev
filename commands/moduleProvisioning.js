@@ -11,6 +11,15 @@ const {
 const PHP_SCRIPT = fs.readFileSync(path.join(__dirname, 'moduleProvisioning.php'), 'utf8')
   .replace(/^<\?php\s*/, '');
 
+function provisioningOptions(config) {
+  return {
+    ...config,
+    // Only provisioning needs root to prepare files for the web server and agent.
+    commandOptions: [...(config.commandOptions || []), '--user', 'root'],
+    ignoreStdin: true,
+  };
+}
+
 function provisionModule(args, config, action) {
   if (args.mode !== 'module') return Promise.resolve();
   const moduleApp = validateModuleApp(args['module-app']);
@@ -36,7 +45,7 @@ function provisionModule(args, config, action) {
     '-r',
     PHP_SCRIPT,
     encodedPayload,
-  ], { ...config, ignoreStdin: true });
+  ], provisioningOptions(config));
 }
 
 function prepareAgentVolume(args, config) {
@@ -50,7 +59,7 @@ function prepareAgentVolume(args, config) {
     '-r',
     PHP_SCRIPT,
     encodedPayload,
-  ], { ...config, ignoreStdin: true });
+  ], provisioningOptions(config));
 }
 
 provisionModule.validateModuleDeps = validateModuleDeps;

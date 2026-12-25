@@ -9,6 +9,6 @@ Dense implementation notes for coding agents working on ssdev. User-facing docum
 - [Configuration](configuration.md): CLI/package configuration and Compose merging.
 - [Module mode](module-mode.md): provisioning, mounts, volumes, and dependency updates.
 - [Testing](testing.md): test commands and test organization.
-- [Coding agent images](coding-agent-images.md): Dockerfiles, dependencies, and Docker Hub publishing for Pi, Copilot, and OpenCode containers.
+- [Coding agent images](coding-agent-images.md): Dockerfiles, dependencies, and GHCR publishing for the host and coding-agent containers.
 
 Keep user-facing behavior in `docs/developer/`; use these files for implementation details and continuation context.

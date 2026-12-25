@@ -3,8 +3,17 @@ const { constants } = require('os');
 const commands = require('./commands');
 const DEFAULT_MODULE_RECIPE = require('./commands/moduleProvisioning').defaultRecipe;
 const { cliOverrides, validateModuleDeps } = require('./commands/moduleConfig');
+const {
+  DEFAULT_IMAGE_HOST,
+  DEFAULT_HOST_VERSION,
+  DEFAULT_AGENT_IMAGES,
+  HOST_CONFIG,
+  resolveImages,
+  resolveHostWithPrecedence,
+  pickHostOptions,
+  hostArgs,
+} = require('./docker/imageResolution');
 
-const DEFAULT_HOST_IMAGE = 'syntrocontainer/silverstripe-dev:8.4-apache';
 const DEFAULT_DB_IMAGE = 'mysql:8-oracle';
 
 function proxyCommandStatus(command) {
@@ -19,8 +28,10 @@ function proxyCommandStatus(command) {
 }
 
 const GLOBAL_VALUE_OPTIONS = new Set([
-  '--image-host', '-h', '--image-db', '-d', '--tz', '--ss-env-type', '--mode', '--recipe',
+  '--image-host', '-h', '--host-version', '--image-db', '-d', '--tz', '--ss-env-type', '--mode', '--recipe',
   '--module-deps', '--module-app', '--ports-host', '--ports-db',
+  '--pi-image', '--pi-version', '--copilot-image', '--copilot-version',
+  '--opencode-image', '--opencode-version',
 ]);
 
 function agentCommandIndex(args) {
@@ -73,6 +84,45 @@ function agentParserArgs(args, agentIndex) {
   return [...args.slice(0, nameIndex + 1), ...ttyArgs, '--', ...nativeArgs];
 }
 
+function explicitHostOptions(args, agentIndex) {
+  const doubleDash = args.indexOf('--');
+  const end = doubleDash === -1 ? args.length : doubleDash;
+  const globalEnd = agentIndex === -1 ? end : Math.min(agentIndex, end);
+  const result = {};
+  for (let index = 0; index < globalEnd; index += 1) {
+    const argument = args[index];
+    let name;
+    let value;
+    if (argument === '--image-host' || argument === '-h') name = 'image-host';
+    else if (argument === '--host-version') name = 'host-version';
+    else if (argument.startsWith('--image-host=')) {
+      name = 'image-host';
+      value = argument.slice('--image-host='.length);
+    } else if (argument.startsWith('--host-version=')) {
+      name = 'host-version';
+      value = argument.slice('--host-version='.length);
+    } else if (argument.startsWith('-h=')) {
+      name = 'image-host';
+      value = argument.slice('-h='.length);
+    }
+    if (name) {
+      if (value === undefined) {
+        const next = args[index + 1];
+        if (index + 1 < globalEnd && !next.startsWith('-')) {
+          value = next;
+          index += 1;
+        }
+      }
+      if (value !== undefined) result[name] = value;
+    }
+  }
+  return result;
+}
+
+function mergeProjectHost(result, config) {
+  return { ...result, ...pickHostOptions(config) };
+}
+
 const rawArgs = process.argv.slice(2);
 const agentIndex = agentCommandIndex(rawArgs);
 const normalizedArgs = withoutDottedAgentOverrides(rawArgs, agentIndex);
@@ -82,14 +132,46 @@ parser
   .option('image-host', {
     alias: 'h',
     type: 'string',
-    description: 'The image of the host container',
-    default: DEFAULT_HOST_IMAGE,
+    description: 'The repository of the host container (a legacy tag is also accepted)',
+    default: DEFAULT_IMAGE_HOST,
+  })
+  // No static default: a legacy tagged image-host can supply the effective tag.
+  .option('host-version', {
+    type: 'string',
+    description: `The Docker tag of the host container (default: ${DEFAULT_HOST_VERSION})`,
   })
   .option('image-db', {
     alias: 'd',
     type: 'string',
     description: 'The image of the database container',
     default: DEFAULT_DB_IMAGE,
+  })
+  .option('pi-image', {
+    type: 'string',
+    description: 'The Pi agent image repository',
+    default: DEFAULT_AGENT_IMAGES.pi,
+  })
+  .option('pi-version', {
+    type: 'string',
+    description: 'The Pi agent Docker tag (defaults to host-version)',
+  })
+  .option('copilot-image', {
+    type: 'string',
+    description: 'The Copilot CLI agent image repository',
+    default: DEFAULT_AGENT_IMAGES.copilot,
+  })
+  .option('copilot-version', {
+    type: 'string',
+    description: 'The Copilot CLI agent Docker tag (defaults to host-version)',
+  })
+  .option('opencode-image', {
+    type: 'string',
+    description: 'The OpenCode agent image repository',
+    default: DEFAULT_AGENT_IMAGES.opencode,
+  })
+  .option('opencode-version', {
+    type: 'string',
+    description: 'The OpenCode agent Docker tag (defaults to host-version)',
   })
   .option('tz', {
     type: 'string',
@@ -265,8 +347,7 @@ parser
         default: 'syntro/ssto:^2',
         type: 'string',
       }).option('container', {
-        describe: 'specify the container to be used (must contain a composer installation)',
-        default: DEFAULT_HOST_IMAGE,
+        describe: 'specify the container to be used (must contain a composer installation; defaults to the effective host image)',
         type: 'string',
       }).option('ignore-platform-reqs', {
         type: 'boolean',
@@ -299,6 +380,23 @@ parser
   .demandCommand()
   .pkgConf('ssdev')
   .middleware((argv) => {
+    const cliHost = explicitHostOptions(rawArgs, agentIndex);
+    const configObjects = parser.getOptions().configObjects || [];
+    const projectHost = configObjects.reduce(mergeProjectHost, {});
+    const host = resolveHostWithPrecedence(argv, {
+      cli: cliHost,
+      project: projectHost,
+      sourcesProvided: true,
+    });
+    const effectiveHostArgs = hostArgs(host);
+    Object.assign(argv, {
+      'image-host': effectiveHostArgs['image-host'],
+      imageHost: effectiveHostArgs['image-host'],
+      'host-version': effectiveHostArgs['host-version'],
+      hostVersion: effectiveHostArgs['host-version'],
+      [HOST_CONFIG]: { cli: cliHost, project: projectHost },
+    });
+    resolveImages(argv);
     const overrides = cliOverrides(rawArgs, { command: 'agent', commandIndex: agentIndex });
     const result = {};
     if (overrides.recipe !== undefined) result.recipe = overrides.recipe;

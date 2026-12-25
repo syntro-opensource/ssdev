@@ -4,14 +4,10 @@ const hostVolumes = require('./hostVolumes');
 const agentUser = require('./agentUser');
 const instanceLabels = require('../instanceLabels');
 const { configFromArgs } = require('../../commands/moduleConfig');
-
-const images = {
-  pi: 'syntrocontainer/ssdev-agent-pi:latest',
-  copilot: 'syntrocontainer/ssdev-agent-copilot:latest',
-  opencode: 'syntrocontainer/ssdev-agent-opencode:latest',
-};
+const { resolveImages } = require('../imageResolution');
 
 function agentService(args) {
+  const images = resolveImages(args);
   const image = images[args.codingAgent];
   if (!image) throw new Error(`Unknown coding agent: ${args.codingAgent}`);
   const user = agentUser();
@@ -63,5 +59,4 @@ function agentService(args) {
   return service;
 }
 
-agentService.images = images;
 module.exports = agentService;
