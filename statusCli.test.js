@@ -195,7 +195,10 @@ test('wait exits after a continuously streaming HTTP response', async () => {
     response = outgoing;
     outgoing.writeHead(200, { 'Content-Type': 'text/plain' });
     outgoing.write('chunk');
-    interval = setInterval(() => outgoing.write('chunk'), 10);
+    outgoing.on('error', () => clearInterval(interval));
+    interval = setInterval(() => {
+      if (!outgoing.destroyed && outgoing.writable) outgoing.write('chunk');
+    }, 10);
   });
   await listen(server);
   const { port } = server.address();
@@ -241,10 +244,17 @@ test('wait enforces its deadline for slow HTTP headers', async () => {
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
+    let interval;
+    const stop = () => clearInterval(interval);
+    socket.on('error', stop);
+    socket.on('close', () => {
+      sockets.delete(socket);
+      stop();
+    });
     socket.write('HTTP/1.1 200 OK\r\n');
-    const interval = setInterval(() => socket.write('X-Slow: yes\r\n'), 10);
-    socket.on('close', () => clearInterval(interval));
+    interval = setInterval(() => {
+      if (!socket.destroyed && socket.writable) socket.write('X-Slow: yes\r\n');
+    }, 10);
   });
   await listen(server);
   const { port } = server.address();
