@@ -1,8 +1,8 @@
 # Managing the Host Container
 
 By default, ssdev uses the [ghcr.io/syntro-opensource/ssdev-host:8.4-apache](https://github.com/syntro-opensource/ssdev/pkgs/container/ssdev-host)
-container to serve your project. GHCR packages must be set to **Public** after
-their first publication to allow anonymous pulls. Its sources are maintained in
+container to serve your project. The published GHCR packages are public and
+support anonymous pulls. Its sources are maintained in
 `docker/silverstripe-dev/`; the shared agent images inherit the same host
 runtime. See [the container image guide](../agents/coding-agent-images.md) for
 the build hierarchy, runtime matrix, tags, and publishing policy.
@@ -47,15 +47,15 @@ is served in two ways:
 You can tell ssdev to use any container you like by supplying its repository and
 Docker tag separately:
 ```
-ssdev --image-host your/container --host-version 1 up
+ssdev --image-host ghcr.io/syntro-opensource/ssdev-host --host-version 8.3-apache up
 ```
-The effective image is `your/container:1`. The equivalent `package.json`
-configuration is:
+The effective image is `ghcr.io/syntro-opensource/ssdev-host:8.3-apache`. The
+equivalent `package.json` configuration is:
 ```json
 {
   "ssdev": {
     "image-host": "ghcr.io/syntro-opensource/ssdev-host",
-    "host-version": "8.0-apache-buster"
+    "host-version": "8.3-apache"
   }
 }
 ```

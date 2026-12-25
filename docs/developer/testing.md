@@ -79,9 +79,10 @@ manifests from validated build digests only after both architectures pass. Smoke
 containers use `--pull=never` when `SSDEV_SMOKE_PULL=0`, so missing local images fail
 without registry access. Publishing retries may combine matching artifacts from
 different attempts; outdated workflow commits skip rolling-tag promotion but retain
-build-specific manifests. After the first push, set all five GHCR packages to
-**Public** and verify anonymous pulls on both architectures with a clean Docker
-configuration. See
+build-specific manifests. The one-time visibility setup requires all five GHCR
+packages to be **Public**. The published `8.4-apache` images have been verified
+with anonymous pulls on both architectures using a clean Docker configuration.
+See
 [the agent testing guide](../agents/testing.md#container-image-validation) for
 commands, exact build-specific image overrides, supported platforms, and the
 public visibility steps. The authoritative PHP build matrix is

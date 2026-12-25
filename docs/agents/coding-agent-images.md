@@ -53,7 +53,10 @@ CLI allowlist; custom host versions and explicit agent tags remain supported.
 The upstream reference is the
 [PHP runtime matrix](https://github.com/syntro-opensource/workflows/blob/master/.github/workflows/internal_build_containers.yml).
 Adding a runtime requires updating the central JSON file, not separate workflow
-matrices.
+matrices. The published GHCR matrix covers these runtimes. Legacy Docker Hub
+hosts with older tags remain supported, but corresponding GHCR agent images may
+not exist for older PHP versions; configure compatible agent repositories and
+explicit versions when needed.
 
 ## Local hierarchy build
 
@@ -156,6 +159,7 @@ for image in ssdev-host ssdev-agent-base ssdev-agent-pi ssdev-agent-copilot ssde
 done
 ```
 
+The published `8.4-apache` packages have passed these anonymous pull checks.
 Record any remaining visibility changes separately from authenticated workflow
 results.
 
@@ -200,9 +204,8 @@ The real Docker integration tests can use the exact migration hierarchy through
 `SSDEV_TEST_AGENT_BASE_IMAGE`. Each reference must include a tag; registry ports
 are supported. The helper converts host and all three agent references into
 global ssdev CLI arguments. Use `SSDEV_DOCKER_INTEGRATION=1` to opt in. Use
-build-specific GHCR references until the corresponding rolling tags have been
-published; explicit Docker Hub and custom repositories remain supported. See
-[testing](testing.md).
+build-specific GHCR references for an exact, reproducible hierarchy; explicit
+Docker Hub and custom repositories remain supported. See [testing](testing.md).
 
 Images built from the same source runtime are aligned, but locally cached images
 or independently pulled mutable tags can differ. ssdev does not query a registry

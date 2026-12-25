@@ -25,14 +25,14 @@ when the host version changes.
 ssdev --host-version 8.3-apache agent pi
 
 # Select an explicit Pi tag without changing the host
-ssdev --host-version 8.4-apache --pi-version 1.10.0-8.4-apache agent pi
+ssdev --host-version 8.4-apache --pi-version 1.11.0-8.4-apache agent pi
 ```
 
 The unified container workflow publishes all five ssdev-owned images to GHCR,
 including a rolling `<host-version>` tag and a version-specific
 `<agent-version>-<host-version>` tag for each agent. The agent name is not part
-of the tag. Availability depends on a successful publishing run and the GHCR
-packages being set to **Public** for anonymous pulls. See
+of the tag. The published GHCR packages support anonymous pulls. Availability
+of additional tags depends on a successful publishing run. See
 [Configuration](configuration.md#image-resolution)
 for compatibility and custom image examples, [`docker/php-versions.json`](../../docker/php-versions.json)
 for the authoritative build matrix, and [the container image guide](../agents/coding-agent-images.md)
@@ -118,11 +118,10 @@ checkout. Instance isolation itself still works for worktrees.
 
 ## Direct Docker usage
 
-The examples below use the rolling `8.4-apache` convention after the
-corresponding workflow has published it and the GHCR package has been set to
-**Public**. Until then, use an explicitly available build-specific tag or a local
-image instead; do not assume a new rolling tag exists. Legacy `latest` tags are
-not created by the workflow.
+The examples below use the published rolling `8.4-apache` GHCR tags, verified
+for anonymous AMD64 and ARM64 pulls. For other runtimes, use an explicitly
+available tag or a local image; older PHP versions may not have corresponding
+GHCR agent images. Legacy `latest` tags are not created by the workflow.
 Mount the project into `/workspace` and pass credentials through the
 environment:
 

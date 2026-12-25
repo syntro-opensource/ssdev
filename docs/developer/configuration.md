@@ -8,7 +8,7 @@ Run `ssdev --help` for the complete command-line reference. Options can also be 
     "image-host": "ghcr.io/syntro-opensource/ssdev-host",
     "host-version": "8.3-apache",
     "pi-image": "ghcr.io/syntro-opensource/ssdev-agent-pi",
-    "pi-version": "1.10.0-8.3-apache",
+    "pi-version": "1.11.0-8.3-apache",
     "copilot-image": "ghcr.io/syntro-opensource/ssdev-agent-copilot",
     "opencode-image": "ghcr.io/syntro-opensource/ssdev-agent-opencode",
     "ports-host": ["8080:80"]
@@ -88,6 +88,13 @@ that explicit Docker Hub host while using the independent options:
 }
 ```
 
+The legacy Docker Hub reference remains supported. However, automatic agent
+selection uses the same tag with the default GHCR agent repositories. Older PHP
+versions may not have corresponding agent images on GHCR. If the inherited tag
+is unavailable, configure compatible agent repositories and explicit
+`pi-version`, `copilot-version`, or `opencode-version` values; ssdev does not
+rewrite the legacy host or choose a replacement tag.
+
 Omit `image-host` and `host-version` to use the GHCR defaults instead. Explicit
 Docker Hub and custom repositories are never rewritten.
 
@@ -128,9 +135,10 @@ ssdev release.
 five ssdev-owned images exclusively to GHCR. Rolling `<host-version>` tags and
 version-specific `<agent-version>-<host-version>` agent tags follow the branch
 policy in [the container image guide](../agents/coding-agent-images.md#tags-and-publishing).
-After the first push, a package administrator must set each GHCR package to
-**Public** using [GitHub's package visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
-Only then can users pull the default images anonymously on AMD64 and ARM64.
+The one-time GHCR visibility setup requires each package to be **Public** using
+[GitHub's package visibility settings](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility).
+The published `8.4-apache` packages have been verified for anonymous AMD64 and
+ARM64 pulls.
 New tags are available only after a successful publishing run. The workflow
 does not modify existing Docker Hub images or the upstream workflows repository;
 explicit Docker Hub and custom image overrides remain supported.
