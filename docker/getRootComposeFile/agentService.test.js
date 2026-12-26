@@ -165,9 +165,13 @@ test('rejects unknown agents', () => {
 });
 
 test('the wrapper default resolves to the mounted agentStart.js', () => {
-  const wrapper = fs.readFileSync(path.join(__dirname, '..', 'agents', 'ssdev-agent.sh'), 'utf8');
+  const wrapperPath = path.join(__dirname, '..', 'agents', 'ssdev-agent.sh');
+  const wrapper = fs.readFileSync(wrapperPath, 'utf8');
 
   expect(wrapper).toContain('/opt/ssdev/agents/agentStart.js');
+  // The Compose entrypoint executes the bind-mounted file directly.
+  expect(wrapper.startsWith('#!/usr/bin/env bash')).toBe(true);
+  fs.accessSync(wrapperPath, fs.constants.X_OK);
 });
 
 test.each(['project', 'module'])('%s agents bind-mount the context helpers read-only', (mode) => {

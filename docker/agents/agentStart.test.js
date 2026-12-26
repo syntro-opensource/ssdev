@@ -87,6 +87,14 @@ test('a missing HOME reports the runtime variable instead of a path type error',
   expect(() => installAgentContext('pi', env)).toThrow(/HOME is not set/);
 });
 
+test('relative HOME or TMPDIR values are rejected instead of writing into the checkout', () => {
+  const relativeHome = { ...fixture().env, HOME: 'relative/home' };
+  const relativeTmpdir = { ...fixture().env, TMPDIR: 'relative/tmp' };
+
+  expect(() => installAgentContext('opencode', relativeHome)).toThrow(/absolute paths/);
+  expect(() => installAgentContext('copilot', relativeTmpdir)).toThrow(/absolute paths/);
+});
+
 test('the wrapper delivers the context once and execs the agent with all arguments', () => {
   const fixtureDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-wrapper-')));
   directories.push(fixtureDir);

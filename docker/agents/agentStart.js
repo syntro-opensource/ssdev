@@ -23,6 +23,9 @@ function installAgentContext(agent, env) {
   }
   const content = renderAgentContext(contextEnv(env));
   const target = integration(env);
+  if (!path.isAbsolute(target.file)) {
+    throw new Error('HOME and TMPDIR must be absolute paths; cannot write the ssdev agent context');
+  }
   fs.mkdirSync(target.dir || path.dirname(target.file), { recursive: true });
   fs.writeFileSync(target.file, content);
   return { agent, file: target.file };
