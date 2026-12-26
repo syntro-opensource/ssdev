@@ -55,11 +55,16 @@ test('never leaks unrelated environment values', () => {
 });
 
 test.each([
-  ['http://user:pass@host', 'credentials'],
-  ['http://host/?token=synthetic-secret', 'sensitive'],
-  ['http://host/?access_token=synthetic-secret', 'sensitive'],
-  ['ftp://host', 'HTTP(S)'],
-  ['not a URL', 'valid URL'],
+  'http://user:pass@host',
+  'http://host/?token=synthetic-secret',
+  'http://host/?access_token=synthetic-secret',
+  'http://host/?access_key=synthetic-secret',
+  'http://host/?private_key=synthetic-secret',
+  'http://host/?signature=synthetic-secret',
+  'http://host/?bearer=synthetic-secret',
+  'http://host/?pwd=synthetic-secret',
+  'ftp://host',
+  'not a URL',
 ])('rejects unsafe SSDEV_APP_URL %s', (value) => {
   expect(() => renderContext(envFor('project', { SSDEV_APP_URL: value }))).toThrow();
 });
@@ -243,6 +248,15 @@ test('project mode entrypoint delivers pi context once', () => {
   });
   expect(result.status).toBe(0);
   expect(fs.readFileSync(path.join(f.home, '.ssdev-context', 'context.md'), 'utf8')).toContain('SSDEV_MODE=project');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('user-supplied --append-system-prompt survives alongside the ssdev one', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'pi', ['--append-system-prompt', 'user text', '--print', 'hi']).status).toBe(0);
+  const rec = recordOf(f);
+  expect(rec.argv.filter((a) => a === '--append-system-prompt')).toHaveLength(2);
+  expect(rec.argv).toContain('user text');
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 

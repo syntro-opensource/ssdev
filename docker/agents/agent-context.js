@@ -13,7 +13,7 @@ function fail(message) {
   process.exit(1);
 }
 
-const SENSITIVE_KEY = /token|secret|password|passwd|pwd|pass|api[-_]?key|^key$|session|credential|auth/i;
+const SENSITIVE_KEY = /token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|_key$|^key$|signature|bearer|session|credential|auth/i;
 
 function assertSafeUrl(value) {
   let url;
