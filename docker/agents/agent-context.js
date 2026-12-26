@@ -13,7 +13,7 @@ function fail(message) {
   process.exit(1);
 }
 
-const SENSITIVE_KEY = /token|secret|password|passwd|api[-_]?key|auth/i;
+const SENSITIVE_KEY = /token|secret|password|passwd|api[-_]?key|^key$|session|credential|auth/i;
 
 function assertSafeUrl(value) {
   let url;
@@ -181,19 +181,12 @@ function assertNotSymlink(file) {
   }
 }
 
-function contextDir(env) {
-  const home = env.HOME;
-  if (!home) throw new Error('HOME is not set; cannot generate ssdev context');
-  const dir = path.join(realPath(home), '.ssdev-context');
-  assertOutsideEnvRoots(dir, env);
-  return dir;
-}
-
 function writeContextFile(env) {
   const content = renderContext(env);
   const home = realPath(env.HOME);
   const dir = path.join(home, '.ssdev-context');
   assertOutsideEnvRoots(dir, env);
+  assertNoSymlinkComponent(dir, home);
   fs.mkdirSync(dir, { recursive: true });
   assertNoSymlinkComponent(dir, home);
   assertOutsideEnvRoots(realPath(dir), env);
@@ -205,11 +198,15 @@ function writeContextFile(env) {
 
 function mergeOpenCodeConfig(env, contextFile) {
   const home = realPath(env.HOME);
-  const configDir = path.join(home, '.config', 'opencode');
+  const configBase = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
+    ? realPath(env.XDG_CONFIG_HOME) : path.join(home, '.config');
+  const configDir = path.join(configBase, 'opencode');
   const configFile = path.join(configDir, 'opencode.json');
-  fs.mkdirSync(configDir, { recursive: true });
-  assertNoSymlinkComponent(configDir, home);
+  assertNoSymlinkComponent(configDir, configBase);
   assertOutsideEnvRoots(configDir, env);
+  fs.mkdirSync(configDir, { recursive: true });
+  assertNoSymlinkComponent(configDir, configBase);
+  assertOutsideEnvRoots(realPath(configDir), env);
   let config = {};
   if (fs.existsSync(configFile)) {
     assertNotSymlink(configFile);
@@ -225,6 +222,7 @@ function mergeOpenCodeConfig(env, contextFile) {
   let instructions = [];
   if (Array.isArray(config.instructions)) instructions = [...config.instructions];
   else if (typeof config.instructions === 'string') instructions = [config.instructions];
+  else if (config.instructions !== undefined) throw new Error(`existing ${configFile} has non-string, non-array instructions`);
   if (instructions.includes(contextFile)) return;
   instructions.push(contextFile);
   config.instructions = instructions;
@@ -285,5 +283,5 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  renderContext, assertSafeUrl, contextDir, mergeOpenCodeConfig,
+  renderContext, assertSafeUrl, mergeOpenCodeConfig,
 };

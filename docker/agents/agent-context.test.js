@@ -256,6 +256,79 @@ test('copilot normalizes trailing slashes and duplicates', () => {
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
+test('dangling symlinks are refused before any directory is created', () => {
+  const f = setup();
+  fs.symlinkSync(path.join(f.project, 'missing-target'), path.join(f.home, '.ssdev-context'));
+  expect(runEntrypoint(f, 'pi', []).status).not.toBe(0);
+  expect(fs.existsSync(path.join(f.project, 'missing-target'))).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+
+  const g = setup();
+  fs.symlinkSync(path.join(g.project, 'missing-config'), path.join(g.home, '.config'));
+  expect(runEntrypoint(g, 'opencode', []).status).not.toBe(0);
+  expect(fs.existsSync(path.join(g.project, 'missing-config'))).toBe(false);
+  fs.rmSync(g.root, { recursive: true, force: true });
+});
+
+test('opencode honours XDG_CONFIG_HOME and rejects non-string/non-array instructions', () => {
+  const f = setup();
+  const xdg = path.join(f.root, 'xdg');
+  fs.mkdirSync(xdg, { recursive: true });
+  expect(runEntrypoint(f, 'opencode', [], { XDG_CONFIG_HOME: xdg }).status).toBe(0);
+  const config = JSON.parse(fs.readFileSync(path.join(xdg, 'opencode', 'opencode.json'), 'utf8'));
+  expect(config.instructions).toEqual([path.join(f.home, '.ssdev-context', 'context.md')]);
+  fs.rmSync(f.root, { recursive: true, force: true });
+
+  const g = setup();
+  const configDir = path.join(g.home, '.config', 'opencode');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'opencode.json'), JSON.stringify({ instructions: 42 }));
+  expect(runEntrypoint(g, 'opencode', []).status).not.toBe(0);
+  fs.rmSync(g.root, { recursive: true, force: true });
+});
+
+function projectOverrides(f) {
+  return {
+    SSDEV_MODE: 'project',
+    SSDEV_PROJECT_DIR: f.app,
+    SSDEV_APP_DIR: f.app,
+    SSDEV_VENDOR_DIR: path.join(f.app, 'vendor'),
+    SSDEV_BIN_DIR: path.join(f.app, 'vendor', 'bin'),
+  };
+}
+
+test.each(['copilot', 'opencode'])('%s project mode delivers exactly once', (agent) => {
+  const f = setup();
+  expect(runEntrypoint(f, agent, [], projectOverrides(f)).status).toBe(0);
+  if (agent === 'copilot') {
+    expect(recordOf(f).dirs.split(',')).toEqual([path.join(f.home, '.ssdev-context')]);
+  } else {
+    const config = JSON.parse(fs.readFileSync(path.join(f.home, '.config', 'opencode', 'opencode.json'), 'utf8'));
+    expect(config.instructions).toEqual([path.join(f.home, '.ssdev-context', 'context.md')]);
+  }
+  expect(fs.readFileSync(path.join(f.home, '.ssdev-context', 'context.md'), 'utf8')).toContain('SSDEV_MODE=project');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('skill contents are never embedded in the generated context', () => {
+  const f = setup();
+  fs.writeFileSync(path.join(f.project, 'SKILL.md'), 'SKILL-MARKER-214');
+  expect(runEntrypoint(f, 'pi', []).status).toBe(0);
+  expect(fs.readFileSync(path.join(f.home, '.ssdev-context', 'context.md'), 'utf8')).not.toContain('SKILL-MARKER-214');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('concurrent homes produce isolated contexts', () => {
+  const a = setup();
+  const b = setup();
+  expect(runEntrypoint(a, 'pi', []).status).toBe(0);
+  expect(runEntrypoint(b, 'pi', [], { SSDEV_APP_URL: 'http://host:9999' }).status).toBe(0);
+  expect(fs.readFileSync(path.join(a.home, '.ssdev-context', 'context.md'), 'utf8')).toContain('SSDEV_APP_URL=http://host\n');
+  expect(fs.readFileSync(path.join(b.home, '.ssdev-context', 'context.md'), 'utf8')).toContain('SSDEV_APP_URL=http://host:9999');
+  fs.rmSync(a.root, { recursive: true, force: true });
+  fs.rmSync(b.root, { recursive: true, force: true });
+});
+
 test('agent signal is re-raised by the entrypoint', () => {
   const f = setup();
   fs.writeFileSync(path.join(f.bin, 'pi'), '#!/usr/bin/env node\nprocess.kill(process.pid, \'SIGTERM\');\n');
