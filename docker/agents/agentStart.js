@@ -21,11 +21,19 @@ function installAgentContext(agent, env) {
   if (agent !== 'copilot' && !env.HOME) {
     throw new Error('HOME is not set; cannot write the ssdev agent context');
   }
-  const content = renderAgentContext(contextEnv(env));
+  const values = contextEnv(env);
+  const content = renderAgentContext(values);
   const target = integration(env);
   if (!path.isAbsolute(target.file)) {
     throw new Error('HOME and TMPDIR must be absolute paths; cannot write the ssdev agent context');
   }
+  // Overrides must not redirect the generated files into the mounted checkout or app.
+  const resolved = path.posix.resolve(target.file);
+  [values.projectDir, values.appDir].forEach((mounted) => {
+    if (resolved === mounted || resolved.startsWith(`${mounted}/`)) {
+      throw new Error('HOME and TMPDIR must not point inside the mounted ssdev directories');
+    }
+  });
   fs.mkdirSync(target.dir || path.dirname(target.file), { recursive: true });
   fs.writeFileSync(target.file, content);
   return { agent, file: target.file };

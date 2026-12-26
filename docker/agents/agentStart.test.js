@@ -113,6 +113,16 @@ test('relative HOME or TMPDIR values are rejected instead of writing into the ch
   expect(() => installAgentContext('copilot', relativeTmpdir)).toThrow(/absolute paths/);
 });
 
+test('HOME or TMPDIR overrides pointing into the mounted directories are rejected', () => {
+  const appHome = { ...fixture().env, HOME: '/var/www/html' };
+  const traversingHome = { ...fixture().env, HOME: '/var/www/html/../html' };
+  const projectTmpdir = { ...fixture().env, TMPDIR: '/workspace/module/tmp' };
+
+  expect(() => installAgentContext('pi', appHome)).toThrow(/mounted ssdev directories/);
+  expect(() => installAgentContext('opencode', traversingHome)).toThrow(/mounted ssdev directories/);
+  expect(() => installAgentContext('copilot', projectTmpdir)).toThrow(/mounted ssdev directories/);
+});
+
 test('the wrapper delivers the context once and execs the agent with all arguments', () => {
   const fixtureDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-wrapper-')));
   directories.push(fixtureDir);
