@@ -13,7 +13,7 @@ function fail(message) {
   process.exit(1);
 }
 
-const SENSITIVE_KEY = /token|secret|password|passwd|api[-_]?key|^key$|session|credential|auth/i;
+const SENSITIVE_KEY = /token|secret|password|passwd|pwd|pass|api[-_]?key|^key$|session|credential|auth/i;
 
 function assertSafeUrl(value) {
   let url;
@@ -103,8 +103,8 @@ function renderContext(env) {
       '',
       'Direct commands use the current directory. Run `composer validate` and project scripts such as',
       '`npm run build` from the module checkout. The generated application supplies the Composer dependencies.',
-      'PATH searches system tools first, then "$SSDEV_BIN_DIR". Invoke module-local tools explicitly and',
-      'check availability before use.',
+      'PATH searches system tools first, then "$SSDEV_BIN_DIR". Use `"$SSDEV_BIN_DIR/<tool>"` for an',
+      'exact application binary. Invoke module-local tools explicitly and check availability before use.',
       '',
       'The internal proxy runs `ssdev exec` and `ssdev run` commands in "$SSDEV_APP_DIR" inside this',
       'agent container and leaves your working directory unchanged. Examples when the tools are installed:',
@@ -202,10 +202,11 @@ function mergeOpenCodeConfig(env, contextFile) {
     ? realPath(env.XDG_CONFIG_HOME) : path.join(home, '.config');
   const configDir = path.join(configBase, 'opencode');
   const configFile = path.join(configDir, 'opencode.json');
-  assertNoSymlinkComponent(configDir, configBase);
+  assertNoSymlinkComponent(configDir, home);
+  assertNotSymlink(configBase);
   assertOutsideEnvRoots(configDir, env);
   fs.mkdirSync(configDir, { recursive: true });
-  assertNoSymlinkComponent(configDir, configBase);
+  assertNoSymlinkComponent(configDir, home);
   assertOutsideEnvRoots(realPath(configDir), env);
   let config = {};
   if (fs.existsSync(configFile)) {

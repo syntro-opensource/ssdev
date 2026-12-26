@@ -106,7 +106,7 @@ project and user instructions are preserved:
 | --- | --- |
 | Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; does not replace the system prompt) |
 | GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` extended with the context directory containing `AGENTS.md` (existing entries preserved) |
-| OpenCode | `instructions` entry in `$HOME/.config/opencode/opencode.json` (existing keys and entries preserved, added once) |
+| OpenCode | `instructions` entry in `opencode.json` under `$XDG_CONFIG_HOME` (when absolute) or `$HOME/.config` (existing keys and entries preserved, added once) |
 
 No ssdev skills are bundled and no skill contents are injected. User
 arguments are passed through unchanged.

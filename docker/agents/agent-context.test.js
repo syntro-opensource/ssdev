@@ -268,6 +268,14 @@ test('dangling symlinks are refused before any directory is created', () => {
   expect(runEntrypoint(g, 'opencode', []).status).not.toBe(0);
   expect(fs.existsSync(path.join(g.project, 'missing-config'))).toBe(false);
   fs.rmSync(g.root, { recursive: true, force: true });
+
+  const h = setup();
+  const target = path.join(h.project, 'config-target');
+  fs.mkdirSync(target, { recursive: true });
+  fs.symlinkSync(target, path.join(h.home, '.config'));
+  expect(runEntrypoint(h, 'opencode', []).status).not.toBe(0);
+  expect(fs.existsSync(path.join(target, 'opencode'))).toBe(false);
+  fs.rmSync(h.root, { recursive: true, force: true });
 });
 
 test('opencode honours XDG_CONFIG_HOME and rejects non-string/non-array instructions', () => {
