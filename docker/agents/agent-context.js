@@ -25,6 +25,7 @@ function assertSafeUrl(value) {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new Error('SSDEV_APP_URL must be an HTTP(S) URL');
   }
+  if (!url.hostname) throw new Error('SSDEV_APP_URL must have a hostname');
   if (url.username || url.password) {
     throw new Error('SSDEV_APP_URL must not contain embedded credentials');
   }
@@ -203,10 +204,12 @@ function mergeOpenCodeConfig(env, contextFile) {
   const configDir = path.join(configBase, 'opencode');
   const configFile = path.join(configDir, 'opencode.json');
   assertNoSymlinkComponent(configDir, home);
+  assertNoSymlinkComponent(configDir, configBase);
   assertNotSymlink(configBase);
   assertOutsideEnvRoots(configDir, env);
   fs.mkdirSync(configDir, { recursive: true });
   assertNoSymlinkComponent(configDir, home);
+  assertNoSymlinkComponent(configDir, configBase);
   assertOutsideEnvRoots(realPath(configDir), env);
   let config = {};
   if (fs.existsSync(configFile)) {
@@ -228,6 +231,38 @@ function mergeOpenCodeConfig(env, contextFile) {
   instructions.push(contextFile);
   config.instructions = instructions;
   fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
+}
+
+function readJsonSafe(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) { // eslint-disable-line no-unused-vars
+    return null;
+  }
+}
+
+// Pi's --append-system-prompt replaces discovery of .pi/APPEND_SYSTEM.md, so
+// for a trusted project the entrypoint merges that file into the flag input.
+function piProjectTrusted(env, args) {
+  if (args.includes('--approve')) return true;
+  const agentDir = env.PI_CODING_AGENT_DIR || path.join(realPath(env.HOME), '.pi', 'agent');
+  const settings = readJsonSafe(path.join(agentDir, 'settings.json'));
+  if (settings && settings.defaultProjectTrust === 'always') return true;
+  const trust = readJsonSafe(path.join(agentDir, 'trust.json'));
+  if (!trust || typeof trust !== 'object') return false;
+  for (let dir = realPath(env.SSDEV_PROJECT_DIR); ; dir = path.dirname(dir)) {
+    if (trust[dir] === true) return true;
+    if (path.dirname(dir) === dir) return false;
+  }
+}
+
+function piFlagFile(env, args, dir, file) {
+  const projectAppend = path.join(env.SSDEV_PROJECT_DIR, '.pi', 'APPEND_SYSTEM.md');
+  if (!piProjectTrusted(env, args) || !fs.existsSync(projectAppend)) return file;
+  assertNotSymlink(projectAppend);
+  const merged = path.join(dir, 'context-merged.md');
+  fs.writeFileSync(merged, `${fs.readFileSync(projectAppend, 'utf8').trim()}\n\n${fs.readFileSync(file, 'utf8')}`);
+  return merged;
 }
 
 function exitWith(result) {
@@ -257,7 +292,7 @@ function main() {
     let execArgs = args;
     const env = { ...process.env };
     if (agent === 'pi') {
-      execArgs = ['--append-system-prompt', file, ...args];
+      execArgs = ['--append-system-prompt', piFlagFile(process.env, args, dir, file), ...args];
     } else if (agent === 'copilot') {
       const agentsFile = path.join(dir, 'AGENTS.md');
       assertNotSymlink(agentsFile);

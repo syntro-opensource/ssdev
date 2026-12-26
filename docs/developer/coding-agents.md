@@ -104,7 +104,7 @@ project and user instructions are preserved:
 
 | Agent | Mechanism |
 | --- | --- |
-| Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; does not replace the system prompt) |
+| Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; for a trusted project with `.pi/APPEND_SYSTEM.md`, that file's contents are merged into the flag input, since the flag otherwise replaces Pi's discovery of it) |
 | GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` extended with the context directory containing `AGENTS.md` (existing entries preserved) |
 | OpenCode | `instructions` entry in `opencode.json` under `$XDG_CONFIG_HOME` (when absolute) or `$HOME/.config` (existing keys and entries preserved, added once) |
 

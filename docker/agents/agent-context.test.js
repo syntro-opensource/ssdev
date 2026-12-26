@@ -63,6 +63,7 @@ test.each([
   'http://host/?signature=synthetic-secret',
   'http://host/?bearer=synthetic-secret',
   'http://host/?pwd=synthetic-secret',
+  'http:///?foo=bar',
   'ftp://host',
   'not a URL',
 ])('rejects unsafe SSDEV_APP_URL %s', (value) => {
@@ -257,6 +258,33 @@ test('user-supplied --append-system-prompt survives alongside the ssdev one', ()
   const rec = recordOf(f);
   expect(rec.argv.filter((a) => a === '--append-system-prompt')).toHaveLength(2);
   expect(rec.argv).toContain('user text');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('trusted project APPEND_SYSTEM.md is merged into the pi flag file', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  const agentDir = path.join(f.home, '.pi', 'agent');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'settings.json'), JSON.stringify({ defaultProjectTrust: 'always' }));
+  expect(runEntrypoint(f, 'pi', []).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  const content = fs.readFileSync(flagFile, 'utf8');
+  expect(content).toContain('PROJECT-APPEND-MARKER-214');
+  expect(content).toContain('# ssdev Development Environment');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('untrusted project APPEND_SYSTEM.md is not merged', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  expect(runEntrypoint(f, 'pi', []).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).not.toContain('PROJECT-APPEND-MARKER-214');
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
