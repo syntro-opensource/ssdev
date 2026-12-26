@@ -237,7 +237,7 @@ command arguments instead.
 Each agent receives the context through a native additive mechanism; user
 instruction files are never created or modified:
 
-| Agent | Mechanism | Generated file (under `$TMPDIR`, default `/tmp`) |
+| Agent | Mechanism | Generated file (under `$TMPDIR`; defaults to the system temp dir, `/tmp` in containers) |
 | --- | --- | --- |
 | Pi | per-run `--append-system-prompt` | `ssdev/agent-context/pi/system.md` |
 | GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (comma list; ssdev prepends its directory and keeps existing entries) | `ssdev/agent-context/copilot/ssdev.instructions.md` |
@@ -248,7 +248,8 @@ trusted `.pi/APPEND_SYSTEM.md` is passed as a second
 `--append-system-prompt` and stays delivered. Pi management subcommands
 (`pi list`, `pi auth`, ...) run without the context injection because a
 leading option flag would break their dispatch. An existing `OPENCODE_CONFIG`
-document is merged into the container-local copy instead of being replaced.
+document is merged into the container-local copy instead of being replaced;
+that copy mirrors the user's config values and is written mode `0600`.
 Copilot instruction directories only load `*.instructions.md` files.
 
 The generated files live under the container-local `TMPDIR` only, are
@@ -256,8 +257,9 @@ rewritten on each launch, and are discarded when the container is removed;
 repeated starts never duplicate the context. They are never placed inside
 the mounted checkout or application, and symlinked target paths are refused.
 Because the wrapper is bind-mounted, the ssdev installation directory must be
-shared with Docker (module mode already requires this). They contain no
-credentials and no other environment variables. Existing project, user, and
+shared with Docker (module mode already requires this). The generated context files contain no
+credentials and no other environment variables; the merged OpenCode config
+copy mirrors the user's own config values and is protected with mode `0600`. Existing project, user, and
 agent-specific instructions are preserved and combined with the generated
 context. No skills are required, bundled, or embedded. Starting an agent
 image directly with Docker runs its default command without the generated

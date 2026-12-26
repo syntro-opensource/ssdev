@@ -115,15 +115,31 @@ test('opencode without an existing config gets the ssdev config only', () => {
   expect(config.instructions).toHaveLength(1);
 });
 
-test('an unreadable or non-object OPENCODE_CONFIG fails the install', () => {
+test('an unreadable or invalid OPENCODE_CONFIG fails the install', () => {
   const { directory, env } = fixture();
   const broken = path.join(directory, 'broken.json');
   fs.writeFileSync(broken, '[1,2]');
+  const scalar = path.join(directory, 'scalar.json');
+  fs.writeFileSync(scalar, JSON.stringify({ instructions: 'AGENTS.md' }));
 
   expect(() => installAgentContext('opencode', { ...env, OPENCODE_CONFIG: broken }))
     .toThrow(/JSON object/);
+  expect(() => installAgentContext('opencode', { ...env, OPENCODE_CONFIG: scalar }))
+    .toThrow(/instructions must be an array/);
   expect(() => installAgentContext('opencode', { ...env, OPENCODE_CONFIG: path.join(directory, 'missing.json') }))
     .toThrow(/ENOENT/);
+});
+
+test('the merged OpenCode config copy is owner-only', () => {
+  const { directory, env } = fixture();
+  const secretConfig = path.join(directory, 'secret.json');
+  fs.writeFileSync(secretConfig, JSON.stringify({ apiKey: 'topsecret' }));
+
+  const { value } = installAgentContext('opencode', { ...env, OPENCODE_CONFIG: secretConfig });
+
+  // eslint-disable-next-line no-bitwise
+  expect(fs.statSync(value).mode & 0o077).toBe(0);
+  expect(fs.readFileSync(value, 'utf8')).toContain('topsecret');
 });
 
 test('an OPENCODE_CONFIG aliased to the generated config stays idempotent', () => {
@@ -160,7 +176,7 @@ test('a missing HOME is irrelevant now that all context files live under TMPDIR'
   expect(() => installAgentContext('pi', env)).not.toThrow();
 });
 
-test('a relative TMPDIR is rejected and TMPDIR falls back to /tmp', () => {
+test('a relative TMPDIR is rejected and TMPDIR falls back to the system temp dir', () => {
   expect(() => installAgentContext('pi', { ...fixture().env, TMPDIR: 'relative/tmp' }))
     .toThrow(/absolute path/);
   const { env } = fixture();
@@ -169,11 +185,12 @@ test('a relative TMPDIR is rejected and TMPDIR falls back to /tmp', () => {
   try {
     result = installAgentContext('pi', env);
   } catch (error) {
-    if (error.code === 'EACCES') return; // shared runner owns /tmp/ssdev
+    if (error.code === 'EACCES') return; // shared runner owns the temp namespace
     throw error;
   }
   try {
-    expect(result.value.startsWith(path.join('/tmp', 'ssdev', 'agent-context', 'pi'))).toBe(true);
+    expect(result.value)
+      .toBe(path.posix.join(fs.realpathSync(os.tmpdir().replace(/\/$/, '')), 'ssdev', 'agent-context', 'pi', 'system.md'));
   } finally {
     fs.rmSync(result.value, { force: true });
   }
@@ -193,7 +210,20 @@ test('a context path through a symbolic link is rejected', () => {
   fs.symlinkSync(appDir, path.join(tmpdir, 'link'));
 
   expect(() => installAgentContext('pi', { ...env, TMPDIR: path.join(tmpdir, 'link', 'x') }))
-    .toThrow(/resolves inside the mounted ssdev directories/);
+    .toThrow(/symbolic link/);
+});
+
+test('a symlinked ssdev root outside the mounts is refused and the user file survives', () => {
+  const { tmpdir, home, env } = fixture();
+  const userFile = path.join(home, '.config', 'agent-context', 'pi', 'system.md');
+  fs.mkdirSync(path.dirname(userFile), { recursive: true });
+  fs.writeFileSync(userFile, 'user content\n');
+  fs.mkdirSync(path.join(tmpdir, 't'));
+  fs.symlinkSync(path.join(home, '.config'), path.join(tmpdir, 't', 'ssdev'));
+
+  expect(() => installAgentContext('pi', { ...env, TMPDIR: path.join(tmpdir, 't') }))
+    .toThrow(/symbolic link/);
+  expect(fs.readFileSync(userFile, 'utf8')).toBe('user content\n');
 });
 
 test('the wrapper injects the Pi append flags and all user arguments', () => {

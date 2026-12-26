@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { contextEnv, renderAgentContext } = require('./agentContext');
 
@@ -9,6 +10,7 @@ function safeRealpath(target) {
   try {
     return fs.realpathSync(target);
   } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
     return target; // Missing on this host (unit fixtures); the lexical value still guards.
   }
 }
@@ -27,20 +29,27 @@ function assertSafeTarget(file, values) {
   if (mounts.some((mounted) => contains(mounted, resolved))) {
     throw new Error('TMPDIR must not point inside the mounted ssdev directories');
   }
-  const existing = fs.lstatSync(resolved, { throwIfNoEntry: false });
-  if (existing && existing.isSymbolicLink()) {
-    throw new Error(`the ssdev agent context path is a symbolic link: ${resolved}`);
+  // Reject any symbolic link in the path; it could redirect the write into
+  // user files or the mounted checkout.
+  const parts = resolved.split('/').filter(Boolean);
+  let prefix = '';
+  for (let index = 0; index < parts.length; index += 1) {
+    prefix += `/${parts[index]}`;
+    const stats = fs.lstatSync(prefix, { throwIfNoEntry: false });
+    if (stats && stats.isSymbolicLink()) {
+      throw new Error(`the ssdev agent context path is or passes through a symbolic link: ${prefix}`);
+    }
   }
-  // Symlinked parents could redirect the write into the checkout.
+  // The first existing ancestor must not resolve into a mounted directory.
   let probe = resolved;
   for (;;) {
     const stats = fs.lstatSync(probe, { throwIfNoEntry: false });
     if (stats) {
-      const base = stats.isSymbolicLink()
-        ? path.posix.resolve(path.posix.dirname(probe), fs.readlinkSync(probe))
-        : probe;
-      const real = safeRealpath(base);
-      if (mounts.some((mounted) => contains(mounted, real) || contains(mounted, base))) {
+      if (stats.isSymbolicLink()) {
+        throw new Error(`the ssdev agent context path is or passes through a symbolic link: ${probe}`);
+      }
+      const real = safeRealpath(probe);
+      if (mounts.some((mounted) => contains(mounted, real))) {
         throw new Error('the ssdev agent context path resolves inside the mounted ssdev directories');
       }
       break;
@@ -63,7 +72,8 @@ function writeContext(agent, env, file) {
 
 // Returns the single shell value the ssdev-agent wrapper exports or injects.
 function installAgentContext(agent, env) {
-  const root = path.posix.join(env.TMPDIR || '/tmp', 'ssdev', 'agent-context');
+  const tmpRoot = env.TMPDIR || safeRealpath(os.tmpdir().replace(/\/$/, ''));
+  const root = path.posix.join(tmpRoot, 'ssdev', 'agent-context');
   if (agent === 'pi') {
     // Pi consumes --append-system-prompt per run: the user agent directory is
     // never written and a trusted project's .pi/APPEND_SYSTEM.md is preserved
@@ -94,11 +104,18 @@ function installAgentContext(agent, env) {
       }
       config = parsed;
     }
-    // Dedup keeps an aliased OPENCODE_CONFIG equal to configPath idempotent.
-    const instructions = (Array.isArray(config.instructions) ? config.instructions : [])
-      .filter((entry) => entry !== contextFile);
+    const instructions = (() => {
+      if (config.instructions === undefined) return [];
+      if (!Array.isArray(config.instructions)) {
+        throw new Error('OPENCODE_CONFIG instructions must be an array of files');
+      }
+      // Dedup keeps an aliased OPENCODE_CONFIG equal to configPath idempotent.
+      return config.instructions.filter((entry) => entry !== contextFile);
+    })();
     fs.mkdirSync(path.posix.dirname(configPath), { recursive: true });
-    fs.writeFileSync(configPath, `${JSON.stringify({ ...config, instructions: [...instructions, contextFile] }, null, 2)}\n`);
+    // The copy mirrors the user's config document, which may contain secrets.
+    fs.writeFileSync(configPath, `${JSON.stringify({ ...config, instructions: [...instructions, contextFile] }, null, 2)}\n`, { mode: 0o600 });
+    fs.chmodSync(configPath, 0o600);
     return { value: configPath };
   }
   throw new Error(`Unknown coding agent: ${agent}`);
