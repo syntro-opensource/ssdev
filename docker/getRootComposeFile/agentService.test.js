@@ -162,3 +162,17 @@ test('uses custom agent repositories and explicit tags verbatim', () => {
 test('rejects unknown agents', () => {
   expect(() => agentService({ ...args, codingAgent: 'unknown' })).toThrow('Unknown coding agent');
 });
+
+test.each(['project', 'module'])('%s agents bind-mount the context helpers read-only', (mode) => {
+  const service = agentService({ ...args, mode, codingAgent: 'copilot' });
+  const agentsDir = path.join(__dirname, '..', 'agents');
+  [
+    ['ssdev-agent.sh', '/usr/local/bin/ssdev-agent'],
+    ['agentStart.js', '/opt/ssdev/agents/agentStart.js'],
+    ['agentContext.js', '/opt/ssdev/agents/agentContext.js'],
+  ].forEach(([file, target]) => {
+    expect(service.volumes).toContainEqual({
+      type: 'bind', source: path.join(agentsDir, file), target, read_only: true,
+    });
+  });
+});

@@ -218,8 +218,9 @@ checkout. Instance isolation itself still works for worktrees.
 
 Agents started with `ssdev agent` receive a concise Markdown development
 environment context before they process their first task. The Compose agent
-service runs the image's `/usr/local/bin/ssdev-agent` entrypoint, which
-regenerates the context on every launch from the effective values of
+service bind-mounts `/usr/local/bin/ssdev-agent` from the active ssdev
+installation, pins it as the entrypoint, and the wrapper regenerates the
+context on every launch from the effective values of
 `SSDEV_MODE`, `SSDEV_PROJECT_DIR`, `SSDEV_APP_DIR`, `SSDEV_VENDOR_DIR`,
 `SSDEV_BIN_DIR`, and `SSDEV_APP_URL`, so a reused running instance reflects
 the active mode. The context explains the source and application directories,
@@ -234,6 +235,9 @@ Each agent receives it through its native additive instruction mechanism:
 | Pi | agent-directory `APPEND_SYSTEM.md` | `$HOME/.pi/agent/APPEND_SYSTEM.md` |
 | GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` | `$TMPDIR` (default `/tmp`)`/ssdev/agent-context/copilot/AGENTS.md` |
 | OpenCode | global instructions file | `$HOME/.config/opencode/AGENTS.md` |
+
+Inside the agent container `$HOME` is `/home/agent`, except on Linux hosts where
+ssdev runs the agent as the host user with `HOME=/tmp`.
 
 The files live inside the agent container only, are rewritten on each launch,
 and are discarded when the container is removed. They contain no credentials

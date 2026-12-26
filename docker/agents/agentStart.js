@@ -18,11 +18,11 @@ const integrations = {
 function installAgentContext(agent, env) {
   const integration = integrations[agent];
   if (!integration) throw new Error(`Unknown coding agent: ${agent}`);
-  const content = renderAgentContext(contextEnv(env));
-  const target = integration(env);
   if (agent !== 'copilot' && !env.HOME) {
     throw new Error('HOME is not set; cannot write the ssdev agent context');
   }
+  const content = renderAgentContext(contextEnv(env));
+  const target = integration(env);
   fs.mkdirSync(target.dir || path.dirname(target.file), { recursive: true });
   fs.writeFileSync(target.file, content);
   return { agent, file: target.file };
@@ -44,4 +44,4 @@ if (require.main === module) {
   if (result.agent === 'copilot') process.stdout.write(`${path.dirname(result.file)}\n`);
 }
 
-module.exports = { installAgentContext, integrations };
+module.exports = { installAgentContext };

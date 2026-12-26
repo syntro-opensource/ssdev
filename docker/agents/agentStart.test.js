@@ -80,6 +80,13 @@ test('unknown agents are rejected', () => {
   expect(() => installAgentContext('gemini', env)).toThrow(/Unknown coding agent/);
 });
 
+test('a missing HOME reports the runtime variable instead of a path type error', () => {
+  const { env } = fixture();
+  delete env.HOME;
+
+  expect(() => installAgentContext('pi', env)).toThrow(/HOME is not set/);
+});
+
 test('the wrapper delivers the context once and execs the agent with all arguments', () => {
   const fixtureDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-wrapper-')));
   directories.push(fixtureDir);
