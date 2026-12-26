@@ -126,6 +126,27 @@ test('an unreadable or non-object OPENCODE_CONFIG fails the install', () => {
     .toThrow(/ENOENT/);
 });
 
+test('an OPENCODE_CONFIG aliased to the generated config stays idempotent', () => {
+  const { env } = fixture();
+
+  const first = installAgentContext('opencode', env);
+  const second = installAgentContext('opencode', { ...env, OPENCODE_CONFIG: first.value });
+  const third = installAgentContext('opencode', { ...env, OPENCODE_CONFIG: first.value });
+
+  expect(second.value).toBe(first.value);
+  const config = JSON.parse(fs.readFileSync(third.value, 'utf8'));
+  expect(config.instructions.filter((entry) => entry.endsWith('ssdev-development.md'))).toHaveLength(1);
+});
+
+test('a symlink at the generated OpenCode config path is refused', () => {
+  const { tmpdir, appDir, env } = fixture();
+  const dir = path.join(tmpdir, 'ssdev', 'agent-context', 'opencode');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.symlinkSync(path.join(appDir, 'opencode.json'), path.join(dir, 'opencode.json'));
+
+  expect(() => installAgentContext('opencode', env)).toThrow(/symbolic link/);
+});
+
 test('unknown agents are rejected', () => {
   const { env } = fixture();
 

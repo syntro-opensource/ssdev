@@ -81,7 +81,10 @@ function installAgentContext(agent, env) {
   }
   if (agent === 'opencode') {
     const contextFile = writeContext(agent, env, path.posix.join(root, 'opencode', 'ssdev-development.md'));
-    const configPath = path.posix.join(root, 'opencode', 'opencode.json');
+    const configPath = assertSafeTarget(
+      path.posix.join(root, 'opencode', 'opencode.json'),
+      contextEnv(env),
+    );
     let config = {};
     if (env.OPENCODE_CONFIG) {
       // Merge into a container-local copy so the user's config document survives.
@@ -91,7 +94,9 @@ function installAgentContext(agent, env) {
       }
       config = parsed;
     }
-    const instructions = Array.isArray(config.instructions) ? config.instructions : [];
+    // Dedup keeps an aliased OPENCODE_CONFIG equal to configPath idempotent.
+    const instructions = (Array.isArray(config.instructions) ? config.instructions : [])
+      .filter((entry) => entry !== contextFile);
     fs.mkdirSync(path.posix.dirname(configPath), { recursive: true });
     fs.writeFileSync(configPath, `${JSON.stringify({ ...config, instructions: [...instructions, contextFile] }, null, 2)}\n`);
     return { value: configPath };

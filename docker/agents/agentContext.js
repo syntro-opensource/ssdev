@@ -1,15 +1,16 @@
-const SENSITIVE_URL_PARAMETER = /(token|secret|passw|credential|api[-_]?key|session|sig)/i;
+const SENSITIVE_URL_PARAMETER = /(token|secret|passw|credential|key|session|sig|auth)/i;
 
 // The context renders the URL, so it must never carry credentials or secrets.
+// Messages stay generic: the raw value could itself contain secrets.
 function validateAppUrl(appUrl) {
   let url;
   try {
     url = new URL(appUrl);
   } catch (error) {
-    throw new Error(`SSDEV_APP_URL is not a valid URL: ${appUrl}`);
+    throw new Error('SSDEV_APP_URL is not a valid URL');
   }
   if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
-    throw new Error(`SSDEV_APP_URL must be an HTTP(S) URL: ${appUrl}`);
+    throw new Error('SSDEV_APP_URL must be an HTTP(S) URL');
   }
   if (url.username || url.password) {
     throw new Error('SSDEV_APP_URL must not embed credentials');

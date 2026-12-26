@@ -89,8 +89,19 @@ test('SSDEV_APP_URL must not carry credentials or sensitive parameters', () => {
     .toThrow(/must not embed credentials/);
   expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host/?access_token=abc' }))
     .toThrow(/sensitive parameter/);
+  expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host/?authorization=Bearer%20abc' }))
+    .toThrow(/sensitive parameter/);
+  expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host/?key=abc' }))
+    .toThrow(/sensitive parameter/);
   expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'ftp://host' }))
     .toThrow(/HTTP\(S\)/);
   expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host:8080/sub?debug=1' }))
     .not.toThrow();
+});
+
+test('URL validation errors never echo the raw value', () => {
+  const error = { ...moduleEnv, SSDEV_APP_URL: 'not a URL ?password=s3cret' };
+
+  expect(() => contextEnv(error)).toThrow(/SSDEV_APP_URL/);
+  expect(() => contextEnv(error)).not.toThrow(/s3cret/);
 });
