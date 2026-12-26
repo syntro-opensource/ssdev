@@ -16,6 +16,7 @@ test('project agents work in the mounted webroot', () => {
   const service = agentService({ ...args, mode: 'project', codingAgent: 'copilot' });
 
   expect(service.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-copilot:8.4-apache');
+  expect(service.entrypoint).toEqual(['/usr/local/bin/ssdev-agent']);
   expect(service.working_dir).toBe('/var/www/html');
   expect(service.depends_on).toEqual(['host']);
   expect(service.environment.SSDEV_MODULE_MODE).toBeUndefined();
@@ -27,6 +28,7 @@ test('module agents work in the mounted module checkout', () => {
   const service = agentService({ ...args, mode: 'module', codingAgent: 'pi' });
 
   expect(service.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache');
+  expect(service.entrypoint).toEqual(['/usr/local/bin/ssdev-agent']);
   expect(service.working_dir).toBe('/workspace/module');
   expect(service.depends_on).toEqual(['host']);
   expect(service.environment.SSDEV_MODULE_MODE).toBe('1');

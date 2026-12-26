@@ -57,7 +57,10 @@ COPY commands/moduleConfig.js /opt/ssdev/moduleConfig.js
 COPY docker/agents/ssdev.sh /usr/local/bin/ssdev
 COPY docker/agents/ssdev.js /usr/local/bin/ssdev.js
 COPY docker/agents/ssdev-update-module-deps.js /usr/local/bin/ssdev-update-module-deps
-RUN chmod 0755 /usr/local/bin/ssdev /usr/local/bin/ssdev-update-module-deps
+COPY docker/agents/agentContext.js /opt/ssdev/agents/agentContext.js
+COPY docker/agents/agentStart.js /opt/ssdev/agents/agentStart.js
+COPY docker/agents/ssdev-agent.sh /usr/local/bin/ssdev-agent
+RUN chmod 0755 /usr/local/bin/ssdev /usr/local/bin/ssdev-update-module-deps /usr/local/bin/ssdev-agent
 
 RUN curl -LsSf https://astral.sh/uv/0.14.0/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
  && uv --version \

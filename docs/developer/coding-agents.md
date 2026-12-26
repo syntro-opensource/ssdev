@@ -214,6 +214,35 @@ A Git worktree's `.git` file points outside the mounted checkout. ssdev warns
 when starting an agent in one; Git commands inside the agent require a regular
 checkout. Instance isolation itself still works for worktrees.
 
+## Generated development environment context
+
+Agents started with `ssdev agent` receive a concise Markdown development
+environment context before they process their first task. The Compose agent
+service runs the image's `/usr/local/bin/ssdev-agent` entrypoint, which
+regenerates the context on every launch from the effective values of
+`SSDEV_MODE`, `SSDEV_PROJECT_DIR`, `SSDEV_APP_DIR`, `SSDEV_VENDOR_DIR`,
+`SSDEV_BIN_DIR`, and `SSDEV_APP_URL`, so a reused running instance reflects
+the active mode. The context explains the source and application directories,
+Composer binary precedence, tool availability checks, the container-internal
+`ssdev` proxy, module-mode dependency updates, Playwright access to
+`SSDEV_APP_URL`, and the container limitations.
+
+Each agent receives it through its native additive instruction mechanism:
+
+| Agent | Mechanism | Generated file |
+| --- | --- | --- |
+| Pi | agent-directory `APPEND_SYSTEM.md` | `$HOME/.pi/agent/APPEND_SYSTEM.md` |
+| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` | `$TMPDIR` (default `/tmp`)`/ssdev/agent-context/copilot/AGENTS.md` |
+| OpenCode | global instructions file | `$HOME/.config/opencode/AGENTS.md` |
+
+The files live inside the agent container only, are rewritten on each launch,
+and are discarded when the container is removed. They contain no credentials
+and no other environment variables, and nothing is added to the source
+repository. Existing project, user, and agent-specific instructions are
+preserved and combined with the generated context. No skills are required,
+bundled, or embedded. Starting an agent image directly with Docker runs its
+default command without the generated context.
+
 ## Direct Docker usage
 
 The examples below use the published rolling `8.4-apache` GHCR tags, verified

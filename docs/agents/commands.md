@@ -6,7 +6,7 @@
 | `down` | `commands/down.js` | Allows stopped-instance discovery; `-v`/`--volumes` removes volumes. |
 | `run` | `commands/run.js`, `commands/executeCommand.js` | Ensures provisioning and runs with `--rm` in a fresh container. |
 | `exec` | `commands/exec.js`, `commands/executeCommand.js` | Requires a running instance and executes in that container. |
-| `agent <name> [args..]` | `commands/agent.js`, `docker/getRootComposeFile/agentService.js` | Adds an `agent` Compose service depending on `host`, ensures module provisioning, and forwards agent arguments/status. |
+| `agent <name> [args..]` | `commands/agent.js`, `docker/getRootComposeFile/agentService.js` | Adds an `agent` Compose service depending on `host` with the `ssdev-agent` context entrypoint, ensures module provisioning, and forwards agent arguments/status. |
 | `url` | `commands/url.js` | Requires a running instance and prints the selected web URL. |
 | `ports` | `commands/ports.js` | Requires a running instance and prints host/database bindings. |
 | `status` | `commands/status.js`, `docker/readiness.js` | Discovers running or stopped instances and reports lifecycle/readiness without mutation; supports `--json`. |

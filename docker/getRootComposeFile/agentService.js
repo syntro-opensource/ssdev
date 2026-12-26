@@ -18,6 +18,8 @@ function agentService(args) {
   const vendorDir = `${appDir}/vendor`;
   const service = {
     image,
+    // Writes the generated development context before execing the agent CLI.
+    entrypoint: ['/usr/local/bin/ssdev-agent'],
     labels: instanceLabels(args),
     ...host,
     ...hostVolumes(args, { includeHostUser: false }),

@@ -41,4 +41,6 @@ Module provisioning is implemented by `commands/moduleProvisioning.js` and `comm
 
 `docker/agentProjectName.js` derives a stable project name from the real working-directory path. `docker/withComposeConfig.js` adds agent-specific port and volume overrides. `docker/withInstanceLock.js` serializes startup for a working directory.
 
+The Compose agent service pins `entrypoint: ['/usr/local/bin/ssdev-agent']` (`docker/agents/ssdev-agent.sh`). It runs `docker/agents/agentStart.js`, which renders `docker/agents/agentContext.js` output from the six `SSDEV_*` runtime variables into container-local agent instruction files, then `exec`s the agent CLI with the original arguments. Generation is per container start and never touches the mounted repository.
+
 See [Module mode](module-mode.md) for provisioning invariants and [Commands](commands.md) for handler-specific behavior.
