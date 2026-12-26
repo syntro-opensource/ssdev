@@ -95,8 +95,7 @@ test('copilot falls back to /tmp when TMPDIR is unset', () => {
   try {
     expect(result.file.startsWith(path.join('/tmp', 'ssdev', 'agent-context', 'copilot'))).toBe(true);
   } finally {
-    // Disposable /tmp namespace created by this assertion.
-    fs.rmSync('/tmp/ssdev', { recursive: true, force: true });
+    fs.rmSync(result.file, { force: true });
   }
 });
 
