@@ -282,6 +282,39 @@ test('the Pi scan keeps --print list a session and lists after --agent-dir manag
   expect(management.stderr).toContain('runs without the development context');
 });
 
+test('the Pi scan matches dispatch for flag-prefixed commands and -- boundaries', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, home, moduleDir } = fixture();
+  fs.mkdirSync(path.join(moduleDir, '.pi'));
+  fs.writeFileSync(path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'), '# project addendum\n');
+  const custom = path.join(home, 'custom');
+  fs.mkdirSync(custom);
+  fs.writeFileSync(path.join(custom, 'APPEND_SYSTEM.md'), '# custom\n');
+  const ctx = path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md');
+  const project = path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md');
+
+  const verbose = runWrapper(env, ['pi', '--verbose', 'auth'], bin);
+  expect(verbose.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --verbose auth\n`);
+
+  const afterDash = runWrapper(env, ['pi', '--', 'auth'], bin);
+  expect(afterDash.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} -- auth\n`);
+
+  const lateNoApprove = runWrapper(env, ['pi', 'hello', '--no-approve'], bin);
+  expect(lateNoApprove.stdout).toBe(`--append-system-prompt ${ctx} hello --no-approve\n`);
+
+  const lateAgentDir = runWrapper(env, ['pi', 'hello', '--agent-dir', custom], bin);
+  expect(lateAgentDir.stdout).toBe(`${[
+    '--append-system-prompt', ctx,
+    '--append-system-prompt', project,
+    '--append-system-prompt', `${custom}/APPEND_SYSTEM.md`,
+    'hello --agent-dir', custom,
+  ].join(' ')}\n`); // eslint-disable-line prefer-template
+
+  const printAt = runWrapper(env, ['pi', '--print', '@file', 'auth'], bin);
+  expect(printAt.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --print @file auth\n`);
+});
+
 test('the wrapper expands ~ in PI_CODING_AGENT_DIR', () => {
   const bin = stubBin();
   makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');

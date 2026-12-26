@@ -244,14 +244,15 @@ instruction files are never created or modified:
 | OpenCode | `OPENCODE_CONFIG` pointing at a merged copy that appends the context to `instructions` | `ssdev/agent-context/opencode/opencode.json` and `ssdev-development.md` |
 
 Pi replaces, never combines, `APPEND_SYSTEM.md` sources, so the wrapper
-scans the agent arguments the way Pi 1.11.0 does: it removes
-`--agent-dir <dir>` pairs (last one wins, `~` expanded), then the user's
-global append file from that directory (or `$PI_CODING_AGENT_DIR`, default
-`$HOME/.pi/agent`) and a project `.pi/APPEND_SYSTEM.md` are forwarded as
-additional `--append-system-prompt` arguments so all stay delivered. A
-management subcommand counts only as the first remaining token before `--`,
-matching Pi's dispatch, so `pi --print list` still gets the context.
-`--no-approve`/`-na` (last trust flag wins; message text does not count)
+scans the agent arguments with a two-phase mirror of Pi 1.11.0: first all
+`--agent-dir <dir>` pairs before `--` are removed (last one wins, `~`
+expanded) and a management subcommand must be the first remaining token,
+then trust flags (`--approve`/`--no-approve`, last wins) are found exactly as
+Pi's parser consumes option values across the whole pre-`--` region. The
+user's global append file from the resolved agent directory (or
+`$PI_CODING_AGENT_DIR`, default `$HOME/.pi/agent`) and a project
+`.pi/APPEND_SYSTEM.md` are forwarded as additional
+`--append-system-prompt` arguments so all stay delivered. `--no-approve`
 skips the project file; Pi's persisted interactive trust state cannot be
 probed from the wrapper, so a project file is forwarded otherwise. Pi management subcommands
 (`pi list`, `pi auth`, ...) run without the context injection because a

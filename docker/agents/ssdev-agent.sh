@@ -23,67 +23,86 @@ expand_tilde() {
 
 case $agent in
   pi|copilot|opencode)
-    # Mirror Pi 1.11.0 dispatch over the user arguments: cli.js removes every
-    # "--agent-dir <dir>" pair, then a management subcommand must be the first
-    # remaining token; options before "--" are parsed anywhere, and --print
-    # consumes a following message token.
-    value_opts=' --mode --provider --model --api-key --system-prompt --append-system-prompt --name -n --session --session-id --fork --session-dir --models --tools -t --exclude-tools --thinking --export --extension -e --skill --prompt-template --theme --use-theme '
-    agent_dir=
-    approve=1
-    command=
-    opts_done=0
-    skip_next=0
+    # Two-phase mirror of Pi 1.11.0 (cli/agent-dir-arg.ts + cli/args.ts):
+    # 1) remove every "--agent-dir <dir>" pair before the first "--"; a
+    #    management subcommand must be the first remaining token.
+    # 2) parseArgs consumes values of value-taking options across the whole
+    #    pre-"--" region, including after message tokens.
+    value_opts=' --mode --provider --model --api-key --system-prompt --append-system-prompt --name -n --session --session-id --fork --session-dir --models --tools -t --exclude-tools --thinking --export --extension -e --skill --prompt-template --theme --agent-dir '
     args=("$@")
+    rest=()
+    agent_dir=
+    in_messages=0
     for ((index = 0; index < ${#args[@]}; index++)); do
+      argument=${args[index]}
+      if ((in_messages)); then
+        rest+=("$argument")
+        continue
+      fi
+      if [[ $argument == -- ]]; then
+        in_messages=1
+        rest+=("$argument")
+        continue
+      fi
+      if [[ $argument == --agent-dir ]]; then
+        if ((index + 1 < ${#args[@]})); then
+          agent_dir=${args[index + 1]}
+          index=$((index + 1))
+        fi
+        continue
+      fi
+      rest+=("$argument")
+    done
+
+    management=0
+    if (( ${#rest[@]} > 0 )); then
+      case ${rest[0]} in
+        install|remove|uninstall|update|list|config|auth|mcp) management=1 ;;
+      esac
+    fi
+
+    approve=1
+    skip_next=0
+    in_messages=0
+    for ((index = 0; index < ${#rest[@]}; index++)); do
       if ((skip_next)); then
         skip_next=0
         continue
       fi
-      argument=${args[index]}
-      if ((opts_done)); then
-        command=$argument
-        break
+      argument=${rest[index]}
+      if ((in_messages)); then
+        continue
       fi
       if [[ $argument == -- ]]; then
-        opts_done=1
+        in_messages=1
         continue
       fi
       case $argument in
-        --agent-dir)
-          if ((index + 1 < ${#args[@]})); then
-            agent_dir=${args[index + 1]}
+        --approve|-a) approve=1 ;;
+        --no-approve|-na) approve=0 ;;
+        --print|-p)
+          if ((index + 1 < ${#rest[@]})); then
+            next=${rest[index + 1]}
+            if [[ $next != @* && ($next != -* || $next == ---*) ]]; then
+              skip_next=1
+            fi
+          fi
+          ;;
+        --mode|--use-theme)
+          if ((index + 1 < ${#rest[@]})) && [[ ${rest[index + 1]} != -* ]]; then
             skip_next=1
           fi
           ;;
-        --no-approve|-na) approve=0 ;;
-        --approve|-a) approve=1 ;;
-        --print|-p)
-          if ((index + 1 < ${#args[@]})); then
-            next=${args[index + 1]}
-            case $next in
-              ---*) skip_next=1 ;;
-              -*) ;;
-              *) skip_next=1 ;;
-            esac
-          fi
-          ;;
         *)
-          if [[ $argument != -* ]]; then
-            command=$argument
-            break
+          if [[ $value_opts == *" $argument "* ]] && ((index + 1 < ${#rest[@]})); then
+            skip_next=1
           fi
-          if [[ $value_opts == *" $argument "* ]]; then skip_next=1; fi
           ;;
       esac
     done
 
-    management=0
-    case $command in
-      install|remove|uninstall|update|list|config|auth|mcp) management=1 ;;
-    esac
-
     if [[ $agent == pi ]] && ((management)); then
-      printf 'ssdev-agent: %s %s runs without the development context\n' "$agent" "$command" >&2
+      printf 'ssdev-agent: %s %s runs without the development context\n' "$agent" "${rest[0]}" >&2
     else
       if ! ctx=$(node "$start_js" "$agent"); then
         printf 'ssdev-agent: cannot deliver the ssdev development context; aborting %s\n' "$agent" >&2
