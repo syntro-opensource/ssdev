@@ -371,7 +371,7 @@ set_dependency() {
 assert_constraint() {
   php -r '$j=json_decode(file_get_contents("/var/www/html/composer.json"), true); $a=file_get_contents("/var/www/html/vendor/autoload.php"); if (($j["require-dev"]["example/dependency"] ?? "") !== $argv[1] || strpos($a, $argv[1]) === false) exit(1);' "$1"
 }
-ssdev-update-module-deps
+ssdev update-module-deps
 assert_constraint '^1'
 test "$PWD" = /workspace/module
 test "$SSDEV_MODE" = module
@@ -380,6 +380,11 @@ test "$SSDEV_APP_DIR" = /var/www/html
 test "$SSDEV_VENDOR_DIR" = /var/www/html/vendor
 test "$SSDEV_BIN_DIR" = /var/www/html/vendor/bin
 test "$SSDEV_APP_URL" = http://host
+test "$(ssdev url)" = http://host
+ssdev exec -- sh -c 'test "$PWD" = /var/www/html'
+test "$PWD" = /workspace/module
+ssdev run host -- sh -c 'test "$PWD" = /var/www/html'
+test "$PWD" = /workspace/module
 attempt=0
 until response=$(curl -fsS "$SSDEV_APP_URL/ssdev-probe.txt" 2>/dev/null) && [ "$response" = ssdev-probe-content ]; do
   attempt=$((attempt + 1))

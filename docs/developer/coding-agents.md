@@ -79,6 +79,12 @@ Instances owned by another directory are never adopted. Explicit mode labels
 take precedence; older instances without labels use the previous Compose
 project-name detection, including when only the ownership label is missing.
 
+Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
+one explicitly or `--no-tty` to disable it; native agent arguments do not force
+TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
+not consume their piped input, and the agent's exit code and signals are
+propagated.
+
 ## Development environment and Composer tools
 
 Agents started by `ssdev agent` receive the following variables in both
@@ -112,25 +118,74 @@ curl "$SSDEV_APP_URL"
 ```
 
 The binary directory does not need to exist at startup. Binaries installed
-later, including through `ssdev-update-module-deps`, are discovered in the
+later, including through `ssdev update-module-deps`, are discovered in the
 existing agent session without a restart. In module mode the generated
 application remains authoritative for Composer dependencies; the module
 checkout's `vendor/bin` is not added globally, so execute module-local binaries
 explicitly when required. The agent's working directory remains
 `/var/www/html` in project mode and `/workspace/module` in module mode. Use
-`cd "$SSDEV_APP_DIR"` explicitly when application-level configuration is
-needed. Frontend tools continue to use the repository's package-manager
-scripts; `node_modules/.bin` is not added globally.
+`ssdev run` or `ssdev exec` for application-level commands; the proxy selects
+`SSDEV_APP_DIR` without changing the caller's directory. Direct tool invocations
+retain their native configuration discovery behaviour. Frontend tools continue
+to use the repository's package-manager scripts; `node_modules/.bin` is not
+added globally.
 
-Interactive use allocates a TTY when stdin is a terminal. Use `--tty` to request
-one explicitly or `--no-tty` to disable it; native agent arguments do not force
-TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
-not consume their piped input, and the agent's exit code and signals are
-propagated.
+## Container-internal ssdev proxy
 
-Inside a module-mode agent, run `ssdev-update-module-deps` to synchronize the
-mounted Silverstripe installation with the module's current `ssdev.module-deps`
-settings. The updater re-reads `package.json` on every invocation, preserves
+Every Pi, Copilot CLI, and OpenCode image includes `/usr/local/bin/ssdev` on its
+standard `PATH`. This is a lightweight proxy for the current agent container,
+not the host-side ssdev CLI. It needs no Docker, Docker Compose, or Docker
+socket access and does not provision environments or install dependencies.
+
+| Command | Container-internal behaviour |
+| --- | --- |
+| `ssdev run -- <command>` | Execute locally in `SSDEV_APP_DIR`. |
+| `ssdev exec -- <command>` | Identical to `run`. |
+| `ssdev run host -- <command>` | Same as `run`; `host` is only an alias. |
+| `ssdev exec host -- <command>` | Same as `exec`; `host` is only an alias. |
+| `ssdev update-module-deps` | Delegate to `ssdev-update-module-deps` in module mode. |
+| `ssdev url` | Print `SSDEV_APP_URL` for internal access. |
+| `ssdev --help` / `ssdev help` | Show the supported subset and execution context. |
+
+For example:
+
+```sh
+ssdev run -- composer show
+ssdev exec -- vendor/bin/phpunit
+ssdev exec host -- phpstan analyse "$SSDEV_PROJECT_DIR/src"
+ssdev update-module-deps
+curl "$(ssdev url)"
+```
+
+The application’s `vendor/bin` directory is already on `PATH` in these images,
+so the `phpstan` example needs no absolute path. The proxy’s
+`update-module-deps` form accepts no additional arguments. It delegates to the
+existing updater, which uses the module manifest and configuration captured at
+agent launch; host-side global options are not parsed inside the container.
+
+`run` and `exec` use Bash `exec -- "$@"` after `cd -P`, without reconstructing
+or evaluating a shell command string. Arguments, environment variables, standard
+input, output, error, controlling terminal, job control, exit statuses, and
+native signals are preserved without a child-process or signal-forwarding layer.
+Commands run as the existing non-root agent user, and the caller's working
+directory is unchanged. The child's `PWD` is set to the effective `SSDEV_APP_DIR`, while
+`SSDEV_PROJECT_DIR` and all other ssdev environment variables are preserved. In
+module mode the caller remains in `/workspace/module`, while proxy commands
+execute in `/var/www/html`; project mode uses `/var/www/html` for both. Module dependency
+updates are unsupported in project mode and return an error. Lifecycle and
+infrastructure commands such as `up`, `serve`, `down`, `build`, and `pull`, and
+services other than the `host` alias, are rejected. Other host-side commands,
+including `agent`, `init`, `print`, `ports`, `status`, and `wait`, are
+intentionally outside the proxy subset. Use the host-side CLI from the host
+machine for those operations.
+
+The internal proxy inherits the existing agent TTY and its standard streams; it
+does not allocate or configure a TTY itself.
+
+Inside a module-mode agent, run `ssdev update-module-deps` (or the existing
+`ssdev-update-module-deps` command) to synchronize the mounted Silverstripe
+installation with the module's current `ssdev.module-deps` settings. The updater
+re-reads `package.json` on every invocation, preserves
 explicit CLI overrides, supports modules without a `package.json`, and refuses
 to initialize an incomplete instance. It uses the same locked PHP provisioner
 as the host command and needs neither host Docker access nor a Docker socket.
