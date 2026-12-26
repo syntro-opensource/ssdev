@@ -154,7 +154,7 @@ function installAgentContext(agent, env) {
     writeContext(agent, env, path.posix.join(dir, 'ssdev.instructions.md'));
     const existing = (env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS || '').split(',')
       .map((entry) => entry.trim())
-      .filter(Boolean);
+      .filter((entry) => entry && entry !== dir);
     return { value: [dir, ...existing].join(',') };
   }
   if (agent === 'opencode') {

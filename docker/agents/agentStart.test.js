@@ -163,6 +163,15 @@ test('a symlink at the generated OpenCode config path is refused', () => {
   expect(() => installAgentContext('opencode', env)).toThrow(/symbolic link/);
 });
 
+test('copilot reusing its own returned dirs stays idempotent', () => {
+  const { env } = fixture({ COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/custom/a' });
+
+  const first = installAgentContext('copilot', env);
+  const second = installAgentContext('copilot', { ...env, COPILOT_CUSTOM_INSTRUCTIONS_DIRS: first.value });
+
+  expect(second.value).toBe(first.value);
+});
+
 test('unknown agents are rejected', () => {
   const { env } = fixture();
 
@@ -215,6 +224,32 @@ test('the wrapper respects Pi --no-approve for the project append only', () => {
   const result = runWrapper(env, ['pi', '--no-approve'], bin);
 
   expect(result.stdout).toBe(`--append-system-prompt ${path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md')} --no-approve\n`);
+});
+
+test('the Pi scan honours --agent-dir, last trust flag and message position', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, home, moduleDir } = fixture();
+  fs.mkdirSync(path.join(moduleDir, '.pi'));
+  fs.writeFileSync(path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'), '# project addendum\n');
+  const custom = path.join(home, 'custom-agent');
+  fs.mkdirSync(custom);
+  fs.writeFileSync(path.join(custom, 'APPEND_SYSTEM.md'), '# custom global\n');
+  const ctx = path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md');
+  const project = path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md');
+
+  const agentDir = runWrapper(env, ['pi', '--agent-dir', custom, '--print', 'hi'], bin);
+  expect(agentDir.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --append-system-prompt ${custom}/APPEND_SYSTEM.md --agent-dir ${custom} --print hi\n`);
+
+  const lastWins = runWrapper(env, ['pi', '--no-approve', '--approve'], bin);
+  expect(lastWins.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --no-approve --approve\n`);
+
+  const messageOnly = runWrapper(env, ['pi', '--print', 'use --no-approve carefully'], bin);
+  expect(messageOnly.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --print use --no-approve carefully\n`);
+
+  const management = runWrapper(env, ['pi', 'auth', 'status'], bin);
+  expect(management.stdout).toBe('auth status\n');
+  expect(management.stderr).toContain('runs without the development context');
 });
 
 test('a JSONC OPENCODE_CONFIG with comments and trailing commas is merged', () => {
@@ -382,17 +417,17 @@ test('the wrapper exports the OpenCode config', () => {
   expect(JSON.parse(fs.readFileSync(result.stdout.split('\n')[0], 'utf8')).instructions).toHaveLength(1);
 });
 
-test('the wrapper aborts without starting the agent when generation fails', () => {
+test.each(['pi', 'copilot', 'opencode'])('the wrapper aborts %s without starting the agent when generation fails', (name) => {
   const bin = stubBin();
   const marker = path.join(bin, 'started');
-  makeStub(bin, 'opencode', `#!/usr/bin/env bash\nprintf x > '${marker}'\n`);
+  makeStub(bin, name, `#!/usr/bin/env bash\nprintf x > '${marker}'\n`);
   const { env } = fixture();
   ['SSDEV_MODE', 'SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR', 'SSDEV_VENDOR_DIR', 'SSDEV_BIN_DIR', 'SSDEV_APP_URL']
-    .forEach((name) => delete env[name]);
+    .forEach((variable) => delete env[variable]);
 
-  const result = runWrapper(env, ['opencode', '--version'], bin);
+  const result = runWrapper(env, [name, '--version'], bin);
 
   expect(result.status).toBe(1);
-  expect(result.stderr).toContain('aborting opencode');
+  expect(result.stderr).toContain(`aborting ${name}`);
   expect(fs.existsSync(marker)).toBe(false);
 });

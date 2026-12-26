@@ -664,6 +664,40 @@ printf 'ok\\n' > /fixture-out/result
       expect.objectContaining({ status: 0 }),
     );
     expect(opencodeRun.stdout).toContain('/tmp/ssdev/agent-context/opencode/ssdev-development.md');
+    // Module mode through the same real pipeline: the compose override
+    // relabels the effective mode without requiring module provisioning.
+    fs.writeFileSync(path.join(bin, 'pi-module'), `#!/usr/bin/env bash
+set -eu
+test "$1" = --append-system-prompt
+grep -q 'SSDEV_MODE=module' "$2"
+grep -q 'SSDEV_PROJECT_DIR=/workspace/module' "$2"
+printf 'ok\\n' > /fixture-out/module
+`, { mode: 0o755 });
+    const moduleDir = path.join(directory, 'module-checkout');
+    fs.mkdirSync(moduleDir);
+    fs.writeFileSync(path.join(moduleDir, 'package.json'), JSON.stringify({ ssdev: {} }));
+    fs.writeFileSync(path.join(moduleDir, 'docker-compose.yml'), YAML.stringify({
+      services: {
+        agent: {
+          environment: { SSDEV_MODE: 'module', SSDEV_PROJECT_DIR: '/workspace/module' },
+          volumes: [{
+            type: 'bind', source: path.join(bin, 'pi-module'), target: '/usr/local/bin/pi', read_only: true,
+          }, {
+            type: 'bind', source: out, target: '/fixture-out',
+          }],
+        },
+      },
+    }));
+    const moduleRun = run(
+      process.execPath,
+      [cli, 'agent', 'pi'],
+      moduleDir,
+      { env: { ...process.env, PWD: moduleDir } },
+    );
+    expect({ status: moduleRun.status, output: moduleRun.stdout + moduleRun.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    expect(fs.readFileSync(path.join(out, 'module'), 'utf8').trim()).toBe('ok');
   } finally {
     run(process.execPath, [cli, 'down', '--volumes'], directory, { env });
     fs.rmSync(directory, { recursive: true, force: true });
