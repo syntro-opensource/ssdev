@@ -47,4 +47,5 @@ jobs:
         node-version: 26
         registry-url: 'https://registry.npmjs.org'
     - run: npm install
-    - run: npx jest
+    # Timing-sensitive suites spawn real processes; parallel workers flake.
+    - run: npx jest --runInBand
