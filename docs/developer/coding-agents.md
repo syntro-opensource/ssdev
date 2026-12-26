@@ -235,7 +235,7 @@ Each agent receives it through its native additive instruction mechanism:
 | Agent | Mechanism | Generated file |
 | --- | --- | --- |
 | Pi | agent-directory `APPEND_SYSTEM.md` | `$HOME/.pi/agent/APPEND_SYSTEM.md` |
-| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` | `$TMPDIR` (default `/tmp`)`/ssdev/agent-context/copilot/AGENTS.md` |
+| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` | `$TMPDIR/ssdev/agent-context/copilot/AGENTS.md` (default `/tmp`) |
 | OpenCode | global instructions file | `$HOME/.config/opencode/AGENTS.md` |
 
 Inside the agent container `$HOME` is `/home/agent`, except on Linux hosts where

@@ -596,6 +596,7 @@ integration('real Docker delivers the generated context through the agent entryp
   const out = path.join(directory, 'out');
   fs.mkdirSync(bin);
   fs.mkdirSync(out);
+  fs.chmodSync(out, 0o777); // Container user differs from the host user outside Linux.
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ ssdev: {} }));
   fs.writeFileSync(path.join(bin, 'pi'), `#!/usr/bin/env bash
 set -eu
