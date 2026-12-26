@@ -630,7 +630,8 @@ printf 'ok\\n' > /fixture-out/copilot
       expect.objectContaining({ status: 0 }),
     );
     expect(fs.readFileSync(path.join(out, 'result'), 'utf8').trim()).toBe('ok');
-    // The second launch reuses the running instance and exports the Copilot instructions dir.
+    // The second launch starts a fresh agent container for copilot; it proves
+    // per-container regeneration and exports the Copilot instructions dir.
     const copilot = run(process.execPath, [cli, 'agent', 'copilot'], directory);
     expect({ status: copilot.status, output: copilot.stdout + copilot.stderr }).toEqual(
       expect.objectContaining({ status: 0 }),
