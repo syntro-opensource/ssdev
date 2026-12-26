@@ -32,10 +32,10 @@ npm run phpcbf
 
 - `cli.test.js` spawns the real CLI to cover parsing, package configuration, command wiring, and Docker failures.
 - `commands/*.test.js` covers command and provisioning behavior.
-- `docker/**/*.test.js` covers Compose generation, instance discovery, agent naming, locking, and command proxying.
-- `docker/smoke-tests/*.test.js` covers mixed-attempt publishing artifacts, incompatible artifact rejection, stale-commit tag restrictions, and mocked smoke pull policies.
+- `docker/**/*.test.js` covers Compose generation, instance discovery, agent naming, locking, and command proxying. `docker/agents/ssdev.test.js` covers the container-internal proxy's project/module execution, relative commands, arguments, stdio, native exec statuses and signals, handled-signal exit statuses, SIGPIPE, module `PWD` consistency, delegation, URL discovery, and invalid commands/configuration. The container smoke suite also covers `/dev/tty`, interactive Bash job control, one Ctrl+C through a real pseudoterminal, and bounded failed-startup diagnostics.
+- `docker/smoke-tests/*.test.js` covers mixed-attempt publishing artifacts, incompatible artifact rejection, stale-commit tag restrictions, and mocked smoke pull policies. `container-smoke.sh` also checks the proxy in every agent image as the non-root user, including local execution, allocated-TTY inheritance, and Docker-socket independence.
 - Tests use temporary directories and fake Docker executables where isolation is needed.
-- The deterministic real Docker scenarios in `docker/agent.integration.test.js` cover fresh real-Composer initialization in an empty volume, agent startup, successful and failing non-root dependency updates, shared dependency/autoloader contents, environment variables, immediate Composer binary discovery, application URL reachability, asset permissions, and the managed development-app link. Run the fresh scenario with `SSDEV_DOCKER_INTEGRATION=1 npx jest docker/agent.integration.test.js --runInBand -t 'fresh module'`, or run all integration tests with `SSDEV_DOCKER_INTEGRATION=1 npx jest --runInBand`.
+- The deterministic real Docker scenarios in `docker/agent.integration.test.js` cover fresh real-Composer initialization in an empty volume, agent startup, successful and failing non-root dependency updates including proxy delegation, shared dependency/autoloader contents, environment variables, immediate Composer binary discovery, application URL reachability, asset permissions, and the managed development-app link. Run the fresh scenario with `SSDEV_DOCKER_INTEGRATION=1 npx jest docker/agent.integration.test.js --runInBand -t 'fresh module'`, or run all integration tests with `SSDEV_DOCKER_INTEGRATION=1 npx jest --runInBand`.
 
 ## Container image validation
 
@@ -44,7 +44,7 @@ shared agent base, and every agent after building each exact hierarchy layer.
 Separate native jobs check `linux/amd64` on `ubuntu-24.04` and `linux/arm64` on
 `ubuntu-24.04-arm`; QEMU is not used. The checks cover PHP runtime/configuration
 alignment, tools and Chromium startup, agent versions, non-root execution, UID/GID
-overrides, default commands, and clean stopping. No LLM credentials or network
+overrides, default commands, container-internal proxy behavior, and clean stopping. No LLM credentials or network
 requests to a model provider are needed. A final job combines the architectures
 only after both validated build artifacts for that PHP version are present.
 

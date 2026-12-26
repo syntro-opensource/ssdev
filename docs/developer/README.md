@@ -38,6 +38,12 @@ Use `npx ssdev --help` to try ssdev without a global installation. For a standal
 | `ssdev init <path>` | Create a Silverstripe project with Composer. |
 | `ssdev update-module-deps` | Synchronize module-mode Composer dependencies from the host. |
 
+Inside coding-agent containers, `run`, `exec`, `update-module-deps`, and `url`
+have a smaller container-local meaning. The shared agent images provide a
+separate `ssdev` proxy that executes in the current container without Docker
+access; see [Coding agent containers](coding-agents.md#container-internal-ssdev-proxy).
+The host-side commands above remain unchanged.
+
 ## Topics
 
 - [Configuration](configuration.md): options and `package.json` settings.
