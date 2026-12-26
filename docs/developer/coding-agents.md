@@ -243,19 +243,25 @@ instruction files are never created or modified:
 | GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (comma list; ssdev prepends its directory and keeps existing entries) | `ssdev/agent-context/copilot/ssdev.instructions.md` |
 | OpenCode | `OPENCODE_CONFIG` pointing at a merged copy that appends the context to `instructions` | `ssdev/agent-context/opencode/opencode.json` and `ssdev-development.md` |
 
-Pi replaces, never combines, `APPEND_SYSTEM.md` sources, so a project's
-trusted `.pi/APPEND_SYSTEM.md` is passed as a second
-`--append-system-prompt` and stays delivered. Pi management subcommands
+Pi replaces, never combines, `APPEND_SYSTEM.md` sources, so the wrapper
+forwards the user's global append file (`$PI_CODING_AGENT_DIR` or
+`$HOME/.pi/agent/APPEND_SYSTEM.md`) and a project `.pi/APPEND_SYSTEM.md` as
+additional `--append-system-prompt` arguments and all stay delivered. When
+the agent arguments contain `--no-approve`/`-na`, the project file is not
+forwarded; Pi's persisted interactive trust state cannot be probed from the
+wrapper, so a project file is forwarded otherwise. Pi management subcommands
 (`pi list`, `pi auth`, ...) run without the context injection because a
 leading option flag would break their dispatch. An existing `OPENCODE_CONFIG`
-document is merged into the container-local copy instead of being replaced;
-that copy mirrors the user's config values and is written mode `0600`.
+document (JSON or JSONC) is merged into the container-local copy instead of
+being replaced; that copy mirrors the user's config values and is written
+mode `0600`.
 Copilot instruction directories only load `*.instructions.md` files.
 
-The generated files live under the container-local `TMPDIR` only, are
+The generated files live under the container-local temporary directory only, are
 rewritten on each launch, and are discarded when the container is removed;
 repeated starts never duplicate the context. They are never placed inside
-the mounted checkout or application, and symlinked target paths are refused.
+the mounted checkout or application; symlinked path components and
+bind-mounted aliases of the mounted directories are refused.
 Because the wrapper is bind-mounted, the ssdev installation directory must be
 shared with Docker (module mode already requires this). The generated context files contain no
 credentials and no other environment variables; the merged OpenCode config

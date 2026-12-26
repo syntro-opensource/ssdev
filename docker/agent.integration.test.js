@@ -15,11 +15,13 @@ const integration = process.env.SSDEV_DOCKER_INTEGRATION === '1' ? test : test.s
 const execFileAsync = promisify(execFile);
 
 // Run a subprocess in the worktree being tested, with a bounded execution time.
-function run(command, args, cwd) {
+function run(command, args, cwd, options = {}) {
   const cliArgs = command === process.execPath && args[0] === cli
     ? [cli, ...imageArgs, ...args.slice(1)]
     : args;
-  return spawnSync(command, cliArgs, { cwd, encoding: 'utf8', timeout: 180000 });
+  return spawnSync(command, cliArgs, {
+    cwd, encoding: 'utf8', timeout: 180000, ...options,
+  });
 }
 
 // Invoke the real CLI and fail immediately with its output on an unexpected error.
@@ -598,14 +600,25 @@ integration('real Docker delivers the generated context through the agent entryp
   fs.mkdirSync(out);
   fs.chmodSync(out, 0o777); // Container user differs from the host user outside Linux.
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ ssdev: {} }));
+  // Project instruction and native-skill fixtures: they must survive delivery
+  // and their contents must never be embedded in the generated context.
+  fs.writeFileSync(path.join(directory, 'AGENTS.md'), 'PROJECT-INSTRUCTIONS-MARKER\n');
+  fs.mkdirSync(path.join(directory, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(directory, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER\n');
+  fs.mkdirSync(path.join(directory, '.github', 'skills', 'marker'), { recursive: true });
+  fs.writeFileSync(path.join(directory, '.github', 'skills', 'marker', 'SKILL.md'), 'NATIVE-SKILL-MARKER\n');
   // Pi exposes no offline instruction listing, so a fixture pi verifies the
-  // injected --append-system-prompt file; Copilot and OpenCode report their
-  // loaded sources through their own CLIs below.
+  // injected --append-system-prompt files; Copilot and OpenCode report their
+  // loaded sources through their own packaged CLIs below.
   fs.writeFileSync(path.join(bin, 'pi'), `#!/usr/bin/env bash
 set -eu
 test "$1" = --append-system-prompt
 grep -q 'SSDEV_MODE=project' "$2"
 grep -q 'SSDEV_APP_URL=http://host' "$2"
+test "$3" = --append-system-prompt
+test "$4" = /var/www/html/.pi/APPEND_SYSTEM.md
+grep -q NATIVE-SKILL-MARKER /var/www/html/.github/skills/marker/SKILL.md
+! grep -q 'MARKER' "$2"
 printf 'ok\\n' > /fixture-out/result
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
@@ -619,19 +632,40 @@ printf 'ok\\n' > /fixture-out/result
       },
     },
   }));
+  // Project mode mounts ${PWD}; compose interpolates it from the environment.
+  const env = { ...process.env, PWD: directory };
   try {
-    const result = run(process.execPath, [cli, 'agent', 'pi'], directory);
+    const result = run(process.execPath, [cli, 'agent', 'pi'], directory, { env });
     expect({ status: result.status, output: result.stdout + result.stderr }).toEqual(
       expect.objectContaining({ status: 0 }),
     );
     expect(fs.readFileSync(path.join(out, 'result'), 'utf8').trim()).toBe('ok');
-    // Fresh containers per launch; the packaged CLIs report the ssdev sources.
-    expect(ssdev(directory, 'agent', 'copilot', '--', 'instruction', 'list'))
-      .toContain('/tmp/ssdev/agent-context/copilot/ssdev.instructions.md');
-    expect(ssdev(directory, 'agent', 'opencode', '--', 'debug', 'config'))
-      .toContain('/tmp/ssdev/agent-context/opencode/ssdev-development.md');
+    // Fresh containers per launch; the packaged CLIs keep project sources and
+    // add the ssdev context alongside them.
+    const copilotRun = run(
+      process.execPath,
+      [cli, 'agent', 'copilot', '--', 'instruction', 'list'],
+      directory,
+      { env },
+    );
+    expect({ status: copilotRun.status, output: copilotRun.stdout + copilotRun.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    const copilot = copilotRun.stdout;
+    expect(copilot).toContain('/tmp/ssdev/agent-context/copilot/ssdev.instructions.md');
+    expect(copilot).toContain('AGENTS.md');
+    const opencodeRun = run(
+      process.execPath,
+      [cli, 'agent', 'opencode', '--', 'debug', 'config'],
+      directory,
+      { env },
+    );
+    expect({ status: opencodeRun.status, output: opencodeRun.stdout + opencodeRun.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    expect(opencodeRun.stdout).toContain('/tmp/ssdev/agent-context/opencode/ssdev-development.md');
   } finally {
-    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    run(process.execPath, [cli, 'down', '--volumes'], directory, { env });
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }, 600000);

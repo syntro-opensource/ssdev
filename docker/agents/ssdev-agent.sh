@@ -26,11 +26,24 @@ case $agent in
       fi
       case $agent in
         pi)
-          # Pi replaces (never combines) APPEND_SYSTEM sources, so forward a
-          # project .pi/APPEND_SYSTEM.md as a second append to preserve it.
-          if [[ -n ${SSDEV_PROJECT_DIR-} && -f $SSDEV_PROJECT_DIR/.pi/APPEND_SYSTEM.md ]]; then
-            set -- --append-system-prompt "$SSDEV_PROJECT_DIR/.pi/APPEND_SYSTEM.md" "$@"
+          # Any --append-system-prompt disables Pi's own APPEND_SYSTEM
+          # discovery (sources never combine), so re-add each existing file.
+          if [[ -n ${HOME-} ]]; then
+            global_append=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/APPEND_SYSTEM.md
+            if [[ -f $global_append ]]; then
+              set -- --append-system-prompt "$global_append" "$@"
+            fi
           fi
+          # Pi gates project-local files on trust; honour its explicit opt-out.
+          # The persisted interactive trust state cannot be probed offline.
+          case " $* " in
+            *" --no-approve "*|*" -na "*) ;;
+            *)
+              if [[ -n ${SSDEV_PROJECT_DIR-} && -f $SSDEV_PROJECT_DIR/.pi/APPEND_SYSTEM.md ]]; then
+                set -- --append-system-prompt "$SSDEV_PROJECT_DIR/.pi/APPEND_SYSTEM.md" "$@"
+              fi
+              ;;
+          esac
           set -- --append-system-prompt "$ctx" "$@"
           ;;
         copilot) export COPILOT_CUSTOM_INSTRUCTIONS_DIRS="$ctx" ;;

@@ -19,6 +19,77 @@ function contains(mount, target) {
   return target === mount || target.startsWith(`${mount}/`);
 }
 
+// OpenCode config documents are JSONC; strip comments and trailing commas
+// without a dependency while keeping string contents intact.
+function stripJsoncComments(text) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    const next = text[index + 1];
+    if (inString) {
+      out += char;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      index += 1;
+    } else if (char === '"') {
+      inString = true;
+      out += char;
+      index += 1;
+    } else if (char === '/' && next === '/') {
+      while (index < text.length && text[index] !== '\n') index += 1;
+    } else if (char === '/' && next === '*') {
+      index += 2;
+      while (index < text.length && !(text[index] === '*' && text[index + 1] === '/')) index += 1;
+      index += 2;
+    } else {
+      out += char;
+      index += 1;
+    }
+  }
+  return out;
+}
+
+function stripTrailingCommas(text) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      out += char;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+      out += char;
+    } else if (char === ',') {
+      let ahead = index + 1;
+      while (ahead < text.length && /\s/.test(text[ahead])) ahead += 1;
+      if (text[ahead] !== '}' && text[ahead] !== ']') out += char;
+    } else out += char;
+  }
+  return out;
+}
+
+function parseJsonc(text) {
+  return JSON.parse(stripTrailingCommas(stripJsoncComments(text)));
+}
+
+function identity(target) {
+  try {
+    const stats = fs.statSync(target);
+    return `${stats.dev}:${stats.ino}`;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  }
+}
+
 function assertSafeTarget(file, values) {
   if (!path.posix.isAbsolute(file)) {
     throw new Error('TMPDIR must be an absolute path; cannot write the ssdev agent context');
@@ -29,34 +100,31 @@ function assertSafeTarget(file, values) {
   if (mounts.some((mounted) => contains(mounted, resolved))) {
     throw new Error('TMPDIR must not point inside the mounted ssdev directories');
   }
+  // Bind mounts alias a path without any lexical or symlink trace; realpath
+  // cannot see them, so compare device+inode identity instead.
+  const mountIdentities = [values.projectDir, values.appDir]
+    .map(identity)
+    .filter((id) => id !== null);
   // Reject any symbolic link in the path; it could redirect the write into
-  // user files or the mounted checkout.
+  // user files or the mounted checkout. Existing ancestors must also resolve
+  // (realpath or bind-mount identity) outside the mounted directories.
   const parts = resolved.split('/').filter(Boolean);
   let prefix = '';
   for (let index = 0; index < parts.length; index += 1) {
     prefix += `/${parts[index]}`;
     const stats = fs.lstatSync(prefix, { throwIfNoEntry: false });
-    if (stats && stats.isSymbolicLink()) {
-      throw new Error(`the ssdev agent context path is or passes through a symbolic link: ${prefix}`);
-    }
-  }
-  // The first existing ancestor must not resolve into a mounted directory.
-  let probe = resolved;
-  for (;;) {
-    const stats = fs.lstatSync(probe, { throwIfNoEntry: false });
     if (stats) {
       if (stats.isSymbolicLink()) {
-        throw new Error(`the ssdev agent context path is or passes through a symbolic link: ${probe}`);
+        throw new Error(`the ssdev agent context path is or passes through a symbolic link: ${prefix}`);
       }
-      const real = safeRealpath(probe);
+      if (mountIdentities.includes(`${stats.dev}:${stats.ino}`)) {
+        throw new Error('the ssdev agent context path is a bind mount of the mounted ssdev directories');
+      }
+      const real = safeRealpath(prefix);
       if (mounts.some((mounted) => contains(mounted, real))) {
         throw new Error('the ssdev agent context path resolves inside the mounted ssdev directories');
       }
-      break;
     }
-    const parent = path.posix.dirname(probe);
-    if (parent === probe) break;
-    probe = parent;
   }
   return resolved;
 }
@@ -98,7 +166,7 @@ function installAgentContext(agent, env) {
     let config = {};
     if (env.OPENCODE_CONFIG) {
       // Merge into a container-local copy so the user's config document survives.
-      const parsed = JSON.parse(fs.readFileSync(env.OPENCODE_CONFIG, 'utf8'));
+      const parsed = parseJsonc(fs.readFileSync(env.OPENCODE_CONFIG, 'utf8'));
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         throw new Error(`OPENCODE_CONFIG does not contain a JSON object: ${env.OPENCODE_CONFIG}`);
       }

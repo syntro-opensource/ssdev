@@ -176,6 +176,88 @@ test('a missing HOME is irrelevant now that all context files live under TMPDIR'
   expect(() => installAgentContext('pi', env)).not.toThrow();
 });
 
+test('the wrapper forwards the user global Pi append and PI_CODING_AGENT_DIR', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, home, moduleDir } = fixture();
+  fs.mkdirSync(path.join(home, '.pi', 'agent'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.pi', 'agent', 'APPEND_SYSTEM.md'), '# user global\n');
+  fs.mkdirSync(path.join(moduleDir, '.pi'));
+  fs.writeFileSync(path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'), '# project addendum\n');
+
+  const result = runWrapper(env, ['pi'], bin);
+
+  expect(result.stdout).toBe(`${[
+    '--append-system-prompt', path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md'),
+    '--append-system-prompt', path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'),
+    '--append-system-prompt', path.join(home, '.pi', 'agent', 'APPEND_SYSTEM.md'),
+  ].join(' ')}\n`);
+
+  const agentDir = path.join(home, 'custom-agent');
+  fs.mkdirSync(agentDir);
+  fs.writeFileSync(path.join(agentDir, 'APPEND_SYSTEM.md'), '# custom\n');
+  const custom = runWrapper({ ...env, PI_CODING_AGENT_DIR: agentDir }, ['pi'], bin);
+
+  expect(custom.stdout).toBe(`${[
+    '--append-system-prompt', path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md'),
+    '--append-system-prompt', path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'),
+    '--append-system-prompt', path.join(agentDir, 'APPEND_SYSTEM.md'),
+  ].join(' ')}\n`);
+});
+
+test('the wrapper respects Pi --no-approve for the project append only', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, moduleDir } = fixture();
+  fs.mkdirSync(path.join(moduleDir, '.pi'));
+  fs.writeFileSync(path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'), '# project addendum\n');
+
+  const result = runWrapper(env, ['pi', '--no-approve'], bin);
+
+  expect(result.stdout).toBe(`--append-system-prompt ${path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md')} --no-approve\n`);
+});
+
+test('a JSONC OPENCODE_CONFIG with comments and trailing commas is merged', () => {
+  const { directory, tmpdir, env } = fixture();
+  const jsonc = path.join(directory, 'config.jsonc');
+  fs.writeFileSync(jsonc, [
+    '{',
+    '  // provider notes',
+    '  "model": "x/y", /* block */',
+    '  "instructions": ["~/user.md"],',
+    '}',
+  ].join('\n'));
+
+  const { value } = installAgentContext('opencode', { ...env, OPENCODE_CONFIG: jsonc });
+
+  const config = JSON.parse(fs.readFileSync(value, 'utf8'));
+  expect(config.model).toBe('x/y');
+  expect(config.instructions).toEqual([
+    '~/user.md',
+    path.join(tmpdir, 'ssdev', 'agent-context', 'opencode', 'ssdev-development.md'),
+  ]);
+});
+
+test('a bind-mounted TMPDIR alias of a mounted directory is rejected', () => {
+  const { env, appDir } = fixture();
+  const {
+    statSync, lstatSync, realpathSync,
+  } = fs;
+  const appStats = statSync(appDir);
+  const aliasStats = { dev: appStats.dev, ino: appStats.ino, isSymbolicLink: () => false };
+  const spies = [
+    jest.spyOn(fs, 'statSync').mockImplementation((t, ...r) => (t === '/alias' ? aliasStats : statSync(t, ...r))),
+    jest.spyOn(fs, 'lstatSync').mockImplementation((t, ...r) => (t === '/alias' ? aliasStats : lstatSync(t, ...r))),
+    jest.spyOn(fs, 'realpathSync').mockImplementation((t) => (t === '/alias' ? '/alias' : realpathSync(t))),
+  ];
+  try {
+    expect(() => installAgentContext('pi', { ...env, TMPDIR: '/alias' }))
+      .toThrow(/bind mount/);
+  } finally {
+    spies.forEach((spy) => spy.mockRestore());
+  }
+});
+
 test('a relative TMPDIR is rejected and TMPDIR falls back to the system temp dir', () => {
   expect(() => installAgentContext('pi', { ...fixture().env, TMPDIR: 'relative/tmp' }))
     .toThrow(/absolute path/);
