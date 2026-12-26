@@ -83,11 +83,11 @@ function setup() {
   const app = path.join(root, 'app');
   const bin = path.join(root, 'bin');
   [home, project, app, bin].forEach((d) => fs.mkdirSync(d, { recursive: true }));
-  for (const name of ['pi', 'copilot', 'opencode']) {
+  ['pi', 'copilot', 'opencode'].forEach((name) => {
     const stub = path.join(bin, name);
     fs.writeFileSync(stub, '#!/usr/bin/env node\nconst fs=require(\'fs\');fs.writeFileSync(process.env.SSDEV_TEST_RECORD, JSON.stringify({\n  argv: process.argv.slice(2), dirs: process.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS || null,\n}));\nprocess.exit(Number(process.env.SSDEV_TEST_EXIT || 0));\n');
     fs.chmodSync(stub, 0o755);
-  }
+  });
   return {
     root, home, project, app, bin, record: path.join(root, 'record.json'),
   };
@@ -188,5 +188,79 @@ test('symlinked HOME inside the project dir is refused', () => {
 test('agent exit code propagates', () => {
   const f = setup();
   expect(runEntrypoint(f, 'pi', [], { SSDEV_TEST_EXIT: '23' }).status).toBe(23);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('fragment tokens are rejected and errors never echo the URL', () => {
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/#token=synthetic-secret' }))).toThrow();
+  const f = setup();
+  const result = runEntrypoint(f, 'pi', [], { SSDEV_APP_URL: 'http://user:synthetic-secret@host' });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).not.toContain('synthetic-secret');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('opencode string instructions are preserved and an existing entry is not rewritten', () => {
+  const f = setup();
+  const configDir = path.join(f.home, '.config', 'opencode');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'opencode.json'), JSON.stringify({ instructions: '/user/instructions.md' }));
+  expect(runEntrypoint(f, 'opencode', []).status).toBe(0);
+  const config = JSON.parse(fs.readFileSync(path.join(configDir, 'opencode.json'), 'utf8'));
+  expect(config.instructions).toEqual(['/user/instructions.md', path.join(f.home, '.ssdev-context', 'context.md')]);
+  const before = fs.readFileSync(path.join(configDir, 'opencode.json'), 'utf8');
+  expect(runEntrypoint(f, 'opencode', []).status).toBe(0);
+  expect(fs.readFileSync(path.join(configDir, 'opencode.json'), 'utf8')).toBe(before);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('symlinked context file or parent directory is refused', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.home, '.ssdev-context'), { recursive: true });
+  const victim = path.join(f.project, 'victim.md');
+  fs.writeFileSync(victim, 'original');
+  fs.symlinkSync(victim, path.join(f.home, '.ssdev-context', 'context.md'));
+  const result = runEntrypoint(f, 'pi', []);
+  expect(result.status).not.toBe(0);
+  expect(fs.readFileSync(victim, 'utf8')).toBe('original');
+  fs.rmSync(f.root, { recursive: true, force: true });
+
+  const g = setup();
+  fs.symlinkSync(g.project, path.join(g.home, '.ssdev-context'));
+  expect(runEntrypoint(g, 'pi', []).status).not.toBe(0);
+  expect(fs.existsSync(path.join(g.project, 'context.md'))).toBe(false);
+  fs.rmSync(g.root, { recursive: true, force: true });
+});
+
+test('project mode entrypoint delivers pi context once', () => {
+  const f = setup();
+  const result = runEntrypoint(f, 'pi', [], {
+    SSDEV_MODE: 'project',
+    SSDEV_PROJECT_DIR: f.app,
+    SSDEV_APP_DIR: f.app,
+    SSDEV_VENDOR_DIR: path.join(f.app, 'vendor'),
+    SSDEV_BIN_DIR: path.join(f.app, 'vendor', 'bin'),
+  });
+  expect(result.status).toBe(0);
+  expect(fs.readFileSync(path.join(f.home, '.ssdev-context', 'context.md'), 'utf8')).toContain('SSDEV_MODE=project');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('copilot normalizes trailing slashes and duplicates', () => {
+  const f = setup();
+  const result = runEntrypoint(f, 'copilot', [], {
+    COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/user/instructions/,/user/instructions',
+  });
+  expect(result.status).toBe(0);
+  expect(recordOf(f).dirs.split(',')).toEqual(['/user/instructions', path.join(f.home, '.ssdev-context')]);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('agent signal is re-raised by the entrypoint', () => {
+  const f = setup();
+  fs.writeFileSync(path.join(f.bin, 'pi'), '#!/usr/bin/env node\nprocess.kill(process.pid, \'SIGTERM\');\n');
+  fs.chmodSync(path.join(f.bin, 'pi'), 0o755);
+  const result = runEntrypoint(f, 'pi', []);
+  expect(result.signal).toBe('SIGTERM');
   fs.rmSync(f.root, { recursive: true, force: true });
 });

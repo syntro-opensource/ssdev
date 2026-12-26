@@ -104,7 +104,7 @@ project and user instructions are preserved:
 
 | Agent | Mechanism |
 | --- | --- |
-| Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; a project's own `.pi/APPEND_SYSTEM.md` still loads) |
+| Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; does not replace the system prompt) |
 | GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` extended with the context directory containing `AGENTS.md` (existing entries preserved) |
 | OpenCode | `instructions` entry in `$HOME/.config/opencode/opencode.json` (existing keys and entries preserved, added once) |
 
@@ -249,10 +249,16 @@ GHCR agent images. Legacy `latest` tags are not created by the workflow.
 Mount the project into `/workspace` and pass credentials through the
 environment:
 
+The agent entrypoint requires the `SSDEV_*` environment variables (as set by
+`ssdev agent`); pass them for direct runs, e.g. project mode:
+
 ```sh
 docker run --rm -it \
   -v "$PWD:/workspace" \
   -e ANTHROPIC_API_KEY \
+  -e SSDEV_MODE=project -e SSDEV_PROJECT_DIR=/workspace -e SSDEV_APP_DIR=/workspace \
+  -e SSDEV_VENDOR_DIR=/workspace/vendor -e SSDEV_BIN_DIR=/workspace/vendor/bin \
+  -e SSDEV_APP_URL=http://host \
   ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache
 ```
 
@@ -263,6 +269,9 @@ For Copilot CLI, pass a token with the Copilot Requests permission through
 docker run --rm -it \
   -v "$PWD:/workspace" \
   -e GH_TOKEN \
+  -e SSDEV_MODE=project -e SSDEV_PROJECT_DIR=/workspace -e SSDEV_APP_DIR=/workspace \
+  -e SSDEV_VENDOR_DIR=/workspace/vendor -e SSDEV_BIN_DIR=/workspace/vendor/bin \
+  -e SSDEV_APP_URL=http://host \
   ghcr.io/syntro-opensource/ssdev-agent-copilot:8.4-apache
 ```
 

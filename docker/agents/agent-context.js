@@ -13,39 +13,40 @@ function fail(message) {
   process.exit(1);
 }
 
+const SENSITIVE_KEY = /token|secret|password|passwd|api[-_]?key|auth/i;
+
 function assertSafeUrl(value) {
   let url;
   try {
     url = new URL(value);
   } catch (error) { // eslint-disable-line no-unused-vars
-    throw new Error(`SSDEV_APP_URL is not a valid URL: ${value}`);
+    throw new Error('SSDEV_APP_URL is not a valid URL');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`SSDEV_APP_URL must be an HTTP(S) URL: ${value}`);
+    throw new Error('SSDEV_APP_URL must be an HTTP(S) URL');
   }
   if (url.username || url.password) {
     throw new Error('SSDEV_APP_URL must not contain embedded credentials');
   }
-  for (const key of url.searchParams.keys()) {
-    if (/token|secret|password|passwd|api[-_]?key|auth/i.test(key)) {
-      throw new Error(`SSDEV_APP_URL must not contain sensitive query parameter: ${key}`);
-    }
+  const keys = [...url.searchParams.keys(), ...url.hash.replace(/^#/, '').split(/[?&]/).map((part) => part.split('=')[0])];
+  if (keys.some((key) => SENSITIVE_KEY.test(key))) {
+    throw new Error('SSDEV_APP_URL must not contain sensitive query or fragment parameters');
   }
 }
 
 function readEnv(env) {
   const values = {};
-  for (const key of REQUIRED) {
+  REQUIRED.forEach((key) => {
     const value = env[key];
     if (!value) throw new Error(`${key} is not set; cannot generate ssdev context`);
     values[key] = value;
-  }
+  });
   if (values.SSDEV_MODE !== 'project' && values.SSDEV_MODE !== 'module') {
     throw new Error("SSDEV_MODE must be either 'project' or 'module'");
   }
-  for (const key of ['SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR', 'SSDEV_VENDOR_DIR', 'SSDEV_BIN_DIR']) {
-    if (!path.isAbsolute(values[key])) throw new Error(`${key} must be an absolute path: ${values[key]}`);
-  }
+  ['SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR', 'SSDEV_VENDOR_DIR', 'SSDEV_BIN_DIR'].forEach((key) => {
+    if (!path.isAbsolute(values[key])) throw new Error(`${key} must be an absolute path`);
+  });
   assertSafeUrl(values.SSDEV_APP_URL);
   return values;
 }
@@ -118,6 +119,8 @@ function renderContext(env) {
       'dependencies automatically.',
       '',
     ]),
+    'External validation through the host-side CLI is separate from the internal proxy.',
+    '',
     '## Browser Access',
     '',
     'Use the separate webserver at "$SSDEV_APP_URL". `localhost` refers to the agent container itself.',
@@ -144,32 +147,72 @@ function realPath(p) {
   }
 }
 
+function isInside(child, parent) {
+  return child === parent || child.startsWith(`${parent}${path.sep}`);
+}
+
+function assertOutsideEnvRoots(dir, env) {
+  ['SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR', 'SSDEV_VENDOR_DIR', 'SSDEV_BIN_DIR'].forEach((key) => {
+    if (env[key] && isInside(dir, realPath(env[key]))) {
+      throw new Error(`ssdev context would be written inside ${key}; refusing to write there`);
+    }
+  });
+}
+
+function assertNoSymlinkComponent(dir, base) {
+  const rel = path.relative(base, dir);
+  if (!rel || rel.startsWith('..')) return;
+  let current = base;
+  rel.split(path.sep).forEach((part) => {
+    current = path.join(current, part);
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) throw new Error(`${current} is a symbolic link; refusing to write through it`);
+    } catch (error) {
+      if (error.message.includes('symbolic link')) throw error;
+    }
+  });
+}
+
+function assertNotSymlink(file) {
+  try {
+    if (fs.lstatSync(file).isSymbolicLink()) throw new Error(`${file} is a symbolic link; refusing to overwrite it`);
+  } catch (error) {
+    if (error.message.includes('symbolic link')) throw error;
+  }
+}
+
 function contextDir(env) {
   const home = env.HOME;
   if (!home) throw new Error('HOME is not set; cannot generate ssdev context');
   const dir = path.join(realPath(home), '.ssdev-context');
-  for (const key of ['SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR']) {
-    const root = realPath(env[key]);
-    if (dir === root || dir.startsWith(`${root}${path.sep}`)) {
-      throw new Error(`ssdev context directory would be inside ${key}; refusing to write there`);
-    }
-  }
+  assertOutsideEnvRoots(dir, env);
   return dir;
 }
 
 function writeContextFile(env) {
-  const dir = contextDir(env);
+  const content = renderContext(env);
+  const home = realPath(env.HOME);
+  const dir = path.join(home, '.ssdev-context');
+  assertOutsideEnvRoots(dir, env);
   fs.mkdirSync(dir, { recursive: true });
+  assertNoSymlinkComponent(dir, home);
+  assertOutsideEnvRoots(realPath(dir), env);
   const file = path.join(dir, 'context.md');
-  fs.writeFileSync(file, renderContext(env));
+  assertNotSymlink(file);
+  fs.writeFileSync(file, content);
   return { dir, file };
 }
 
 function mergeOpenCodeConfig(env, contextFile) {
-  const configDir = path.join(realPath(env.HOME), '.config', 'opencode');
+  const home = realPath(env.HOME);
+  const configDir = path.join(home, '.config', 'opencode');
   const configFile = path.join(configDir, 'opencode.json');
+  fs.mkdirSync(configDir, { recursive: true });
+  assertNoSymlinkComponent(configDir, home);
+  assertOutsideEnvRoots(configDir, env);
   let config = {};
   if (fs.existsSync(configFile)) {
+    assertNotSymlink(configFile);
     try {
       config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
     } catch (error) { // eslint-disable-line no-unused-vars
@@ -179,11 +222,25 @@ function mergeOpenCodeConfig(env, contextFile) {
       throw new Error(`existing ${configFile} must contain a JSON object`);
     }
   }
-  const instructions = Array.isArray(config.instructions) ? [...config.instructions] : [];
-  if (!instructions.includes(contextFile)) instructions.push(contextFile);
+  let instructions = [];
+  if (Array.isArray(config.instructions)) instructions = [...config.instructions];
+  else if (typeof config.instructions === 'string') instructions = [config.instructions];
+  if (instructions.includes(contextFile)) return;
+  instructions.push(contextFile);
   config.instructions = instructions;
-  fs.mkdirSync(configDir, { recursive: true });
   fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
+}
+
+function exitWith(result) {
+  if (result.signal) {
+    process.kill(process.pid, result.signal);
+    process.exit(1);
+  }
+  process.exit(result.status === null ? 1 : result.status);
+}
+
+function normalizeDir(d) {
+  return d.length > 1 ? d.replace(/\/+$/, '') : d;
 }
 
 function main() {
@@ -194,7 +251,7 @@ function main() {
     // Not an agent CLI (e.g. debugging shell): run unchanged.
     const result = spawnSync(command, args, { stdio: 'inherit' });
     if (result.error) fail(result.error.message);
-    process.exit(result.status === null ? 1 : result.status);
+    exitWith(result);
   }
   try {
     const { dir, file } = writeContextFile(process.env);
@@ -203,16 +260,23 @@ function main() {
     if (agent === 'pi') {
       execArgs = ['--append-system-prompt', file, ...args];
     } else if (agent === 'copilot') {
-      fs.writeFileSync(path.join(dir, 'AGENTS.md'), fs.readFileSync(file, 'utf8'));
-      const dirs = (env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS || '').split(',').map((d) => d.trim()).filter(Boolean);
-      if (!dirs.includes(dir)) dirs.push(dir);
+      const agentsFile = path.join(dir, 'AGENTS.md');
+      assertNotSymlink(agentsFile);
+      fs.writeFileSync(agentsFile, fs.readFileSync(file, 'utf8'));
+      const seen = new Set();
+      const dirs = (env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS || '').split(',').map((d) => normalizeDir(d.trim())).filter((d) => {
+        if (!d || seen.has(d)) return false;
+        seen.add(d);
+        return true;
+      });
+      if (!dirs.includes(normalizeDir(dir))) dirs.push(dir);
       env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS = dirs.join(',');
     } else if (agent === 'opencode') {
       mergeOpenCodeConfig(process.env, file);
     }
     const result = spawnSync(command, execArgs, { stdio: 'inherit', env });
     if (result.error) fail(result.error.message);
-    process.exit(result.status === null ? 1 : result.status);
+    exitWith(result);
   } catch (error) {
     fail(error.message);
   }

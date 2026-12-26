@@ -418,7 +418,7 @@ SMOKE
 }
 
 check_config() {
-  local platform=$1 image=$2 expected_cmd=$3
+  local platform=$1 image=$2 expected_cmd=$3 expected_entrypoint=${4:-'[]'}
   if ! docker image inspect "$image" >/dev/null 2>&1; then
     if [ "$pull_enabled" = false ]; then
       fail "image $image is not available locally; refusing to pull during smoke testing"
@@ -427,8 +427,8 @@ check_config() {
   fi
   local config
   config=$(docker image inspect --format '{{json .Config}}' "$image")
-  if ! jq -e --argjson cmd "$expected_cmd" '
-    (.Entrypoint == [] or .Entrypoint == null)
+  if ! jq -e --argjson cmd "$expected_cmd" --argjson entrypoint "$expected_entrypoint" '
+    (.Entrypoint == $entrypoint or (.Entrypoint == null and $entrypoint == []))
     and .Cmd == $cmd
     and (.Healthcheck == null or .Healthcheck.Test == ["NONE"])
     and .StopSignal == "SIGTERM"
@@ -518,7 +518,7 @@ check_agent() {
     check_alignment "$platform" "$expected" "$host" "$base" "$image"
     check_composer "$platform" "$image"
     check_tools "$platform" "$image"
-    check_config "$platform" "$image" "[\"$agent\"]"
+    check_config "$platform" "$image" "[\"$agent\"]" '["node", "/opt/ssdev/agent-context.js"]'
     check_user_override "$platform" "$image"
     check_no_apache "$platform" "$image"
     check_stop "$platform" "$image"
