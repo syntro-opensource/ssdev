@@ -1,0 +1,2 @@
+# Shell scripts run as Linux container entrypoints; keep them LF everywhere.
+*.sh text eol=lf

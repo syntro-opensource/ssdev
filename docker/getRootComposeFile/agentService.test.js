@@ -1,4 +1,5 @@
 /* eslint-env jest */
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const agentService = require('./agentService');
@@ -161,6 +162,12 @@ test('uses custom agent repositories and explicit tags verbatim', () => {
 
 test('rejects unknown agents', () => {
   expect(() => agentService({ ...args, codingAgent: 'unknown' })).toThrow('Unknown coding agent');
+});
+
+test('the wrapper default resolves to the mounted agentStart.js', () => {
+  const wrapper = fs.readFileSync(path.join(__dirname, '..', 'agents', 'ssdev-agent.sh'), 'utf8');
+
+  expect(wrapper).toContain('/opt/ssdev/agents/agentStart.js');
 });
 
 test.each(['project', 'module'])('%s agents bind-mount the context helpers read-only', (mode) => {

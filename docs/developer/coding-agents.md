@@ -240,7 +240,9 @@ Inside the agent container `$HOME` is `/home/agent`, except on Linux hosts where
 ssdev runs the agent as the host user with `HOME=/tmp`.
 
 The files live inside the agent container only, are rewritten on each launch,
-and are discarded when the container is removed. They contain no credentials
+and are discarded when the container is removed. The listed paths are
+ssdev-owned and replaced on every start; content a user places at exactly
+those paths is not merged. They contain no credentials
 and no other environment variables, and nothing is added to the source
 repository. Existing project, user, and agent-specific instructions are
 preserved and combined with the generated context. No skills are required,
