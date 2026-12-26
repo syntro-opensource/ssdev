@@ -242,7 +242,9 @@ ssdev runs the agent as the host user with `HOME=/tmp`.
 The files live inside the agent container only, are rewritten on each launch,
 and are discarded when the container is removed. The listed paths are
 ssdev-owned and replaced on every start; content a user places at exactly
-those paths is not merged. They contain no credentials
+those paths is not merged. The wrapper also sets
+`COPILOT_CUSTOM_INSTRUCTIONS_DIRS` itself and does not merge a value provided
+through a Compose override. They contain no credentials
 and no other environment variables, and nothing is added to the source
 repository. Existing project, user, and agent-specific instructions are
 preserved and combined with the generated context. No skills are required,
