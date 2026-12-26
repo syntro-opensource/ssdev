@@ -698,6 +698,36 @@ printf 'ok\\n' > /fixture-out/module
       expect.objectContaining({ status: 0 }),
     );
     expect(fs.readFileSync(path.join(out, 'module'), 'utf8').trim()).toBe('ok');
+    const moduleEnv = { ...process.env, PWD: moduleDir };
+    const moduleCopilot = run(
+      process.execPath,
+      [cli, 'agent', 'copilot', '--', 'instruction', 'list'],
+      moduleDir,
+      { env: moduleEnv },
+    );
+    const moduleCopilotOutput = moduleCopilot.stdout + moduleCopilot.stderr;
+    expect({ status: moduleCopilot.status, output: moduleCopilotOutput }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    expect(moduleCopilot.stdout).toContain('/tmp/ssdev/agent-context/copilot/ssdev.instructions.md');
+    expect(run(
+      process.execPath,
+      [cli, 'agent', 'opencode', '--', 'debug', 'config'],
+      moduleDir,
+      { env: moduleEnv },
+    ).stdout).toContain('/tmp/ssdev/agent-context/opencode/ssdev-development.md');
+    // Repeated packaged starts in fresh containers keep exactly one source.
+    const repeat = run(
+      process.execPath,
+      [cli, 'agent', 'copilot', '--', 'instruction', 'list'],
+      directory,
+      { env },
+    );
+    expect({ status: repeat.status, output: repeat.stdout + repeat.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    expect(repeat.stdout.split('/tmp/ssdev/agent-context/copilot/ssdev.instructions.md'))
+      .toHaveLength(2);
   } finally {
     run(process.execPath, [cli, 'down', '--volumes'], directory, { env });
     fs.rmSync(directory, { recursive: true, force: true });

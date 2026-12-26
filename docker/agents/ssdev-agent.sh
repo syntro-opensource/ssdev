@@ -13,37 +13,77 @@ if [[ -z $agent ]]; then
 fi
 shift
 
+expand_tilde() {
+  case $1 in
+    '~') printf '%s' "${HOME-}" ;;
+    '~/'*) printf '%s%s' "${HOME-}" "${1:1}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 case $agent in
   pi|copilot|opencode)
-    # Mirror Pi 1.11.0 argv dispatch over the user arguments only: Pi reads
-    # --agent-dir and the management subcommand before generic parsing.
-    agent_dir=${PI_CODING_AGENT_DIR-}
-    no_approve=0
-    management=0
-    agent_dir_next=0
-    for argument in "$@"; do
-      if ((agent_dir_next)); then
-        agent_dir=$argument
-        agent_dir_next=0
+    # Mirror Pi 1.11.0 dispatch over the user arguments: cli.js removes every
+    # "--agent-dir <dir>" pair, then a management subcommand must be the first
+    # remaining token; options before "--" are parsed anywhere, and --print
+    # consumes a following message token.
+    value_opts=' --mode --provider --model --api-key --system-prompt --append-system-prompt --name -n --session --session-id --fork --session-dir --models --tools -t --exclude-tools --thinking --export --extension -e --skill --prompt-template --theme --use-theme '
+    agent_dir=
+    approve=1
+    command=
+    opts_done=0
+    skip_next=0
+    args=("$@")
+    for ((index = 0; index < ${#args[@]}; index++)); do
+      if ((skip_next)); then
+        skip_next=0
+        continue
+      fi
+      argument=${args[index]}
+      if ((opts_done)); then
+        command=$argument
+        break
+      fi
+      if [[ $argument == -- ]]; then
+        opts_done=1
         continue
       fi
       case $argument in
-        --agent-dir) agent_dir_next=1 ;;
-        --agent-dir=*) agent_dir=${argument#*=} ;;
-        --no-approve|-na) no_approve=1 ;;
-        --approve|-a) no_approve=0 ;;
-        --) break ;;
-        -*) ;;
+        --agent-dir)
+          if ((index + 1 < ${#args[@]})); then
+            agent_dir=${args[index + 1]}
+            skip_next=1
+          fi
+          ;;
+        --no-approve|-na) approve=0 ;;
+        --approve|-a) approve=1 ;;
+        --print|-p)
+          if ((index + 1 < ${#args[@]})); then
+            next=${args[index + 1]}
+            case $next in
+              ---*) skip_next=1 ;;
+              -*) ;;
+              *) skip_next=1 ;;
+            esac
+          fi
+          ;;
         *)
-          case $argument in
-            install|remove|uninstall|update|list|config|auth|mcp) management=1 ;;
-          esac
-          break
+          if [[ $argument != -* ]]; then
+            command=$argument
+            break
+          fi
+          if [[ $value_opts == *" $argument "* ]]; then skip_next=1; fi
           ;;
       esac
     done
+
+    management=0
+    case $command in
+      install|remove|uninstall|update|list|config|auth|mcp) management=1 ;;
+    esac
+
     if [[ $agent == pi ]] && ((management)); then
-      printf 'ssdev-agent: %s %s runs without the development context\n' "$agent" "$argument" >&2
+      printf 'ssdev-agent: %s %s runs without the development context\n' "$agent" "$command" >&2
     else
       if ! ctx=$(node "$start_js" "$agent"); then
         printf 'ssdev-agent: cannot deliver the ssdev development context; aborting %s\n' "$agent" >&2
@@ -53,14 +93,21 @@ case $agent in
         pi)
           # Any --append-system-prompt disables Pi's own APPEND_SYSTEM
           # discovery (sources never combine), so re-add each existing file.
-          if [[ -n $agent_dir && -f $agent_dir/APPEND_SYSTEM.md ]]; then
-            set -- --append-system-prompt "$agent_dir/APPEND_SYSTEM.md" "$@"
-          elif [[ -z $agent_dir && -n ${HOME-} && -f $HOME/.pi/agent/APPEND_SYSTEM.md ]]; then
-            set -- --append-system-prompt "$HOME/.pi/agent/APPEND_SYSTEM.md" "$@"
+          if [[ -n $agent_dir ]]; then
+            global_base=$(expand_tilde "$agent_dir")
+          elif [[ -n ${PI_CODING_AGENT_DIR-} ]]; then
+            global_base=$(expand_tilde "$PI_CODING_AGENT_DIR")
+          elif [[ -n ${HOME-} ]]; then
+            global_base=$HOME/.pi/agent
+          else
+            global_base=
+          fi
+          if [[ -n $global_base && -f $global_base/APPEND_SYSTEM.md ]]; then
+            set -- --append-system-prompt "$global_base/APPEND_SYSTEM.md" "$@"
           fi
           # Pi gates project-local files on trust; honour its explicit opt-out.
           # The persisted interactive trust state cannot be probed offline.
-          if ((no_approve == 0)) && [[ -n ${SSDEV_PROJECT_DIR-} && -f $SSDEV_PROJECT_DIR/.pi/APPEND_SYSTEM.md ]]; then
+          if ((approve)) && [[ -n ${SSDEV_PROJECT_DIR-} && -f $SSDEV_PROJECT_DIR/.pi/APPEND_SYSTEM.md ]]; then
             set -- --append-system-prompt "$SSDEV_PROJECT_DIR/.pi/APPEND_SYSTEM.md" "$@"
           fi
           set -- --append-system-prompt "$ctx" "$@"

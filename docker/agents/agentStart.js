@@ -138,6 +138,26 @@ function writeContext(agent, env, file) {
   return target;
 }
 
+// OpenCode 2.6.7 resolves relative {file:...} tokens against the config file's
+// directory; the relocated copy must therefore carry absolute references.
+function rebaseFileRefs(node, baseDir, home) {
+  if (typeof node === 'string') {
+    return node.replace(/\{file:([^}]+)\}/g, (match, target) => {
+      if (target.startsWith('/')) return match;
+      if (target === '~') return `{file:${home}}`;
+      if (target.startsWith('~/')) return `{file:${path.posix.join(home, target.slice(2))}}`;
+      return `{file:${path.posix.resolve(baseDir, target)}}`;
+    });
+  }
+  if (Array.isArray(node)) return node.map((entry) => rebaseFileRefs(entry, baseDir, home));
+  if (node && typeof node === 'object') {
+    return Object.fromEntries(
+      Object.entries(node).map(([key, value]) => [key, rebaseFileRefs(value, baseDir, home)]),
+    );
+  }
+  return node;
+}
+
 // Returns the single shell value the ssdev-agent wrapper exports or injects.
 function installAgentContext(agent, env) {
   const tmpRoot = env.TMPDIR || safeRealpath(os.tmpdir().replace(/\/$/, ''));
@@ -170,7 +190,7 @@ function installAgentContext(agent, env) {
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
         throw new Error(`OPENCODE_CONFIG does not contain a JSON object: ${env.OPENCODE_CONFIG}`);
       }
-      config = parsed;
+      config = rebaseFileRefs(parsed, path.posix.dirname(env.OPENCODE_CONFIG), env.HOME || '/home/agent');
     }
     const instructions = (() => {
       if (config.instructions === undefined) return [];

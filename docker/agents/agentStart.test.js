@@ -239,17 +239,62 @@ test('the Pi scan honours --agent-dir, last trust flag and message position', ()
   const project = path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md');
 
   const agentDir = runWrapper(env, ['pi', '--agent-dir', custom, '--print', 'hi'], bin);
-  expect(agentDir.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --append-system-prompt ${custom}/APPEND_SYSTEM.md --agent-dir ${custom} --print hi\n`);
+  expect(agentDir.stdout).toBe(`${[
+    '--append-system-prompt', ctx,
+    '--append-system-prompt', project,
+    '--append-system-prompt', `${custom}/APPEND_SYSTEM.md`,
+    '--agent-dir', custom, '--print hi',
+  ].join(' ')}\n`);
 
   const lastWins = runWrapper(env, ['pi', '--no-approve', '--approve'], bin);
-  expect(lastWins.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --no-approve --approve\n`);
+  expect(lastWins.stdout).toBe(`${[
+    '--append-system-prompt', ctx,
+    '--append-system-prompt', project,
+    '--no-approve', '--approve',
+  ].join(' ')}\n`);
 
   const messageOnly = runWrapper(env, ['pi', '--print', 'use --no-approve carefully'], bin);
-  expect(messageOnly.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --print use --no-approve carefully\n`);
+  expect(messageOnly.stdout).toBe(`${[
+    '--append-system-prompt', ctx,
+    '--append-system-prompt', project,
+    '--print', 'use --no-approve carefully',
+  ].join(' ')}\n`);
 
   const management = runWrapper(env, ['pi', 'auth', 'status'], bin);
   expect(management.stdout).toBe('auth status\n');
   expect(management.stderr).toContain('runs without the development context');
+});
+
+test('the Pi scan keeps --print list a session and lists after --agent-dir management', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, home } = fixture();
+  const ctx = path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md');
+
+  const session = runWrapper(env, ['pi', '--print', 'list'], bin);
+  expect(session.stdout).toBe(`--append-system-prompt ${ctx} --print list\n`);
+
+  const afterModel = runWrapper(env, ['pi', '--model', 'auth', 'status'], bin);
+  expect(afterModel.stdout).toBe(`--append-system-prompt ${ctx} --model auth status\n`);
+
+  const management = runWrapper(env, ['pi', '--agent-dir', path.join(home, 'x'), 'auth', 'status'], bin);
+  expect(management.stdout).toBe(`--agent-dir ${path.join(home, 'x')} auth status\n`);
+  expect(management.stderr).toContain('runs without the development context');
+});
+
+test('the wrapper expands ~ in PI_CODING_AGENT_DIR', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, home } = fixture();
+  fs.mkdirSync(path.join(home, 'agent-custom'), { recursive: true });
+  fs.writeFileSync(path.join(home, 'agent-custom', 'APPEND_SYSTEM.md'), '# tilde global\n');
+
+  const result = runWrapper({ ...env, PI_CODING_AGENT_DIR: '~/agent-custom' }, ['pi'], bin);
+
+  expect(result.stdout).toBe(`${[
+    '--append-system-prompt', path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md'),
+    '--append-system-prompt', `${path.join(home, 'agent-custom')}/APPEND_SYSTEM.md`,
+  ].join(' ')}\n`);
 });
 
 test('a JSONC OPENCODE_CONFIG with comments and trailing commas is merged', () => {
@@ -271,6 +316,23 @@ test('a JSONC OPENCODE_CONFIG with comments and trailing commas is merged', () =
     '~/user.md',
     path.join(tmpdir, 'ssdev', 'agent-context', 'opencode', 'ssdev-development.md'),
   ]);
+});
+
+test('relative {file:...} references are rebased into the copy', () => {
+  const { directory, tmpdir, env } = fixture();
+  const config = path.join(directory, 'config.json');
+  fs.writeFileSync(config, JSON.stringify({
+    agents: { build: { system: '{file:./system.md}' }, other: { system: '{file:/abs/x.md}' } },
+    nested: ['{file:~/home.md}'],
+  }));
+
+  const { value } = installAgentContext('opencode', { ...env, OPENCODE_CONFIG: config });
+
+  const merged = JSON.parse(fs.readFileSync(value, 'utf8'));
+  expect(merged.agents.build.system).toBe(`{file:${path.join(directory, 'system.md')}}`);
+  expect(merged.agents.other.system).toBe('{file:/abs/x.md}');
+  expect(merged.nested[0]).toBe(`{file:${path.join(env.HOME, 'home.md')}}`);
+  expect(merged.instructions[0]).toContain(path.join(tmpdir, 'ssdev', 'agent-context', 'opencode'));
 });
 
 test('a bind-mounted TMPDIR alias of a mounted directory is rejected', () => {

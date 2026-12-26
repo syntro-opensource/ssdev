@@ -244,19 +244,21 @@ instruction files are never created or modified:
 | OpenCode | `OPENCODE_CONFIG` pointing at a merged copy that appends the context to `instructions` | `ssdev/agent-context/opencode/opencode.json` and `ssdev-development.md` |
 
 Pi replaces, never combines, `APPEND_SYSTEM.md` sources, so the wrapper
-scans the agent arguments the way Pi 1.11.0 does: it uses `--agent-dir` or
-`$PI_CODING_AGENT_DIR` (default `$HOME/.pi/agent`) for the user's global
-append file and forwards a project `.pi/APPEND_SYSTEM.md` as additional
-`--append-system-prompt` arguments so all stay delivered. `--no-approve`/`-na`
-before the first positional argument skips the project file (last trust flag
-wins; a prompt containing the flag does not); Pi's persisted interactive
-trust state cannot be probed from the wrapper, so a project file is forwarded
-otherwise. Pi management subcommands
+scans the agent arguments the way Pi 1.11.0 does: it removes
+`--agent-dir <dir>` pairs (last one wins, `~` expanded), then the user's
+global append file from that directory (or `$PI_CODING_AGENT_DIR`, default
+`$HOME/.pi/agent`) and a project `.pi/APPEND_SYSTEM.md` are forwarded as
+additional `--append-system-prompt` arguments so all stay delivered. A
+management subcommand counts only as the first remaining token before `--`,
+matching Pi's dispatch, so `pi --print list` still gets the context.
+`--no-approve`/`-na` (last trust flag wins; message text does not count)
+skips the project file; Pi's persisted interactive trust state cannot be
+probed from the wrapper, so a project file is forwarded otherwise. Pi management subcommands
 (`pi list`, `pi auth`, ...) run without the context injection because a
 leading option flag would break their dispatch. An existing `OPENCODE_CONFIG`
 document (JSON or JSONC) is merged into the container-local copy instead of
-being replaced; that copy mirrors the user's config values and is written
-mode `0600`.
+being replaced; relative `{file:...}` references are rebased to absolute
+paths, the copy mirrors the user's config values and is written mode `0600`.
 Copilot instruction directories only load `*.instructions.md` files.
 
 The generated files live under the container-local temporary directory only, are
