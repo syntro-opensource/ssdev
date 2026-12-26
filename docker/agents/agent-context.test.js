@@ -277,6 +277,55 @@ test('trusted project APPEND_SYSTEM.md is merged into the pi flag file', () => {
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
+test('merged pi file symlink is refused', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  const agentDir = path.join(f.home, '.pi', 'agent');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'settings.json'), JSON.stringify({ defaultProjectTrust: 'always' }));
+  const victim = path.join(f.project, 'victim.md');
+  fs.writeFileSync(victim, 'original');
+  fs.mkdirSync(path.join(f.home, '.ssdev-context'), { recursive: true });
+  fs.symlinkSync(victim, path.join(f.home, '.ssdev-context', 'context-merged.md'));
+  expect(runEntrypoint(f, 'pi', []).status).not.toBe(0);
+  expect(fs.readFileSync(victim, 'utf8')).toBe('original');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test.each([
+  ['trust.json exact', (f) => {
+    const agentDir = path.join(f.home, '.pi', 'agent');
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.writeFileSync(path.join(agentDir, 'trust.json'), JSON.stringify({ [f.project]: true }));
+    return {};
+  }],
+  ['trust.json parent', (f) => {
+    const agentDir = path.join(f.home, '.pi', 'agent');
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.writeFileSync(path.join(agentDir, 'trust.json'), JSON.stringify({ [f.root]: true }));
+    return {};
+  }],
+  ['--approve', () => ({})],
+  ['PI_CODING_AGENT_DIR', (f) => {
+    const agentDir = path.join(f.root, 'custom-agent');
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.writeFileSync(path.join(agentDir, 'settings.json'), JSON.stringify({ defaultProjectTrust: 'always' }));
+    return { PI_CODING_AGENT_DIR: agentDir };
+  }],
+])('pi trust via %s merges project append file', (name, arrange) => {
+  const fixture = setup();
+  fs.mkdirSync(path.join(fixture.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(fixture.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  const overrides = arrange(fixture);
+  const args = name === '--approve' ? ['--approve'] : [];
+  expect(runEntrypoint(fixture, 'pi', args, overrides).status).toBe(0);
+  const rec = recordOf(fixture);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).toContain('PROJECT-APPEND-MARKER-214');
+  fs.rmSync(fixture.root, { recursive: true, force: true });
+});
+
 test('untrusted project APPEND_SYSTEM.md is not merged', () => {
   const f = setup();
   fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });

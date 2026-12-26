@@ -261,6 +261,7 @@ function piFlagFile(env, args, dir, file) {
   if (!piProjectTrusted(env, args) || !fs.existsSync(projectAppend)) return file;
   assertNotSymlink(projectAppend);
   const merged = path.join(dir, 'context-merged.md');
+  assertNotSymlink(merged);
   fs.writeFileSync(merged, `${fs.readFileSync(projectAppend, 'utf8').trim()}\n\n${fs.readFileSync(file, 'utf8')}`);
   return merged;
 }
