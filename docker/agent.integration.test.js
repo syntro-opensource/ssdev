@@ -604,11 +604,20 @@ grep -q 'SSDEV_PROJECT_DIR=/var/www/html' "$HOME/.pi/agent/APPEND_SYSTEM.md"
 grep -q 'SSDEV_APP_URL=http://host' "$HOME/.pi/agent/APPEND_SYSTEM.md"
 printf 'ok\\n' > /fixture-out/result
 `, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'copilot'), `#!/usr/bin/env bash
+set -eu
+test -n "\${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-}"
+grep -q 'SSDEV_MODE=project' "$COPILOT_CUSTOM_INSTRUCTIONS_DIRS/AGENTS.md"
+grep -q 'SSDEV_APP_URL=http://host' "$COPILOT_CUSTOM_INSTRUCTIONS_DIRS/AGENTS.md"
+printf 'ok\\n' > /fixture-out/copilot
+`, { mode: 0o755 });
   fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
     services: {
       agent: {
         volumes: [{
           type: 'bind', source: path.join(bin, 'pi'), target: '/usr/local/bin/pi', read_only: true,
+        }, {
+          type: 'bind', source: path.join(bin, 'copilot'), target: '/usr/local/bin/copilot', read_only: true,
         }, {
           type: 'bind', source: out, target: '/fixture-out',
         }],
@@ -621,6 +630,12 @@ printf 'ok\\n' > /fixture-out/result
       expect.objectContaining({ status: 0 }),
     );
     expect(fs.readFileSync(path.join(out, 'result'), 'utf8').trim()).toBe('ok');
+    // The second launch reuses the running instance and exports the Copilot instructions dir.
+    const copilot = run(process.execPath, [cli, 'agent', 'copilot'], directory);
+    expect({ status: copilot.status, output: copilot.stdout + copilot.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    expect(fs.readFileSync(path.join(out, 'copilot'), 'utf8').trim()).toBe('ok');
   } finally {
     run(process.execPath, [cli, 'down', '--volumes'], directory);
     fs.rmSync(directory, { recursive: true, force: true });
