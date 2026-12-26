@@ -222,8 +222,8 @@ service bind-mounts `/usr/local/bin/ssdev-agent` from the active ssdev
 installation, pins it as the entrypoint, and the wrapper regenerates the
 context on every launch from the effective values of `SSDEV_MODE`,
 `SSDEV_PROJECT_DIR`, `SSDEV_APP_DIR`, `SSDEV_VENDOR_DIR`,
-`SSDEV_BIN_DIR`, and `SSDEV_APP_URL`, so a reused running instance reflects
-the active mode. The pinned entrypoint replaces a custom agent image's own
+`SSDEV_BIN_DIR`, and `SSDEV_APP_URL`, so every launch uses the current
+mode and paths. The pinned entrypoint replaces a custom agent image's own
 `ENTRYPOINT`; move such setup into the agent command arguments instead.
 The context explains the source and application directories,
 Composer binary precedence, tool availability checks, the container-internal

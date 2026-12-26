@@ -138,11 +138,19 @@ test('the wrapper still starts the agent when the runtime variables are missing'
   const bin = path.join(fixtureDir, 'bin');
   fs.mkdirSync(bin);
   fs.writeFileSync(path.join(bin, 'opencode'), '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'copilot'), [
+    '#!/usr/bin/env bash',
+    'printf \'%s\\n\' "${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-unset}"', // eslint-disable-line no-template-curly-in-string
+  ].join('\n'), { mode: 0o755 });
   const { home, tmpdir, env } = fixture();
   ['SSDEV_MODE', 'SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR', 'SSDEV_VENDOR_DIR', 'SSDEV_BIN_DIR', 'SSDEV_APP_URL']
     .forEach((name) => delete env[name]);
 
   const result = spawnSync('/usr/bin/env', ['bash', wrapper, 'opencode', '--version'], {
+    encoding: 'utf8',
+    env: { ...env, PATH: `${bin}:${env.PATH}`, SSDEV_AGENT_START_JS: startScript },
+  });
+  const copilot = spawnSync('/usr/bin/env', ['bash', wrapper, 'copilot'], {
     encoding: 'utf8',
     env: { ...env, PATH: `${bin}:${env.PATH}`, SSDEV_AGENT_START_JS: startScript },
   });
@@ -152,4 +160,6 @@ test('the wrapper still starts the agent when the runtime variables are missing'
   expect(result.stdout).toContain('--version');
   expect(fs.existsSync(path.join(home, '.config'))).toBe(false);
   expect(fs.existsSync(path.join(tmpdir, 'ssdev'))).toBe(false);
+  expect(copilot.status).toBe(0);
+  expect(copilot.stdout).toBe('unset\n');
 });

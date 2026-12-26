@@ -52,7 +52,6 @@ function agentService(args) {
   ];
   if (moduleMode) {
     const commands = path.join(__dirname, '..', '..', 'commands');
-    const agents = path.join(__dirname, '..', 'agents');
     service.environment = {
       ...service.environment,
       SSDEV_MODULE_MODE: '1',
@@ -76,7 +75,7 @@ function agentService(args) {
       },
       {
         type: 'bind',
-        source: path.join(agents, 'ssdev-update-module-deps.js'),
+        source: path.join(agentsDir, 'ssdev-update-module-deps.js'),
         target: '/usr/local/bin/ssdev-update-module-deps',
         read_only: true,
       },

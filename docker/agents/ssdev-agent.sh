@@ -5,12 +5,12 @@
 
 start_js=${SSDEV_AGENT_START_JS:-/opt/ssdev/agents/agentStart.js}
 agent=${1:-}
-shift
 
 if [[ -z $agent ]]; then
   printf 'ssdev-agent: missing agent command\n' >&2
   exit 1
 fi
+shift
 
 case $agent in
   copilot)
