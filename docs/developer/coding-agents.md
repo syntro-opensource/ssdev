@@ -85,6 +85,32 @@ TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
 not consume their piped input, and the agent's exit code and signals are
 propagated.
 
+## Generated environment context
+
+Before the first task of every `ssdev agent` run, the agent image entrypoint
+(`docker/agents/agent-context.js`, baked into the base image) renders a short
+Markdown context from the effective `SSDEV_MODE`, `SSDEV_PROJECT_DIR`,
+`SSDEV_APP_DIR`, `SSDEV_VENDOR_DIR`, `SSDEV_BIN_DIR`, and `SSDEV_APP_URL`
+values into the container-local `$HOME/.ssdev-context/` directory. Project and
+module modes get different guidance: module mode distinguishes the editable
+checkout from the generated application and documents `ssdev.module-deps`
+updates. The context contains only those six values — never credentials or
+other environment variables — and an unsafe `SSDEV_APP_URL` (embedded
+credentials or sensitive query parameters) aborts the run instead of starting
+the agent. Nothing is written into the checkout or the generated application.
+
+Delivery is additive and uses each agent's native mechanism, so existing
+project and user instructions are preserved:
+
+| Agent | Mechanism |
+| --- | --- |
+| Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; a project's own `.pi/APPEND_SYSTEM.md` still loads) |
+| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` extended with the context directory containing `AGENTS.md` (existing entries preserved) |
+| OpenCode | `instructions` entry in `$HOME/.config/opencode/opencode.json` (existing keys and entries preserved, added once) |
+
+No ssdev skills are bundled and no skill contents are injected. User
+arguments are passed through unchanged.
+
 ## Development environment and Composer tools
 
 Agents started by `ssdev agent` receive the following variables in both

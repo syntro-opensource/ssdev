@@ -16,4 +16,5 @@ USER agent
 RUN opencode --version
 WORKDIR /workspace
 
+ENTRYPOINT ["node", "/opt/ssdev/agent-context.js"]
 CMD ["opencode"]

@@ -17,4 +17,5 @@ RUN pi --version
 ENV PI_SKIP_VERSION_CHECK=1
 WORKDIR /workspace
 
+ENTRYPOINT ["node", "/opt/ssdev/agent-context.js"]
 CMD ["pi"]

@@ -17,4 +17,5 @@ RUN copilot --version
 ENV COPILOT_AUTO_UPDATE=false
 WORKDIR /workspace
 
+ENTRYPOINT ["node", "/opt/ssdev/agent-context.js"]
 CMD ["copilot"]

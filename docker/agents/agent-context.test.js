@@ -1,0 +1,192 @@
+/* eslint-env jest */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { renderContext, assertSafeUrl } = require('./agent-context');
+
+const script = path.join(__dirname, 'agent-context.js');
+
+function envFor(mode, overrides = {}) {
+  return {
+    SSDEV_MODE: mode,
+    SSDEV_PROJECT_DIR: mode === 'module' ? '/workspace/module' : '/var/www/html',
+    SSDEV_APP_DIR: '/var/www/html',
+    SSDEV_VENDOR_DIR: '/var/www/html/vendor',
+    SSDEV_BIN_DIR: '/var/www/html/vendor/bin',
+    SSDEV_APP_URL: 'http://host',
+    ...overrides,
+  };
+}
+
+test('renders project context from effective values', () => {
+  const out = renderContext(envFor('project'));
+  expect(out).toContain('SSDEV_MODE=project');
+  expect(out).toContain('SSDEV_PROJECT_DIR=/var/www/html');
+  expect(out).toContain('SSDEV_APP_URL=http://host');
+  expect(out).toContain('"$SSDEV_BIN_DIR/phpunit"');
+  expect(out).toContain('ssdev exec -- composer show');
+  expect(out).not.toContain('ssdev.module-deps');
+  expect(out).not.toContain('update-module-deps');
+});
+
+test('renders module context distinguishing checkout from application', () => {
+  const out = renderContext(envFor('module', { SSDEV_APP_URL: 'http://host:8080' }));
+  expect(out).toContain('SSDEV_MODE=module');
+  expect(out).toContain('SSDEV_PROJECT_DIR=/workspace/module');
+  expect(out).toContain('SSDEV_APP_URL=http://host:8080');
+  expect(out).toContain('Make module source code changes within /workspace/module');
+  expect(out).toContain('Avoid modifying generated');
+  expect(out).toContain('ssdev update-module-deps');
+  expect(out).toContain('Only when requested');
+  expect(out).toContain('ssdev exec -- vendor/bin/phpunit "$SSDEV_PROJECT_DIR/tests"');
+});
+
+test.each(['project', 'module'])('both modes include browser example and limitations (%s)', (mode) => {
+  const out = renderContext(envFor(mode));
+  expect(out).toContain('playwright screenshot --browser chromium "$SSDEV_APP_URL" /tmp/application.png');
+  expect(out).toContain('`localhost` refers to the agent container itself');
+  expect(out).toContain('Docker and Docker Compose are unavailable');
+});
+
+test('never leaks unrelated environment values', () => {
+  const out = renderContext(envFor('project', { SS_DATABASE_PASSWORD: 'synthetic-secret', API_KEY: 'synthetic-secret' }));
+  expect(out).not.toContain('synthetic-secret');
+});
+
+test.each([
+  ['http://user:pass@host', 'credentials'],
+  ['http://host/?token=synthetic-secret', 'sensitive'],
+  ['http://host/?access_token=synthetic-secret', 'sensitive'],
+  ['ftp://host', 'HTTP(S)'],
+  ['not a URL', 'valid URL'],
+])('rejects unsafe SSDEV_APP_URL %s', (value) => {
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: value }))).toThrow();
+});
+
+test('rejects missing or invalid mode and relative paths', () => {
+  expect(() => renderContext(envFor('project', { SSDEV_MODE: 'weird' }))).toThrow('SSDEV_MODE');
+  const missing = envFor('project');
+  delete missing.SSDEV_APP_DIR;
+  expect(() => renderContext(missing)).toThrow('SSDEV_APP_DIR');
+  expect(() => renderContext(envFor('project', { SSDEV_APP_DIR: 'relative' }))).toThrow('absolute');
+});
+
+test('assertSafeUrl accepts plain http URLs', () => {
+  expect(() => assertSafeUrl('http://host:8080/base')).not.toThrow();
+});
+
+function setup() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-context-')));
+  const home = path.join(root, 'home');
+  const project = path.join(root, 'project');
+  const app = path.join(root, 'app');
+  const bin = path.join(root, 'bin');
+  [home, project, app, bin].forEach((d) => fs.mkdirSync(d, { recursive: true }));
+  for (const name of ['pi', 'copilot', 'opencode']) {
+    const stub = path.join(bin, name);
+    fs.writeFileSync(stub, '#!/usr/bin/env node\nconst fs=require(\'fs\');fs.writeFileSync(process.env.SSDEV_TEST_RECORD, JSON.stringify({\n  argv: process.argv.slice(2), dirs: process.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS || null,\n}));\nprocess.exit(Number(process.env.SSDEV_TEST_EXIT || 0));\n');
+    fs.chmodSync(stub, 0o755);
+  }
+  return {
+    root, home, project, app, bin, record: path.join(root, 'record.json'),
+  };
+}
+
+function runEntrypoint(fixture, agent, args, overrides = {}) {
+  const env = {
+    PATH: `${fixture.bin}:${process.env.PATH}`,
+    HOME: fixture.home,
+    SSDEV_TEST_RECORD: fixture.record,
+    SSDEV_MODE: 'module',
+    SSDEV_PROJECT_DIR: fixture.project,
+    SSDEV_APP_DIR: fixture.app,
+    SSDEV_VENDOR_DIR: path.join(fixture.app, 'vendor'),
+    SSDEV_BIN_DIR: path.join(fixture.app, 'vendor', 'bin'),
+    SSDEV_APP_URL: 'http://host',
+    ...overrides,
+  };
+  return spawnSync(process.execPath, [script, agent, ...args], { env, encoding: 'utf8' });
+}
+
+function recordOf(fixture) {
+  return JSON.parse(fs.readFileSync(fixture.record, 'utf8'));
+}
+
+test('pi receives --append-system-prompt exactly once, user args preserved', () => {
+  const f = setup();
+  const result = runEntrypoint(f, 'pi', ['--print', 'hello']);
+  expect(result.status).toBe(0);
+  const rec = recordOf(f);
+  expect(rec.argv.filter((a) => a === '--append-system-prompt')).toHaveLength(1);
+  const file = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(file).toBe(path.join(f.home, '.ssdev-context', 'context.md'));
+  expect(rec.argv.slice(-2)).toEqual(['--print', 'hello']);
+  expect(fs.readFileSync(file, 'utf8')).toContain(`SSDEV_PROJECT_DIR=${f.project}`);
+  expect(fs.existsSync(path.join(f.project, '.ssdev-context'))).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('copilot preserves existing custom instruction dirs and adds ssdev dir once', () => {
+  const f = setup();
+  const result = runEntrypoint(f, 'copilot', ['--prompt', 'hi'], {
+    COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/user/instructions',
+  });
+  expect(result.status).toBe(0);
+  const rec = recordOf(f);
+  const expectedDir = path.join(f.home, '.ssdev-context');
+  expect(rec.dirs.split(',')).toEqual(['/user/instructions', expectedDir]);
+  expect(fs.readFileSync(path.join(expectedDir, 'AGENTS.md'), 'utf8')).toContain('SSDEV_MODE=module');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('opencode merges instructions into existing config without losing keys, idempotently', () => {
+  const f = setup();
+  const configDir = path.join(f.home, '.config', 'opencode');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'opencode.json'), JSON.stringify({ theme: 'dark', instructions: ['/user/instructions.md'] }));
+  expect(runEntrypoint(f, 'opencode', ['run', 'hi']).status).toBe(0);
+  expect(runEntrypoint(f, 'opencode', ['run', 'hi']).status).toBe(0);
+  const config = JSON.parse(fs.readFileSync(path.join(configDir, 'opencode.json'), 'utf8'));
+  expect(config.theme).toBe('dark');
+  expect(config.instructions).toEqual(['/user/instructions.md', path.join(f.home, '.ssdev-context', 'context.md')]);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('invalid existing opencode config blocks the agent instead of overwriting', () => {
+  const f = setup();
+  const configDir = path.join(f.home, '.config', 'opencode');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, 'opencode.json'), '{broken');
+  const result = runEntrypoint(f, 'opencode', ['run', 'hi']);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('not valid JSON');
+  expect(fs.existsSync(f.record)).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('unsafe SSDEV_APP_URL blocks the agent before exec', () => {
+  const f = setup();
+  const result = runEntrypoint(f, 'pi', [], { SSDEV_APP_URL: 'http://user:pass@host' });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('credentials');
+  expect(fs.existsSync(f.record)).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('symlinked HOME inside the project dir is refused', () => {
+  const f = setup();
+  const alias = path.join(f.root, 'home-alias');
+  fs.symlinkSync(path.join(f.project, 'home'), alias);
+  fs.mkdirSync(path.join(f.project, 'home'), { recursive: true });
+  const result = runEntrypoint(f, 'pi', [], { HOME: alias });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('inside SSDEV_PROJECT_DIR');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('agent exit code propagates', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'pi', [], { SSDEV_TEST_EXIT: '23' }).status).toBe(23);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
