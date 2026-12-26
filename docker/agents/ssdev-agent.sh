@@ -16,7 +16,7 @@ case $agent in
   copilot)
     ctx_dir=$(node "$start_js" copilot) || ctx_dir=
     if [[ -n $ctx_dir ]]; then
-      export COPILOT_CUSTOM_INSTRUCTIONS_DIRS=$ctx_dir
+      export COPILOT_CUSTOM_INSTRUCTIONS_DIRS="$ctx_dir"
     fi
     ;;
   pi|opencode)

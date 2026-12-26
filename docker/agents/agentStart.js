@@ -34,6 +34,11 @@ function installAgentContext(agent, env) {
       throw new Error('HOME and TMPDIR must not point inside the mounted ssdev directories');
     }
   });
+  // Never write through a pre-existing symlink; it could point into the checkout.
+  const existing = fs.lstatSync(target.file, { throwIfNoEntry: false });
+  if (existing && existing.isSymbolicLink()) {
+    throw new Error('the ssdev agent context path is a symbolic link; refusing to write');
+  }
   fs.mkdirSync(target.dir || path.dirname(target.file), { recursive: true });
   fs.writeFileSync(target.file, content);
   return { agent, file: target.file };

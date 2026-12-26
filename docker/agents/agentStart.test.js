@@ -123,6 +123,14 @@ test('HOME or TMPDIR overrides pointing into the mounted directories are rejecte
   expect(() => installAgentContext('copilot', projectTmpdir)).toThrow(/mounted ssdev directories/);
 });
 
+test('an existing symbolic link at the context path is refused', () => {
+  const { home, env } = fixture();
+  fs.mkdirSync(path.join(home, '.pi', 'agent'), { recursive: true });
+  fs.symlinkSync('/var/www/html/agent-context.md', path.join(home, '.pi', 'agent', 'APPEND_SYSTEM.md'));
+
+  expect(() => installAgentContext('pi', env)).toThrow(/symbolic link/);
+});
+
 test('the wrapper delivers the context once and execs the agent with all arguments', () => {
   const fixtureDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-wrapper-')));
   directories.push(fixtureDir);
@@ -151,6 +159,17 @@ test('the wrapper delivers the context once and execs the agent with all argumen
     encoding: 'utf8',
     env: { ...piFixture.env, PATH: `${bin}:${piFixture.env.PATH}`, SSDEV_AGENT_START_JS: startScript },
   });
+  const spacedTmpdir = path.join(copilotFixture.tmpdir, 'with space');
+  const copilotSpaced = spawnSync('/usr/bin/env', ['bash', wrapper, 'copilot', '--prompt', 'x'], {
+    cwd: fixtureDir,
+    encoding: 'utf8',
+    env: {
+      ...copilotFixture.env,
+      TMPDIR: spacedTmpdir,
+      PATH: `${bin}:${copilotFixture.env.PATH}`,
+      SSDEV_AGENT_START_JS: startScript,
+    },
+  });
 
   expect(copilot.status).toBe(0);
   expect(copilot.stdout)
@@ -158,6 +177,9 @@ test('the wrapper delivers the context once and execs the agent with all argumen
   expect(fs.existsSync(path.join(copilotFixture.home, '.pi'))).toBe(false);
   expect(pi.status).toBe(0);
   expect(pi.stdout).toBe('# ssdev Development Environment\n--print explain\n');
+  expect(copilotSpaced.status).toBe(0);
+  expect(copilotSpaced.stdout)
+    .toBe(`${path.join(spacedTmpdir, 'ssdev', 'agent-context', 'copilot')}\n--prompt x\n`);
 });
 
 test('the wrapper still starts the agent when the runtime variables are missing', () => {
