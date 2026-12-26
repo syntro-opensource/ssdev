@@ -163,12 +163,12 @@ so the `phpstan` example needs no absolute path. The proxy’s
 existing updater, which uses the module manifest and configuration captured at
 agent launch; host-side global options are not parsed inside the container.
 
-`run` and `exec` invoke the executable directly without reconstructing a shell
-command string. Arguments, environment variables, standard input, output, error,
-exit statuses, and signals are preserved, including TTYs. `SIGINT`, `SIGTERM`,
-and `SIGHUP` sent to the proxy are forwarded to the executed command. Commands
-run as the existing non-root agent user, and the caller's working directory is
-unchanged. The child's `PWD` is set to the effective `SSDEV_APP_DIR`, while
+`run` and `exec` use Bash `exec -- "$@"` after `cd -P`, without reconstructing
+or evaluating a shell command string. Arguments, environment variables, standard
+input, output, error, controlling terminal, job control, exit statuses, and
+native signals are preserved without a child-process or signal-forwarding layer.
+Commands run as the existing non-root agent user, and the caller's working
+directory is unchanged. The child's `PWD` is set to the effective `SSDEV_APP_DIR`, while
 `SSDEV_PROJECT_DIR` and all other ssdev environment variables are preserved. In
 module mode the caller remains in `/workspace/module`, while proxy commands
 execute in `/var/www/html`; project mode uses `/var/www/html` for both. Module dependency

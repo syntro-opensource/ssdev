@@ -218,7 +218,9 @@ ssh -V >/dev/null 2>&1
 zip -v >/dev/null
 unzip -v >/dev/null
 test -x /usr/local/bin/ssdev
-node --check /usr/local/bin/ssdev
+bash -n /usr/local/bin/ssdev
+test -f /usr/local/bin/ssdev.js
+node --check /usr/local/bin/ssdev.js
 SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps
 node --check /usr/local/bin/ssdev-update-module-deps
@@ -230,6 +232,7 @@ EOF
   check_tool_discovery "$platform" "$image"
   check_proxy "$platform" "$image"
   check_proxy_tty "$platform" "$image"
+  check_proxy_interactive_bash "$platform" "$image"
   check_proxy_ctrl_c "$platform" "$image"
   run_container --rm --platform "$platform" \
     -v "$script_dir/browser-smoke.js:/tmp/ssdev-browser-smoke.js:ro" \
@@ -297,7 +300,33 @@ check_proxy_tty() {
      test -t 0
      test -t 1
      export SSDEV_MODE=project SSDEV_APP_DIR=/tmp
-     ssdev exec -- sh -c 'test -t 0 && test -t 1 && test \"\$PWD\" = \"\$SSDEV_APP_DIR\"'"
+     ssdev exec -- sh -c 'test -t 0 && test -t 1 && (exec 9<>/dev/tty) && test \"\$PWD\" = \"\$SSDEV_APP_DIR\"'"
+}
+
+check_proxy_interactive_bash() {
+  local platform=$1 image=$2
+  run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'SMOKE'
+set -eu
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export SSDEV_MODE=project SSDEV_APP_DIR=/tmp
+set +e
+{
+  printf 'set -o | grep "^monitor"\n'
+  printf 'sleep 0.2 &\n'
+  printf 'jobs\n'
+  printf 'exit\n'
+} | timeout --kill-after=1 10 script -q -e -c "exec ssdev exec -- bash --noprofile --norc -i" /dev/null >"$work/output" 2>&1
+status=$?
+set -e
+if [ "$status" -ne 0 ]; then
+  cat "$work/output" >&2
+  echo "interactive Bash status was $status" >&2
+  exit 1
+fi
+grep -E 'monitor[[:space:]]+on' "$work/output" >/dev/null
+grep -E 'sleep 0.2' "$work/output" >/dev/null
+SMOKE
 }
 
 check_proxy_ctrl_c() {
@@ -305,7 +334,11 @@ check_proxy_ctrl_c() {
   run_container --rm -i --platform "$platform" --entrypoint bash "$image" -s <<'SMOKE'
 set -eu
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup() {
+  jobs -pr | while read -r pid; do kill "$pid" 2>/dev/null || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
 cat > "$work/child.js" <<'CHILD'
 const fs = require('fs');
 let count = 0;
@@ -319,15 +352,34 @@ process.on('SIGINT', () => {
 fs.writeFileSync(process.env.SSDEV_TEST_READY_FILE, String(process.pid));
 setInterval(() => {}, 1000);
 CHILD
+cat > "$work/run.sh" <<'RUN'
+#!/usr/bin/env bash
+set -u -o pipefail
+cleanup() {
+  jobs -pr | while read -r pid; do kill "$pid" 2>/dev/null || true; done
+}
+trap cleanup EXIT
+printf -v pty_command 'exec ssdev exec -- node %q' "$SSDEV_TEST_CHILD_SCRIPT"
+(
+  attempts=0
+  while [ ! -f "$SSDEV_TEST_READY_FILE" ]; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge "${SSDEV_TEST_READY_ATTEMPTS:-100}" ]; then
+      echo 'child did not become ready' >&2
+      exit 1
+    fi
+    sleep 0.05
+  done
+  printf '\003'
+) | script -q -e -c "$pty_command" /dev/null
+RUN
 export SSDEV_MODE=project
 export SSDEV_APP_DIR="$work"
 export SSDEV_TEST_READY_FILE="$work/ready"
 export SSDEV_TEST_COUNT_FILE="$work/count"
+export SSDEV_TEST_CHILD_SCRIPT="$work/child.js"
 set +e
-(
-  while [ ! -f "$SSDEV_TEST_READY_FILE" ]; do sleep 0.05; done
-  printf '\003'
-) | timeout 10 script -q -e -c "exec ssdev exec -- node $work/child.js" /dev/null >"$work/output" 2>&1
+timeout --kill-after=1 10 bash "$work/run.sh" >"$work/output" 2>&1
 status=$?
 set -e
 if [ "$status" -ne 42 ] || [ ! -f "$SSDEV_TEST_COUNT_FILE" ]; then
@@ -338,6 +390,28 @@ fi
 count=$(cat "$SSDEV_TEST_COUNT_FILE")
 if [ "$count" != 1 ]; then
   echo "expected one SIGINT, received $count" >&2
+  exit 1
+fi
+cat > "$work/failing.js" <<'CHILD'
+process.exit(1);
+CHILD
+export SSDEV_TEST_CHILD_SCRIPT="$work/failing.js"
+export SSDEV_TEST_READY_FILE="$work/never-ready"
+export SSDEV_TEST_READY_ATTEMPTS=20
+set +e
+started=$SECONDS
+timeout --kill-after=1 3 bash "$work/run.sh" >"$work/failure-output" 2>&1
+failure_status=$?
+set -e
+elapsed=$((SECONDS - started))
+if [ "$failure_status" -eq 0 ] || [ "$failure_status" -eq 124 ] || [ "$failure_status" -eq 137 ] || [ "$elapsed" -ge 3 ]; then
+  cat "$work/failure-output" >&2
+  echo "failed proxy startup took $elapsed seconds with status $failure_status" >&2
+  exit 1
+fi
+if ! grep -q 'child did not become ready' "$work/failure-output"; then
+  cat "$work/failure-output" >&2
+  echo 'failed proxy startup did not produce a readiness diagnostic' >&2
   exit 1
 fi
 SMOKE

@@ -20,10 +20,11 @@ recorded image digests before regular-tag promotion. See
 - `commands/index.js` exports the command handlers. Most handlers use `docker/withComposeConfig.js` to discover the current instance and build a Compose configuration.
 - `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`. Coding-agent commands add a dedicated `agent` service with mode-specific mounts, working directory, and a `host` dependency; module agents also receive the container-internal dependency updater. Its environment includes `SSDEV_MODE`, project/app/vendor/bin
   paths, and `SSDEV_APP_URL=http://host`, derived from the effective mode; its
-  existing mode-specific `working_dir` is unchanged. The internal proxy sets a
-  child's `PWD` to its effective `SSDEV_APP_DIR` without changing the caller or
-  `SSDEV_PROJECT_DIR`; on POSIX it uses a separate child process group so a
-  terminal signal is forwarded once rather than delivered to both processes.
+  existing mode-specific `working_dir` is unchanged. The Bash entrypoint uses
+  `cd -P` and `exec -- "$@"`, so the target inherits the effective `PWD`,
+  controlling terminal, job control, and native signals/statuses without a
+  child-process or signal-forwarding layer. `SSDEV_PROJECT_DIR` and the caller's
+  directory remain unchanged; the Node helper only handles URL, help, and errors.
 - `docker/withComposeConfig.js` handles instance discovery, Compose project selection, agent-mode overrides, and temporary-file cleanup.
 - `docker/execComposeWithTTY/` spawns `docker compose`, inherits standard streams, and can return exit codes and signals to the CLI.
 - `docker/instance.js` finds instances through Compose ownership/mode labels and the real working-directory path, ignores unrelated Compose projects before ambiguity checks, rejects another directory's project, then inspects published ports and formats URLs. Labels distinguish user/agent instances from project/module development mode. When mode metadata is absent, the previous project-name detection determines agent mode while ownership and canonical path are still validated; unlabeled legacy projects also require their effective Compose name to match. An ownership marker alone never implies agent mode.

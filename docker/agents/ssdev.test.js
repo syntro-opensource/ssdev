@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const command = path.join(__dirname, 'ssdev.js');
+const command = path.join(__dirname, 'ssdev.sh');
 const directories = [];
 
 function fixture(mode = 'project') {
@@ -77,7 +77,7 @@ process.exit(Number(process.env.SSDEV_TEST_UPDATE_EXIT || 0));
 }
 
 function runWithProxy(proxyCommand, fixtureData, args, options = {}) {
-  return spawnSync(process.execPath, [proxyCommand, ...args], {
+  return spawnSync('bash', [proxyCommand, ...args], {
     cwd: fixtureData.callerDir,
     env: fixtureData.env,
     encoding: 'utf8',
@@ -90,9 +90,10 @@ function run(fixtureData, args, options = {}) {
 }
 
 function installedProxy(fixtureData) {
-  const proxyCommand = path.join(fixtureData.directory, 'ssdev.js');
+  const proxyCommand = path.join(fixtureData.directory, 'ssdev.sh');
   const localUpdater = path.join(fixtureData.directory, 'ssdev-update-module-deps');
   fs.copyFileSync(command, proxyCommand);
+  fs.copyFileSync(path.join(__dirname, 'ssdev.js'), path.join(fixtureData.directory, 'ssdev.js'));
   fs.copyFileSync(path.join(fixtureData.directory, 'bin', 'ssdev-update-module-deps'), localUpdater);
   fs.chmodSync(localUpdater, 0o755);
   return proxyCommand;
@@ -123,14 +124,13 @@ function waitFor(predicate, message, timeout = 2000) {
 function runFromShell(fixtureData, args) {
   return spawnSync('sh', [
     '-c',
-    '"$SSDEV_TEST_NODE" "$SSDEV_TEST_PROXY" "$@"\ntest "$PWD" = "$SSDEV_TEST_CALLER"',
+    'bash "$SSDEV_TEST_PROXY" "$@"\ntest "$PWD" = "$SSDEV_TEST_CALLER"',
     'sh',
     ...args,
   ], {
     cwd: fixtureData.callerDir,
     env: {
       ...fixtureData.env,
-      SSDEV_TEST_NODE: process.execPath,
       SSDEV_TEST_PROXY: command,
       SSDEV_TEST_CALLER: fixtureData.callerDir,
     },
@@ -177,6 +177,24 @@ test('aligns child cwd and PWD in module mode without changing ssdev environment
   });
 });
 
+test('ignores CDPATH for a relative application directory', () => {
+  const fixtureData = fixture();
+  const cdpath = path.join(fixtureData.directory, 'cdpath');
+  fs.mkdirSync(path.join(cdpath, 'app'), { recursive: true });
+  fixtureData.env.SSDEV_APP_DIR = 'app';
+  fixtureData.env.CDPATH = cdpath;
+  const result = run(fixtureData, [
+    'exec', '--', process.execPath, '-e',
+    'process.stdout.write(JSON.stringify({ cwd: process.cwd(), pwd: process.env.PWD }))',
+  ], { cwd: fixtureData.directory });
+
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({
+    cwd: fixtureData.appDir,
+    pwd: fixtureData.appDir,
+  });
+});
+
 test.each([
   { prefix: ['exec'] },
   { prefix: ['run', 'host'] },
@@ -216,13 +234,13 @@ test('propagates the executed command signal', () => {
   expect(result.status).toBeNull();
 });
 
-test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('forwards %s sent to the proxy to the child', async (signal) => {
+test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('delivers %s sent to the executed process', async (signal) => {
   const fixtureData = fixture();
   const pidFile = path.join(fixtureData.directory, 'child.pid');
   const exitFile = path.join(fixtureData.directory, 'child-exit');
   fixtureData.env.SSDEV_TEST_PID_FILE = pidFile;
   fixtureData.env.SSDEV_TEST_EXIT_FILE = exitFile;
-  const proxy = spawn(process.execPath, [command, 'exec', '--', 'sleeper'], {
+  const proxy = spawn('bash', [command, 'exec', '--', 'sleeper'], {
     cwd: fixtureData.callerDir,
     env: fixtureData.env,
     stdio: 'ignore',
@@ -232,6 +250,7 @@ test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('forwards %s sent to the proxy to the
   try {
     await waitFor(() => fs.existsSync(pidFile), 'child did not start');
     childPid = Number(fs.readFileSync(pidFile, 'utf8'));
+    expect(proxy.pid).toBe(childPid);
     proxy.kill(signal);
     await exited;
     await waitFor(() => fs.existsSync(exitFile), `child did not receive ${signal}`, 1000);
@@ -249,7 +268,7 @@ test('preserves the child exit status when it handles SIGTERM', async () => {
   fixtureData.env.SSDEV_TEST_PID_FILE = pidFile;
   fixtureData.env.SSDEV_TEST_EXIT_FILE = exitFile;
   fixtureData.env.SSDEV_TEST_SIGNAL_EXIT = '42';
-  const proxy = spawn(process.execPath, [command, 'exec', '--', 'sleeper'], {
+  const proxy = spawn('bash', [command, 'exec', '--', 'sleeper'], {
     cwd: fixtureData.callerDir,
     env: fixtureData.env,
     stdio: 'ignore',
@@ -272,7 +291,7 @@ test('preserves the child exit status when it handles SIGTERM', async () => {
 
 test('propagates SIGPIPE from a closed output pipeline without delay', async () => {
   const fixtureData = fixture();
-  const proxy = spawn(process.execPath, [command, 'exec', '--', 'yes', 'x'], {
+  const proxy = spawn('bash', [command, 'exec', '--', 'yes', 'x'], {
     cwd: fixtureData.callerDir,
     env: fixtureData.env,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -285,8 +304,8 @@ test('propagates SIGPIPE from a closed output pipeline without delay', async () 
     await waitFor(() => output, 'child produced no output');
     proxy.stdout.destroy();
     const [status, signal] = await exited;
-    expect(status).toBe(141);
-    expect(signal).toBeNull();
+    expect(status).toBeNull();
+    expect(signal).toBe('SIGPIPE');
     expect(Date.now() - started).toBeLessThan(1000);
   } finally {
     proxy.stdout.destroy();
@@ -300,7 +319,7 @@ test('reports commands that cannot be found', () => {
   const result = run(fixtureData, ['exec', '--', 'ssdev-command-that-does-not-exist']);
 
   expect(result.status).toBe(127);
-  expect(result.stderr).toContain('could not execute');
+  expect(result.stderr).toContain('ssdev-command-that-does-not-exist');
 });
 
 test('returns 126 for a non-executable command', () => {
@@ -309,7 +328,7 @@ test('returns 126 for a non-executable command', () => {
   const result = run(fixtureData, ['exec', '--', './not-executable']);
 
   expect(result.status).toBe(126);
-  expect(result.stderr).toContain('could not execute');
+  expect(result.stderr).toContain('not-executable');
 });
 
 test('resolves relative commands from SSDEV_APP_DIR', () => {
