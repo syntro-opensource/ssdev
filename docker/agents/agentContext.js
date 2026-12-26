@@ -109,6 +109,7 @@ function commonSections(values) {
     '## Browser Access',
     '',
     `Use the separate webserver at "$SSDEV_APP_URL" (${values.appUrl}).`,
+    'Run ssdev url to print the effective application URL.',
     'localhost refers to the agent container. Use the existing server with',
     'Playwright and Chromium.',
     '',

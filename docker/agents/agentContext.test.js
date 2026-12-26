@@ -55,6 +55,7 @@ test('every mode lists the six effective runtime values and the PATH precedence'
     }).forEach((value) => expect(text).toContain(value));
     expect(text).toContain('PATH searches system');
     expect(text).toContain('then "$SSDEV_BIN_DIR"');
+    expect(text).toContain('Run ssdev url to print the effective application URL.');
     expect(text).toContain('localhost refers to the agent container');
   });
 });

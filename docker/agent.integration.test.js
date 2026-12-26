@@ -589,3 +589,40 @@ test "$(readlink /var/www/html/dev-app)" = /workspace/module/development/app
     fs.rmSync(directory, { recursive: true, force: true });
   }
 }, 600000);
+
+integration('real Docker delivers the generated context through the agent entrypoint', () => {
+  const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-context-')));
+  const bin = path.join(directory, 'bin');
+  const out = path.join(directory, 'out');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(out);
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ ssdev: {} }));
+  fs.writeFileSync(path.join(bin, 'pi'), `#!/usr/bin/env bash
+set -eu
+grep -q 'SSDEV_MODE=project' "$HOME/.pi/agent/APPEND_SYSTEM.md"
+grep -q 'SSDEV_PROJECT_DIR=/var/www/html' "$HOME/.pi/agent/APPEND_SYSTEM.md"
+grep -q 'SSDEV_APP_URL=http://host' "$HOME/.pi/agent/APPEND_SYSTEM.md"
+printf 'ok\\n' > /fixture-out/result
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
+    services: {
+      agent: {
+        volumes: [{
+          type: 'bind', source: path.join(bin, 'pi'), target: '/usr/local/bin/pi', read_only: true,
+        }, {
+          type: 'bind', source: out, target: '/fixture-out',
+        }],
+      },
+    },
+  }));
+  try {
+    const result = run(process.execPath, [cli, 'agent', 'pi'], directory);
+    expect({ status: result.status, output: result.stdout + result.stderr }).toEqual(
+      expect.objectContaining({ status: 0 }),
+    );
+    expect(fs.readFileSync(path.join(out, 'result'), 'utf8').trim()).toBe('ok');
+  } finally {
+    run(process.execPath, [cli, 'down', '--volumes'], directory);
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}, 600000);
