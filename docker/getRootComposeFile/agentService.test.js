@@ -1,4 +1,5 @@
 /* eslint-env jest */
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const agentService = require('./agentService');
@@ -16,6 +17,7 @@ test('project agents work in the mounted webroot', () => {
   const service = agentService({ ...args, mode: 'project', codingAgent: 'copilot' });
 
   expect(service.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-copilot:8.4-apache');
+  expect(service.entrypoint).toEqual(['/usr/local/bin/ssdev-agent']);
   expect(service.working_dir).toBe('/var/www/html');
   expect(service.depends_on).toEqual(['host']);
   expect(service.environment.SSDEV_MODULE_MODE).toBeUndefined();
@@ -27,6 +29,7 @@ test('module agents work in the mounted module checkout', () => {
   const service = agentService({ ...args, mode: 'module', codingAgent: 'pi' });
 
   expect(service.image).toBe('ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache');
+  expect(service.entrypoint).toEqual(['/usr/local/bin/ssdev-agent']);
   expect(service.working_dir).toBe('/workspace/module');
   expect(service.depends_on).toEqual(['host']);
   expect(service.environment.SSDEV_MODULE_MODE).toBe('1');
@@ -159,4 +162,28 @@ test('uses custom agent repositories and explicit tags verbatim', () => {
 
 test('rejects unknown agents', () => {
   expect(() => agentService({ ...args, codingAgent: 'unknown' })).toThrow('Unknown coding agent');
+});
+
+test('the wrapper default resolves to the mounted agentStart.js', () => {
+  const wrapperPath = path.join(__dirname, '..', 'agents', 'ssdev-agent.sh');
+  const wrapper = fs.readFileSync(wrapperPath, 'utf8');
+
+  expect(wrapper).toContain('/opt/ssdev/agents/agentStart.js');
+  // The Compose entrypoint executes the bind-mounted file directly.
+  expect(wrapper.startsWith('#!/usr/bin/env bash')).toBe(true);
+  fs.accessSync(wrapperPath, fs.constants.X_OK);
+});
+
+test.each(['project', 'module'])('%s agents bind-mount the context helpers read-only', (mode) => {
+  const service = agentService({ ...args, mode, codingAgent: 'copilot' });
+  const agentsDir = path.join(__dirname, '..', 'agents');
+  [
+    ['ssdev-agent.sh', '/usr/local/bin/ssdev-agent'],
+    ['agentStart.js', '/opt/ssdev/agents/agentStart.js'],
+    ['agentContext.js', '/opt/ssdev/agents/agentContext.js'],
+  ].forEach(([file, target]) => {
+    expect(service.volumes).toContainEqual({
+      type: 'bind', source: path.join(agentsDir, file), target, read_only: true,
+    });
+  });
 });

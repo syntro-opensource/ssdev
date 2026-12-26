@@ -18,6 +18,8 @@ function agentService(args) {
   const vendorDir = `${appDir}/vendor`;
   const service = {
     image,
+    // Writes the generated development context before execing the agent CLI.
+    entrypoint: ['/usr/local/bin/ssdev-agent'],
     labels: instanceLabels(args),
     ...host,
     ...hostVolumes(args, { includeHostUser: false }),
@@ -35,9 +37,21 @@ function agentService(args) {
     SSDEV_BIN_DIR: `${vendorDir}/bin`,
     SSDEV_APP_URL: 'http://host',
   };
+  // Mounted from the active ssdev installation so cached or custom agent
+  // images never miss the entrypoint, mirroring the module provisioner mounts.
+  const agentsDir = path.join(__dirname, '..', 'agents');
+  service.volumes = [
+    ...service.volumes,
+    ...[
+      ['ssdev-agent.sh', '/usr/local/bin/ssdev-agent'],
+      ['agentStart.js', '/opt/ssdev/agents/agentStart.js'],
+      ['agentContext.js', '/opt/ssdev/agents/agentContext.js'],
+    ].map(([file, target]) => ({
+      type: 'bind', source: path.join(agentsDir, file), target, read_only: true,
+    })),
+  ];
   if (moduleMode) {
     const commands = path.join(__dirname, '..', '..', 'commands');
-    const agents = path.join(__dirname, '..', 'agents');
     service.environment = {
       ...service.environment,
       SSDEV_MODULE_MODE: '1',
@@ -61,7 +75,7 @@ function agentService(args) {
       },
       {
         type: 'bind',
-        source: path.join(agents, 'ssdev-update-module-deps.js'),
+        source: path.join(agentsDir, 'ssdev-update-module-deps.js'),
         target: '/usr/local/bin/ssdev-update-module-deps',
         read_only: true,
       },

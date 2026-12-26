@@ -45,7 +45,15 @@ create it.
 Shared tools remain Node.js 24/npm, Python 3/pip/venv, `uv`/`uvx` 0.14.0,
 Playwright 1.66.1 with Chromium and Xvfb, GitHub CLI 2.108.0, Git, ripgrep, jq,
 make, curl/wget, OpenSSH client, zip/unzip, the existing ssdev provisioning
-helpers, and the container-internal `ssdev` command proxy. Node.js is installed from NodeSource on the inherited Debian base;
+helpers and the container-internal `ssdev` command proxy.
+The agent-start wrapper and context generator are not baked into images: the
+Compose agent service bind-mounts `docker/agents/ssdev-agent.sh` to
+`/usr/local/bin/ssdev-agent` plus `agentStart.js` and `agentContext.js` under
+`/opt/ssdev/agents`, all read-only, so they always match the running ssdev CLI
+and work with cached or custom agent images. Agent images need `bash` for the
+entrypoint itself and `node` for context generation; either one missing aborts
+the agent start with a non-zero exit code.
+Node.js is installed from NodeSource on the inherited Debian base;
 distribution PHP packages are not installed, so the host's inherited PHP
 extension set remains authoritative. The pinned agent versions are Pi 1.11.0,
 Copilot CLI 1.0.129, and OpenCode 2.6.7. Credentials are supplied at runtime,

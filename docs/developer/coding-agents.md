@@ -214,6 +214,65 @@ A Git worktree's `.git` file points outside the mounted checkout. ssdev warns
 when starting an agent in one; Git commands inside the agent require a regular
 checkout. Instance isolation itself still works for worktrees.
 
+## Generated development environment context
+
+Agents started with `ssdev agent` receive a concise Markdown development
+environment context before they process their first task. The Compose agent
+service bind-mounts `/usr/local/bin/ssdev-agent` from the active ssdev
+installation, pins it as the entrypoint, and the wrapper regenerates the
+context on every launch from the effective values of `SSDEV_MODE`,
+`SSDEV_PROJECT_DIR`, `SSDEV_APP_DIR`, `SSDEV_VENDOR_DIR`,
+`SSDEV_BIN_DIR`, and `SSDEV_APP_URL`, so every launch uses the current
+mode and paths. `SSDEV_APP_URL` is validated before rendering: it must be a
+credential-free HTTP(S) URL without sensitive query parameters. The context
+explains the source and application directories, Composer binary precedence,
+tool availability checks, the container-internal `ssdev` proxy, module-mode
+dependency updates, Git worktree rules, Playwright access to
+`"$SSDEV_APP_URL"`, and the container limitations. If the context cannot be
+generated or installed, the wrapper aborts the agent with a non-zero exit
+code instead of starting it without context. The pinned entrypoint replaces
+a custom agent image's own `ENTRYPOINT`; move such setup into the agent
+command arguments instead.
+
+Each agent receives the context through a native additive mechanism; user
+instruction files are never created or modified:
+
+| Agent | Mechanism | Generated file (under `$TMPDIR`; defaults to the system temp dir, `/tmp` in containers) |
+| --- | --- | --- |
+| Pi | per-run `--append-system-prompt` | `ssdev/agent-context/pi/system.md` |
+| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (comma list; ssdev prepends its directory and keeps existing entries) | `ssdev/agent-context/copilot/ssdev.instructions.md` |
+| OpenCode | `OPENCODE_CONFIG` pointing at a merged copy that appends the context to `instructions` | `ssdev/agent-context/opencode/opencode.json` and `ssdev-development.md` |
+
+Pi replaces, never combines, `APPEND_SYSTEM.md` sources, so the wrapper
+scans the agent arguments the way Pi 1.11.0 does: it uses `--agent-dir` or
+`$PI_CODING_AGENT_DIR` (default `$HOME/.pi/agent`) for the user's global
+append file and forwards a project `.pi/APPEND_SYSTEM.md` as additional
+`--append-system-prompt` arguments so all stay delivered. `--no-approve`/`-na`
+before the first positional argument skips the project file (last trust flag
+wins; a prompt containing the flag does not); Pi's persisted interactive
+trust state cannot be probed from the wrapper, so a project file is forwarded
+otherwise. Pi management subcommands
+(`pi list`, `pi auth`, ...) run without the context injection because a
+leading option flag would break their dispatch. An existing `OPENCODE_CONFIG`
+document (JSON or JSONC) is merged into the container-local copy instead of
+being replaced; that copy mirrors the user's config values and is written
+mode `0600`.
+Copilot instruction directories only load `*.instructions.md` files.
+
+The generated files live under the container-local temporary directory only, are
+rewritten on each launch, and are discarded when the container is removed;
+repeated starts never duplicate the context. They are never placed inside
+the mounted checkout or application; symlinked path components and
+bind-mounted aliases of the mounted directories are refused.
+Because the wrapper is bind-mounted, the ssdev installation directory must be
+shared with Docker (module mode already requires this). The generated context files contain no
+credentials and no other environment variables; the merged OpenCode config
+copy mirrors the user's own config values and is protected with mode `0600`. Existing project, user, and
+agent-specific instructions are preserved and combined with the generated
+context. No skills are required, bundled, or embedded. Starting an agent
+image directly with Docker runs its default command without the generated
+context.
+
 ## Direct Docker usage
 
 The examples below use the published rolling `8.4-apache` GHCR tags, verified
