@@ -598,27 +598,21 @@ integration('real Docker delivers the generated context through the agent entryp
   fs.mkdirSync(out);
   fs.chmodSync(out, 0o777); // Container user differs from the host user outside Linux.
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ ssdev: {} }));
+  // Pi exposes no offline instruction listing, so a fixture pi verifies the
+  // injected --append-system-prompt file; Copilot and OpenCode report their
+  // loaded sources through their own CLIs below.
   fs.writeFileSync(path.join(bin, 'pi'), `#!/usr/bin/env bash
 set -eu
-grep -q 'SSDEV_MODE=project' "$HOME/.pi/agent/APPEND_SYSTEM.md"
-grep -q 'SSDEV_PROJECT_DIR=/var/www/html' "$HOME/.pi/agent/APPEND_SYSTEM.md"
-grep -q 'SSDEV_APP_URL=http://host' "$HOME/.pi/agent/APPEND_SYSTEM.md"
+test "$1" = --append-system-prompt
+grep -q 'SSDEV_MODE=project' "$2"
+grep -q 'SSDEV_APP_URL=http://host' "$2"
 printf 'ok\\n' > /fixture-out/result
-`, { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'copilot'), `#!/usr/bin/env bash
-set -eu
-test -n "\${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-}"
-grep -q 'SSDEV_MODE=project' "$COPILOT_CUSTOM_INSTRUCTIONS_DIRS/AGENTS.md"
-grep -q 'SSDEV_APP_URL=http://host' "$COPILOT_CUSTOM_INSTRUCTIONS_DIRS/AGENTS.md"
-printf 'ok\\n' > /fixture-out/copilot
 `, { mode: 0o755 });
   fs.writeFileSync(path.join(directory, 'docker-compose.yml'), YAML.stringify({
     services: {
       agent: {
         volumes: [{
           type: 'bind', source: path.join(bin, 'pi'), target: '/usr/local/bin/pi', read_only: true,
-        }, {
-          type: 'bind', source: path.join(bin, 'copilot'), target: '/usr/local/bin/copilot', read_only: true,
         }, {
           type: 'bind', source: out, target: '/fixture-out',
         }],
@@ -631,13 +625,11 @@ printf 'ok\\n' > /fixture-out/copilot
       expect.objectContaining({ status: 0 }),
     );
     expect(fs.readFileSync(path.join(out, 'result'), 'utf8').trim()).toBe('ok');
-    // The second launch starts a fresh agent container for copilot; it proves
-    // per-container regeneration and exports the Copilot instructions dir.
-    const copilot = run(process.execPath, [cli, 'agent', 'copilot'], directory);
-    expect({ status: copilot.status, output: copilot.stdout + copilot.stderr }).toEqual(
-      expect.objectContaining({ status: 0 }),
-    );
-    expect(fs.readFileSync(path.join(out, 'copilot'), 'utf8').trim()).toBe('ok');
+    // Fresh containers per launch; the packaged CLIs report the ssdev sources.
+    expect(ssdev(directory, 'agent', 'copilot', '--', 'instruction', 'list'))
+      .toContain('/tmp/ssdev/agent-context/copilot/ssdev.instructions.md');
+    expect(ssdev(directory, 'agent', 'opencode', '--', 'debug', 'config'))
+      .toContain('/tmp/ssdev/agent-context/opencode/ssdev-development.md');
   } finally {
     run(process.execPath, [cli, 'down', '--volumes'], directory);
     fs.rmSync(directory, { recursive: true, force: true });

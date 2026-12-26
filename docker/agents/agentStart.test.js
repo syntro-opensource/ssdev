@@ -9,26 +9,31 @@ const startScript = path.join(__dirname, 'agentStart.js');
 const wrapper = path.join(__dirname, 'ssdev-agent.sh');
 const directories = [];
 
-function fixture() {
+function fixture(envOverrides = {}) {
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-start-')));
   directories.push(directory);
   const home = path.join(directory, 'home');
   const tmpdir = path.join(directory, 'tmp');
-  fs.mkdirSync(home);
-  fs.mkdirSync(tmpdir);
+  const moduleDir = path.join(directory, 'module');
+  const appDir = path.join(directory, 'app');
+  [home, tmpdir, moduleDir, appDir].forEach((folder) => fs.mkdirSync(folder));
   return {
+    directory,
     home,
     tmpdir,
+    moduleDir,
+    appDir,
     env: {
       SSDEV_MODE: 'module',
-      SSDEV_PROJECT_DIR: '/workspace/module',
-      SSDEV_APP_DIR: '/var/www/html',
-      SSDEV_VENDOR_DIR: '/var/www/html/vendor',
-      SSDEV_BIN_DIR: '/var/www/html/vendor/bin',
+      SSDEV_PROJECT_DIR: moduleDir,
+      SSDEV_APP_DIR: appDir,
+      SSDEV_VENDOR_DIR: `${appDir}/vendor`,
+      SSDEV_BIN_DIR: `${appDir}/vendor/bin`,
       SSDEV_APP_URL: 'http://host',
       HOME: home,
       TMPDIR: tmpdir,
       PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`,
+      ...envOverrides,
     },
   };
 }
@@ -37,41 +42,88 @@ afterAll(() => {
   directories.forEach((directory) => fs.rmSync(directory, { recursive: true, force: true }));
 });
 
-test('pi receives the context as APPEND_SYSTEM.md in the agent directory', () => {
-  const { home, env } = fixture();
+function runWrapper(env, args, bin) {
+  return spawnSync('/usr/bin/env', ['bash', wrapper, ...args], {
+    encoding: 'utf8',
+    env: { ...env, PATH: `${bin}:${env.PATH}`, SSDEV_AGENT_START_JS: startScript },
+  });
+}
 
-  const result = installAgentContext('pi', env);
+function makeStub(bin, name, script) {
+  fs.writeFileSync(path.join(bin, name), script, { mode: 0o755 });
+}
 
-  expect(result.file).toBe(path.join(home, '.pi', 'agent', 'APPEND_SYSTEM.md'));
-  expect(fs.readFileSync(result.file, 'utf8')).toContain('# ssdev Development Environment');
+function stubBin() {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-bin-'));
+  directories.push(bin);
+  return bin;
+}
+
+test('pi receives the context as a per-run file without touching the user agent directory', () => {
+  const { home, tmpdir, env } = fixture();
+
+  const { value } = installAgentContext('pi', env);
+
+  expect(value).toBe(path.join(tmpdir, 'ssdev', 'agent-context', 'pi', 'system.md'));
+  expect(fs.readFileSync(value, 'utf8')).toContain('# ssdev Development Environment');
+  expect(fs.existsSync(path.join(home, '.pi'))).toBe(false);
 });
 
-test('opencode receives the context as the global AGENTS.md', () => {
-  const { home, env } = fixture();
-
-  const result = installAgentContext('opencode', env);
-
-  expect(result.file).toBe(path.join(home, '.config', 'opencode', 'AGENTS.md'));
-  expect(fs.readFileSync(result.file, 'utf8')).toContain('SSDEV_MODE=module');
-});
-
-test('copilot receives a container-local instructions file', () => {
-  const { tmpdir, env } = fixture();
-
-  const result = installAgentContext('copilot', env);
-
-  expect(result.file).toBe(path.join(tmpdir, 'ssdev', 'agent-context', 'copilot', 'AGENTS.md'));
-  expect(fs.readFileSync(result.file, 'utf8')).toContain('SSDEV_APP_URL=http://host');
-});
-
-test('restarting an agent replaces the context instead of appending it again', () => {
+test('restarting pi replaces the context instead of appending it again', () => {
   const { env } = fixture();
 
-  const first = installAgentContext('opencode', env);
-  installAgentContext('opencode', env);
+  const first = installAgentContext('pi', env);
+  installAgentContext('pi', env);
 
-  const content = fs.readFileSync(first.file, 'utf8');
-  expect(content.match(/# ssdev Development Environment/g)).toHaveLength(1);
+  expect(fs.readFileSync(first.value, 'utf8').match(/# ssdev Development Environment/g)).toHaveLength(1);
+});
+
+test('copilot uses an instructions file and keeps existing instruction directories', () => {
+  const { tmpdir, env } = fixture({ COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/custom/a, /custom/b' });
+
+  const { value } = installAgentContext('copilot', env);
+
+  const dir = path.join(tmpdir, 'ssdev', 'agent-context', 'copilot');
+  expect(value).toBe(`${dir},/custom/a,/custom/b`);
+  expect(fs.readFileSync(path.join(dir, 'ssdev.instructions.md'), 'utf8')).toContain('SSDEV_MODE=module');
+});
+
+test('opencode gets a merged config and the user config document is never modified', () => {
+  const { directory, tmpdir, env } = fixture();
+  const userConfig = path.join(directory, 'user-opencode.json');
+  fs.writeFileSync(userConfig, JSON.stringify({ instructions: ['~/user.md'], model: 'x/y' }));
+
+  const { value } = installAgentContext('opencode', { ...env, OPENCODE_CONFIG: userConfig });
+
+  expect(value).toBe(path.join(tmpdir, 'ssdev', 'agent-context', 'opencode', 'opencode.json'));
+  const config = JSON.parse(fs.readFileSync(value, 'utf8'));
+  expect(config.model).toBe('x/y');
+  expect(config.instructions).toEqual([
+    '~/user.md',
+    path.join(tmpdir, 'ssdev', 'agent-context', 'opencode', 'ssdev-development.md'),
+  ]);
+  expect(JSON.parse(fs.readFileSync(userConfig, 'utf8')).model).toBe('x/y');
+  expect(fs.readFileSync(config.instructions[1], 'utf8')).toContain('SSDEV_MODE=module');
+});
+
+test('opencode without an existing config gets the ssdev config only', () => {
+  const { env } = fixture();
+
+  const { value } = installAgentContext('opencode', env);
+
+  const config = JSON.parse(fs.readFileSync(value, 'utf8'));
+  expect(config.instructions).toHaveLength(1);
+});
+
+test('an unreadable or non-object OPENCODE_CONFIG fails the install', () => {
+  const { directory, env } = fixture();
+  const broken = path.join(directory, 'broken.json');
+  fs.writeFileSync(broken, '[1,2]');
+
+  expect(() => installAgentContext('opencode', { ...env, OPENCODE_CONFIG: broken }))
+    .toThrow(/JSON object/);
+  expect(() => installAgentContext('opencode', { ...env, OPENCODE_CONFIG: path.join(directory, 'missing.json') }))
+    .toThrow(/ENOENT/);
 });
 
 test('unknown agents are rejected', () => {
@@ -80,136 +132,134 @@ test('unknown agents are rejected', () => {
   expect(() => installAgentContext('gemini', env)).toThrow(/Unknown coding agent/);
 });
 
-test('a missing HOME reports the runtime variable instead of a path type error', () => {
+test('a missing HOME is irrelevant now that all context files live under TMPDIR', () => {
   const { env } = fixture();
   delete env.HOME;
 
-  expect(() => installAgentContext('pi', env)).toThrow(/HOME is not set/);
+  expect(() => installAgentContext('pi', env)).not.toThrow();
 });
 
-test('copilot falls back to /tmp when TMPDIR is unset', () => {
+test('a relative TMPDIR is rejected and TMPDIR falls back to /tmp', () => {
+  expect(() => installAgentContext('pi', { ...fixture().env, TMPDIR: 'relative/tmp' }))
+    .toThrow(/absolute path/);
   const { env } = fixture();
   delete env.TMPDIR;
-
   let result;
   try {
-    result = installAgentContext('copilot', env);
+    result = installAgentContext('pi', env);
   } catch (error) {
     if (error.code === 'EACCES') return; // shared runner owns /tmp/ssdev
     throw error;
   }
   try {
-    expect(result.file.startsWith(path.join('/tmp', 'ssdev', 'agent-context', 'copilot'))).toBe(true);
+    expect(result.value.startsWith(path.join('/tmp', 'ssdev', 'agent-context', 'pi'))).toBe(true);
   } finally {
-    fs.rmSync(result.file, { force: true });
+    fs.rmSync(result.value, { force: true });
   }
 });
 
-test('relative HOME or TMPDIR values are rejected instead of writing into the checkout', () => {
-  const relativeHome = { ...fixture().env, HOME: 'relative/home' };
-  const relativeTmpdir = { ...fixture().env, TMPDIR: 'relative/tmp' };
+test('TMPDIR overrides pointing into the mounted directories are rejected', () => {
+  const { env, appDir, moduleDir } = fixture();
 
-  expect(() => installAgentContext('opencode', relativeHome)).toThrow(/absolute paths/);
-  expect(() => installAgentContext('copilot', relativeTmpdir)).toThrow(/absolute paths/);
+  expect(() => installAgentContext('pi', { ...env, TMPDIR: appDir })).toThrow(/mounted ssdev directories/);
+  expect(() => installAgentContext('pi', { ...env, TMPDIR: `${appDir}/../app` })).toThrow(/mounted ssdev directories/);
+  expect(() => installAgentContext('copilot', { ...env, TMPDIR: path.join(moduleDir, 'tmp') }))
+    .toThrow(/mounted ssdev directories/);
 });
 
-test('HOME or TMPDIR overrides pointing into the mounted directories are rejected', () => {
-  const appHome = { ...fixture().env, HOME: '/var/www/html' };
-  const traversingHome = { ...fixture().env, HOME: '/var/www/html/../html' };
-  const projectTmpdir = { ...fixture().env, TMPDIR: '/workspace/module/tmp' };
+test('a context path through a symbolic link is rejected', () => {
+  const { tmpdir, appDir, env } = fixture();
+  fs.symlinkSync(appDir, path.join(tmpdir, 'link'));
 
-  expect(() => installAgentContext('pi', appHome)).toThrow(/mounted ssdev directories/);
-  expect(() => installAgentContext('opencode', traversingHome)).toThrow(/mounted ssdev directories/);
-  expect(() => installAgentContext('copilot', projectTmpdir)).toThrow(/mounted ssdev directories/);
+  expect(() => installAgentContext('pi', { ...env, TMPDIR: path.join(tmpdir, 'link', 'x') }))
+    .toThrow(/resolves inside the mounted ssdev directories/);
 });
 
-test('an existing symbolic link at the context path is refused', () => {
-  const { home, env } = fixture();
-  fs.mkdirSync(path.join(home, '.pi', 'agent'), { recursive: true });
-  fs.symlinkSync('/var/www/html/agent-context.md', path.join(home, '.pi', 'agent', 'APPEND_SYSTEM.md'));
+test('the wrapper injects the Pi append flags and all user arguments', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, moduleDir } = fixture();
+  fs.mkdirSync(path.join(moduleDir, '.pi'));
+  fs.writeFileSync(path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'), '# project addendum\n');
 
-  expect(() => installAgentContext('pi', env)).toThrow(/symbolic link/);
+  const result = runWrapper(env, ['pi', '--print', 'explain'], bin);
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe(`${[
+    '--append-system-prompt',
+    path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md'),
+    '--append-system-prompt',
+    path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'),
+    '--print explain',
+  ].join(' ')}\n`);
 });
 
-test('the wrapper delivers the context once and execs the agent with all arguments', () => {
-  const fixtureDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-wrapper-')));
-  directories.push(fixtureDir);
-  const bin = path.join(fixtureDir, 'bin');
-  fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'copilot'), [
-    '#!/usr/bin/env bash',
-    'printf \'%s\\n\' "${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-none}"', // eslint-disable-line no-template-curly-in-string
-    'printf \'%s\\n\' "$*"',
-  ].join('\n'), { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'pi'), [
-    '#!/usr/bin/env bash',
-    'printf \'%s\\n\' "$(cat "$HOME/.pi/agent/APPEND_SYSTEM.md")" | head -n 1',
-    'printf \'%s\\n\' "$*"',
-  ].join('\n'), { mode: 0o755 });
-  const copilotFixture = fixture();
-  const piFixture = fixture();
+test('the wrapper injects only the ssdev context when the project has no APPEND_SYSTEM.md', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env } = fixture();
 
-  const copilot = spawnSync('/usr/bin/env', ['bash', wrapper, 'copilot', '--prompt', 'implement the feature'], {
-    cwd: fixtureDir,
-    encoding: 'utf8',
-    env: { ...copilotFixture.env, PATH: `${bin}:${copilotFixture.env.PATH}`, SSDEV_AGENT_START_JS: startScript },
-  });
-  const pi = spawnSync('/usr/bin/env', ['bash', wrapper, 'pi', '--print', 'explain'], {
-    cwd: fixtureDir,
-    encoding: 'utf8',
-    env: { ...piFixture.env, PATH: `${bin}:${piFixture.env.PATH}`, SSDEV_AGENT_START_JS: startScript },
-  });
-  const spacedTmpdir = path.join(copilotFixture.tmpdir, 'with space');
-  const copilotSpaced = spawnSync('/usr/bin/env', ['bash', wrapper, 'copilot', '--prompt', 'x'], {
-    cwd: fixtureDir,
-    encoding: 'utf8',
-    env: {
-      ...copilotFixture.env,
-      TMPDIR: spacedTmpdir,
-      PATH: `${bin}:${copilotFixture.env.PATH}`,
-      SSDEV_AGENT_START_JS: startScript,
-    },
-  });
+  const result = runWrapper(env, ['pi'], bin);
 
-  expect(copilot.status).toBe(0);
-  expect(copilot.stdout)
-    .toBe(`${path.join(copilotFixture.tmpdir, 'ssdev', 'agent-context', 'copilot')}\n--prompt implement the feature\n`);
-  expect(fs.existsSync(path.join(copilotFixture.home, '.pi'))).toBe(false);
-  expect(pi.status).toBe(0);
-  expect(pi.stdout).toBe('# ssdev Development Environment\n--print explain\n');
-  expect(copilotSpaced.status).toBe(0);
-  expect(copilotSpaced.stdout)
-    .toBe(`${path.join(spacedTmpdir, 'ssdev', 'agent-context', 'copilot')}\n--prompt x\n`);
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe(`--append-system-prompt ${path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md')}\n`);
 });
 
-test('the wrapper still starts the agent when the runtime variables are missing', () => {
-  const fixtureDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-unset-')));
-  directories.push(fixtureDir);
-  const bin = path.join(fixtureDir, 'bin');
-  fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'opencode'), '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n', { mode: 0o755 });
-  fs.writeFileSync(path.join(bin, 'copilot'), [
+test('the wrapper leaves Pi management subcommands untouched', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env } = fixture();
+
+  const result = runWrapper(env, ['pi', 'auth', 'status'], bin);
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe('auth status\n');
+  expect(result.stderr).toContain('runs without the development context');
+});
+
+test('the wrapper exports the merged Copilot dirs including whitespace paths', () => {
+  const bin = stubBin();
+  makeStub(bin, 'copilot', [
     '#!/usr/bin/env bash',
     'printf \'%s\\n\' "${COPILOT_CUSTOM_INSTRUCTIONS_DIRS:-unset}"', // eslint-disable-line no-template-curly-in-string
-  ].join('\n'), { mode: 0o755 });
-  const { home, tmpdir, env } = fixture();
+    'printf \'%s\\n\' "$*"',
+  ].join('\n'));
+  const { tmpdir, env } = fixture({ COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/custom/a' });
+  const spacedTmpdir = path.join(tmpdir, 'with space');
+
+  const result = runWrapper({ ...env, TMPDIR: spacedTmpdir }, ['copilot', '--prompt', 'implement the feature'], bin);
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe(`${path.join(spacedTmpdir, 'ssdev', 'agent-context', 'copilot')},/custom/a\n--prompt implement the feature\n`);
+});
+
+test('the wrapper exports the OpenCode config', () => {
+  const bin = stubBin();
+  makeStub(bin, 'opencode', [
+    '#!/usr/bin/env bash',
+    'printf \'%s\\n\' "${OPENCODE_CONFIG:-unset}"', // eslint-disable-line no-template-curly-in-string
+    'printf \'%s\\n\' "$*"',
+  ].join('\n'));
+  const { env } = fixture();
+
+  const result = runWrapper(env, ['opencode', 'run', 'explain'], bin);
+
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe(`${path.join(env.TMPDIR, 'ssdev', 'agent-context', 'opencode', 'opencode.json')}\nrun explain\n`);
+  expect(JSON.parse(fs.readFileSync(result.stdout.split('\n')[0], 'utf8')).instructions).toHaveLength(1);
+});
+
+test('the wrapper aborts without starting the agent when generation fails', () => {
+  const bin = stubBin();
+  const marker = path.join(bin, 'started');
+  makeStub(bin, 'opencode', `#!/usr/bin/env bash\nprintf x > '${marker}'\n`);
+  const { env } = fixture();
   ['SSDEV_MODE', 'SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR', 'SSDEV_VENDOR_DIR', 'SSDEV_BIN_DIR', 'SSDEV_APP_URL']
     .forEach((name) => delete env[name]);
 
-  const result = spawnSync('/usr/bin/env', ['bash', wrapper, 'opencode', '--version'], {
-    encoding: 'utf8',
-    env: { ...env, PATH: `${bin}:${env.PATH}`, SSDEV_AGENT_START_JS: startScript },
-  });
-  const copilot = spawnSync('/usr/bin/env', ['bash', wrapper, 'copilot'], {
-    encoding: 'utf8',
-    env: { ...env, PATH: `${bin}:${env.PATH}`, SSDEV_AGENT_START_JS: startScript },
-  });
+  const result = runWrapper(env, ['opencode', '--version'], bin);
 
-  expect(result.status).toBe(0);
-  expect(result.stderr).toContain('starting without the generated context');
-  expect(result.stdout).toContain('--version');
-  expect(fs.existsSync(path.join(home, '.config'))).toBe(false);
-  expect(fs.existsSync(path.join(tmpdir, 'ssdev'))).toBe(false);
-  expect(copilot.status).toBe(0);
-  expect(copilot.stdout).toBe('unset\n');
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain('aborting opencode');
+  expect(fs.existsSync(marker)).toBe(false);
 });

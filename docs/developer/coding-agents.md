@@ -223,37 +223,45 @@ installation, pins it as the entrypoint, and the wrapper regenerates the
 context on every launch from the effective values of `SSDEV_MODE`,
 `SSDEV_PROJECT_DIR`, `SSDEV_APP_DIR`, `SSDEV_VENDOR_DIR`,
 `SSDEV_BIN_DIR`, and `SSDEV_APP_URL`, so every launch uses the current
-mode and paths. The pinned entrypoint replaces a custom agent image's own
-`ENTRYPOINT`; move such setup into the agent command arguments instead.
-The context explains the source and application directories,
-Composer binary precedence, tool availability checks, the container-internal
-`ssdev` proxy, module-mode dependency updates, Playwright access to
-`SSDEV_APP_URL`, and the container limitations.
+mode and paths. `SSDEV_APP_URL` is validated before rendering: it must be a
+credential-free HTTP(S) URL without sensitive query parameters. The context
+explains the source and application directories, Composer binary precedence,
+tool availability checks, the container-internal `ssdev` proxy, module-mode
+dependency updates, Git worktree rules, Playwright access to
+`"$SSDEV_APP_URL"`, and the container limitations. If the context cannot be
+generated or installed, the wrapper aborts the agent with a non-zero exit
+code instead of starting it without context. The pinned entrypoint replaces
+a custom agent image's own `ENTRYPOINT`; move such setup into the agent
+command arguments instead.
 
-Each agent receives it through its native additive instruction mechanism:
+Each agent receives the context through a native additive mechanism; user
+instruction files are never created or modified:
 
-| Agent | Mechanism | Generated file |
+| Agent | Mechanism | Generated file (under `$TMPDIR`, default `/tmp`) |
 | --- | --- | --- |
-| Pi | agent-directory `APPEND_SYSTEM.md` | `$HOME/.pi/agent/APPEND_SYSTEM.md` |
-| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` | `$TMPDIR/ssdev/agent-context/copilot/AGENTS.md` (default `/tmp`) |
-| OpenCode | global instructions file | `$HOME/.config/opencode/AGENTS.md` |
+| Pi | per-run `--append-system-prompt` | `ssdev/agent-context/pi/system.md` |
+| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (comma list; ssdev prepends its directory and keeps existing entries) | `ssdev/agent-context/copilot/ssdev.instructions.md` |
+| OpenCode | `OPENCODE_CONFIG` pointing at a merged copy that appends the context to `instructions` | `ssdev/agent-context/opencode/opencode.json` and `ssdev-development.md` |
 
-Inside the agent container `$HOME` is `/home/agent`, except on Linux hosts where
-ssdev runs the agent as the host user with `HOME=/tmp`.
+Pi replaces, never combines, `APPEND_SYSTEM.md` sources, so a project's
+trusted `.pi/APPEND_SYSTEM.md` is passed as a second
+`--append-system-prompt` and stays delivered. Pi management subcommands
+(`pi list`, `pi auth`, ...) run without the context injection because a
+leading option flag would break their dispatch. An existing `OPENCODE_CONFIG`
+document is merged into the container-local copy instead of being replaced.
+Copilot instruction directories only load `*.instructions.md` files.
 
-The files live inside the agent container only, are rewritten on each launch,
-and are discarded when the container is removed. Because the wrapper is
-bind-mounted, the ssdev installation directory must be shared with Docker
-(module mode already requires this). The listed paths are
-ssdev-owned and replaced on every start; content a user places at exactly
-those paths is not merged. The wrapper also sets
-`COPILOT_CUSTOM_INSTRUCTIONS_DIRS` itself and does not merge a value provided
-through a Compose override. They contain no credentials
-and no other environment variables, and nothing is added to the source
-repository. Existing project, user, and agent-specific instructions are
-preserved and combined with the generated context. No skills are required,
-bundled, or embedded. Starting an agent image directly with Docker runs its
-default command without the generated context.
+The generated files live under the container-local `TMPDIR` only, are
+rewritten on each launch, and are discarded when the container is removed;
+repeated starts never duplicate the context. They are never placed inside
+the mounted checkout or application, and symlinked target paths are refused.
+Because the wrapper is bind-mounted, the ssdev installation directory must be
+shared with Docker (module mode already requires this). They contain no
+credentials and no other environment variables. Existing project, user, and
+agent-specific instructions are preserved and combined with the generated
+context. No skills are required, bundled, or embedded. Starting an agent
+image directly with Docker runs its default command without the generated
+context.
 
 ## Direct Docker usage
 

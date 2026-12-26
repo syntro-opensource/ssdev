@@ -19,7 +19,7 @@ test('project context describes the shared checkout', () => {
   expect(text).toContain('SSDEV_PROJECT_DIR=/var/www/html');
   expect(text).toContain('Work in "/var/www/html". This checkout is the Silverstripe application.');
   expect(text).toContain('ssdev exec -- composer show');
-  expect(text).toContain('playwright screenshot --browser chromium "http://host" /tmp/application.png');
+  expect(text).toContain('playwright screenshot --browser chromium "$SSDEV_APP_URL" /tmp/application.png');
   expect(text).toContain('Docker and Docker Compose are unavailable inside this container.');
   expect(text).toContain('Respect existing project instructions');
   expect(text).not.toContain('update-module-deps');
@@ -57,6 +57,8 @@ test('every mode lists the six effective runtime values and the PATH precedence'
     expect(text).toContain('then "$SSDEV_BIN_DIR"');
     expect(text).toContain('Run ssdev url to print the effective application URL.');
     expect(text).toContain('localhost refers to the agent container');
+    expect(text).toContain('Do not create or switch to additional Git worktrees.');
+    expect(text).toContain('require separate ssdev instances');
   });
 });
 
@@ -80,4 +82,15 @@ test('missing or invalid runtime variables fail instead of rendering partial con
     .toThrow(/SSDEV_APP_URL/);
   expect(() => contextEnv({ ...projectEnv, SSDEV_BIN_DIR: undefined }))
     .toThrow(/SSDEV_BIN_DIR/);
+});
+
+test('SSDEV_APP_URL must not carry credentials or sensitive parameters', () => {
+  expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://admin:s3cret@host' }))
+    .toThrow(/must not embed credentials/);
+  expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host/?access_token=abc' }))
+    .toThrow(/sensitive parameter/);
+  expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'ftp://host' }))
+    .toThrow(/HTTP\(S\)/);
+  expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host:8080/sub?debug=1' }))
+    .not.toThrow();
 });

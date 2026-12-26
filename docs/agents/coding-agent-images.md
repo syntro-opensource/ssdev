@@ -51,8 +51,8 @@ Compose agent service bind-mounts `docker/agents/ssdev-agent.sh` to
 `/usr/local/bin/ssdev-agent` plus `agentStart.js` and `agentContext.js` under
 `/opt/ssdev/agents`, all read-only, so they always match the running ssdev CLI
 and work with cached or custom agent images. Agent images need `bash` for the
-entrypoint itself and `node` for context generation; without `node` the wrapper
-starts the agent without context.
+entrypoint itself and `node` for context generation; either one missing aborts
+the agent start with a non-zero exit code.
 Node.js is installed from NodeSource on the inherited Debian base;
 distribution PHP packages are not installed, so the host's inherited PHP
 extension set remains authoritative. The pinned agent versions are Pi 1.11.0,

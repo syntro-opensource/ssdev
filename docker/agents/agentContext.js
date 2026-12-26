@@ -1,3 +1,26 @@
+const SENSITIVE_URL_PARAMETER = /(token|secret|passw|credential|api[-_]?key|session|sig)/i;
+
+// The context renders the URL, so it must never carry credentials or secrets.
+function validateAppUrl(appUrl) {
+  let url;
+  try {
+    url = new URL(appUrl);
+  } catch (error) {
+    throw new Error(`SSDEV_APP_URL is not a valid URL: ${appUrl}`);
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || !url.hostname) {
+    throw new Error(`SSDEV_APP_URL must be an HTTP(S) URL: ${appUrl}`);
+  }
+  if (url.username || url.password) {
+    throw new Error('SSDEV_APP_URL must not embed credentials');
+  }
+  Array.from(url.searchParams.keys()).forEach((name) => {
+    if (SENSITIVE_URL_PARAMETER.test(name)) {
+      throw new Error(`SSDEV_APP_URL must not contain the sensitive parameter: ${name}`);
+    }
+  });
+}
+
 const REQUIRED_VARIABLES = {
   mode: 'SSDEV_MODE',
   projectDir: 'SSDEV_PROJECT_DIR',
@@ -17,6 +40,7 @@ function contextEnv(env) {
   if (!['project', 'module'].includes(values.mode)) {
     throw new Error("SSDEV_MODE must be either 'project' or 'module'; cannot generate the ssdev agent context");
   }
+  validateAppUrl(values.appUrl);
   return values;
 }
 
@@ -113,7 +137,14 @@ function commonSections(values) {
     'localhost refers to the agent container. Use the existing server with',
     'Playwright and Chromium.',
     '',
-    `    playwright screenshot --browser chromium "${values.appUrl}" /tmp/application.png`,
+    '    playwright screenshot --browser chromium "$SSDEV_APP_URL" /tmp/application.png',
+    '',
+    '## Git Repository',
+    '',
+    'Work exclusively within the mounted checkout at "$SSDEV_PROJECT_DIR".',
+    'Do not create or switch to additional Git worktrees. Additional worktrees',
+    'require separate ssdev instances, provisioned and managed by the external',
+    'caller that started this container.',
     '',
     '## Environment Limitations',
     '',
