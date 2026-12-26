@@ -87,6 +87,19 @@ test('a missing HOME reports the runtime variable instead of a path type error',
   expect(() => installAgentContext('pi', env)).toThrow(/HOME is not set/);
 });
 
+test('copilot falls back to /tmp when TMPDIR is unset', () => {
+  const { env } = fixture();
+  delete env.TMPDIR;
+
+  const result = installAgentContext('copilot', env);
+  try {
+    expect(result.file.startsWith(path.join('/tmp', 'ssdev', 'agent-context', 'copilot'))).toBe(true);
+  } finally {
+    // Disposable /tmp namespace created by this assertion.
+    fs.rmSync('/tmp/ssdev', { recursive: true, force: true });
+  }
+});
+
 test('relative HOME or TMPDIR values are rejected instead of writing into the checkout', () => {
   const relativeHome = { ...fixture().env, HOME: 'relative/home' };
   const relativeTmpdir = { ...fixture().env, TMPDIR: 'relative/tmp' };

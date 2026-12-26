@@ -242,7 +242,9 @@ Inside the agent container `$HOME` is `/home/agent`, except on Linux hosts where
 ssdev runs the agent as the host user with `HOME=/tmp`.
 
 The files live inside the agent container only, are rewritten on each launch,
-and are discarded when the container is removed. The listed paths are
+and are discarded when the container is removed. Because the wrapper is
+bind-mounted, the ssdev installation directory must be shared with Docker
+(module mode already requires this). The listed paths are
 ssdev-owned and replaced on every start; content a user places at exactly
 those paths is not merged. The wrapper also sets
 `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` itself and does not merge a value provided
