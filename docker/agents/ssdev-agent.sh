@@ -26,9 +26,11 @@ case $agent in
     # Two-phase mirror of Pi 1.11.0 (cli/agent-dir-arg.ts + cli/args.ts):
     # 1) remove every "--agent-dir <dir>" pair before the first "--"; a
     #    management subcommand must be the first remaining token.
-    # 2) parseArgs consumes values of value-taking options across the whole
-    #    pre-"--" region, including after message tokens.
-    value_opts=' --mode --provider --model --api-key --system-prompt --append-system-prompt --name -n --session --session-id --fork --session-dir --models --tools -t --exclude-tools --thinking --export --extension -e --skill --prompt-template --theme --agent-dir '
+    # 2) parseArgs options that consume the next token unconditionally can
+    #    swallow a following --approve/--no-approve; only these matter for
+    #    the trust scan, because conditionally value-taking options
+    #    (--print, --mode, ...) never consume a token starting with "-".
+    value_opts=' --provider --model --api-key --system-prompt --append-system-prompt --name -n --session --session-id --fork --session-dir --models --tools -t --exclude-tools -xt --thinking --export --extension -e --skill --prompt-template --theme '
     args=("$@")
     rest=()
     agent_dir=
@@ -63,36 +65,18 @@ case $agent in
 
     approve=1
     skip_next=0
-    in_messages=0
     for ((index = 0; index < ${#rest[@]}; index++)); do
       if ((skip_next)); then
         skip_next=0
         continue
       fi
       argument=${rest[index]}
-      if ((in_messages)); then
-        continue
-      fi
       if [[ $argument == -- ]]; then
-        in_messages=1
-        continue
+        break
       fi
       case $argument in
         --approve|-a) approve=1 ;;
         --no-approve|-na) approve=0 ;;
-        --print|-p)
-          if ((index + 1 < ${#rest[@]})); then
-            next=${rest[index + 1]}
-            if [[ $next != @* && ($next != -* || $next == ---*) ]]; then
-              skip_next=1
-            fi
-          fi
-          ;;
-        --mode|--use-theme)
-          if ((index + 1 < ${#rest[@]})) && [[ ${rest[index + 1]} != -* ]]; then
-            skip_next=1
-          fi
-          ;;
         *)
           if [[ $value_opts == *" $argument "* ]] && ((index + 1 < ${#rest[@]})); then
             skip_next=1

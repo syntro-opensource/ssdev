@@ -93,6 +93,10 @@ test('SSDEV_APP_URL must not carry credentials or sensitive parameters', () => {
     .toThrow(/sensitive parameter/);
   expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host/?key=abc' }))
     .toThrow(/sensitive parameter/);
+  expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host/#access_token=s3cret' }))
+    .toThrow(/sensitive parameter/);
+  expect(contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host/#main' }).appUrl)
+    .toBe('http://host/#main');
   expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'ftp://host' }))
     .toThrow(/HTTP\(S\)/);
   expect(() => contextEnv({ ...moduleEnv, SSDEV_APP_URL: 'http://host:8080/sub?debug=1' }))

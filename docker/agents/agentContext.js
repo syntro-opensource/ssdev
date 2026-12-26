@@ -15,7 +15,12 @@ function validateAppUrl(appUrl) {
   if (url.username || url.password) {
     throw new Error('SSDEV_APP_URL must not embed credentials');
   }
-  Array.from(url.searchParams.keys()).forEach((name) => {
+  // Fragments can carry OAuth-style access tokens just like the query.
+  const sensitiveNames = [
+    ...Array.from(url.searchParams.keys()),
+    ...Array.from(new URLSearchParams(url.hash.replace(/^#/, '')).keys()),
+  ];
+  sensitiveNames.forEach((name) => {
     if (SENSITIVE_URL_PARAMETER.test(name)) {
       throw new Error(`SSDEV_APP_URL must not contain the sensitive parameter: ${name}`);
     }

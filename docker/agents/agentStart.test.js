@@ -3,7 +3,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { installAgentContext } = require('./agentStart');
+const { installAgentContext, parseMountInfo } = require('./agentStart');
 
 const startScript = path.join(__dirname, 'agentStart.js');
 const wrapper = path.join(__dirname, 'ssdev-agent.sh');
@@ -315,6 +315,31 @@ test('the Pi scan matches dispatch for flag-prefixed commands and -- boundaries'
   expect(printAt.stdout).toBe(`--append-system-prompt ${ctx} --append-system-prompt ${project} --print @file auth\n`);
 });
 
+test('Pi value options swallow a following trust flag, as in args.js', () => {
+  const bin = stubBin();
+  makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
+  const { env, moduleDir } = fixture();
+  fs.mkdirSync(path.join(moduleDir, '.pi'));
+  fs.writeFileSync(path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md'), '# project addendum\n');
+  const ctx = path.join(env.TMPDIR, 'ssdev', 'agent-context', 'pi', 'system.md');
+  const project = path.join(moduleDir, '.pi', 'APPEND_SYSTEM.md');
+
+  // -xt and --thinking consume the next token unconditionally, so pi would
+  // never see --no-approve here; the project append must stay.
+  ['-xt', '--thinking'].forEach((opt) => {
+    const result = runWrapper(env, ['pi', opt, '--no-approve', 'hello'], bin);
+    expect(result.stdout).toBe(`${[
+      '--append-system-prompt', ctx,
+      '--append-system-prompt', project,
+      opt, '--no-approve', 'hello',
+    ].join(' ')}\n`);
+  });
+
+  // --print consumes nothing here ("-na" starts with "-"), so trust applies.
+  const print = runWrapper(env, ['pi', '--print', '-na', 'hello'], bin);
+  expect(print.stdout).toBe(`--append-system-prompt ${ctx} --print -na hello\n`);
+});
+
 test('the wrapper expands ~ in PI_CODING_AGENT_DIR', () => {
   const bin = stubBin();
   makeStub(bin, 'pi', '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*"\n');
@@ -385,6 +410,37 @@ test('a bind-mounted TMPDIR alias of a mounted directory is rejected', () => {
       .toThrow(/bind mount/);
   } finally {
     spies.forEach((spy) => spy.mockRestore());
+  }
+});
+
+test('mountinfo mounts of a mounted subtree on the same device are aliases', () => {
+  const line = (id, dev, root, point) => `${id} ${id + 1} ${dev} ${root} ${point} rw,relatime - ext4 /dev/sda1 rw`;
+  const text = [
+    line(35, '0:30', '/', '/'),
+    line(36, '8:1', '/host/checkout', '/checkout'),
+    line(37, '8:1', '/host/checkout/sub', '/tmp/alias'),
+    line(38, '8:1', '/host/checkout', '/var/www'),
+    line(39, '8:1', '/host/elsewhere', '/opt/other'),
+    line(40, '8:2', '/host/checkout/sub', '/tmp/different-device'),
+  ].join('\n');
+
+  expect(parseMountInfo(text, ['/checkout', '/app'])).toStrictEqual(['/tmp/alias', '/var/www']);
+});
+
+test('a bind mount of a checkout subtree aliasing the temp dir is rejected', () => {
+  const { env, tmpdir, moduleDir } = fixture();
+  const { readFileSync } = fs;
+  const info = [
+    `36 35 0:42 /host/sub ${moduleDir} rw,relatime - ext4 /dev/sda1 rw`,
+    `37 35 0:42 /host/sub/deep ${tmpdir} rw,relatime - ext4 /dev/sda1 rw`,
+  ].join('\n');
+  const spy = jest.spyOn(fs, 'readFileSync')
+    .mockImplementation((t, ...r) => (t === '/proc/self/mountinfo' ? info : readFileSync(t, ...r)));
+  try {
+    expect(() => installAgentContext('pi', { ...env, TMPDIR: tmpdir }))
+      .toThrow(/mounted ssdev directories/);
+  } finally {
+    spy.mockRestore();
   }
 });
 

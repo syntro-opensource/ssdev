@@ -90,6 +90,39 @@ function identity(target) {
   }
 }
 
+function containsAny(paths, target) {
+  return paths.some((base) => contains(base, target));
+}
+
+// mountinfo fields: id parent maj:min root mountpoint ... A bind mount
+// aliases its source root (possibly a subtree) at the mount point; any other
+// mount on the same device whose root is inside a mounted directory is such
+// an alias and therefore also a blocked write location.
+function parseMountInfo(text, mountedPoints) {
+  const entries = text.split('\n').map((line) => line.split(' ')).filter((f) => f.length > 4);
+  const aliases = [];
+  mountedPoints.forEach((dir) => {
+    const self = entries.find((f) => f[4] === dir);
+    if (!self) return;
+    entries.forEach((f) => {
+      if (f !== self && f[2] === self[2] && (f[3] === self[3] || f[3].startsWith(`${self[3]}/`))) {
+        aliases.push(f[4]);
+      }
+    });
+  });
+  return aliases;
+}
+
+function aliasMountPoints(mounted) {
+  let text;
+  try {
+    text = fs.readFileSync('/proc/self/mountinfo', 'utf8');
+  } catch (error) {
+    return [];
+  }
+  return parseMountInfo(text, mounted);
+}
+
 function assertSafeTarget(file, values) {
   if (!path.posix.isAbsolute(file)) {
     throw new Error('TMPDIR must be an absolute path; cannot write the ssdev agent context');
@@ -97,7 +130,8 @@ function assertSafeTarget(file, values) {
   const resolved = path.posix.resolve(file);
   const mounts = [values.projectDir, values.appDir]
     .flatMap((mounted) => [mounted, safeRealpath(mounted)]);
-  if (mounts.some((mounted) => contains(mounted, resolved))) {
+  const blocked = [...mounts, ...aliasMountPoints([values.projectDir, values.appDir])];
+  if (containsAny(blocked, resolved)) {
     throw new Error('TMPDIR must not point inside the mounted ssdev directories');
   }
   // Bind mounts alias a path without any lexical or symlink trace; realpath
@@ -121,7 +155,7 @@ function assertSafeTarget(file, values) {
         throw new Error('the ssdev agent context path is a bind mount of the mounted ssdev directories');
       }
       const real = safeRealpath(prefix);
-      if (mounts.some((mounted) => contains(mounted, real))) {
+      if (containsAny(blocked, prefix) || containsAny(mounts, real)) {
         throw new Error('the ssdev agent context path resolves inside the mounted ssdev directories');
       }
     }
@@ -144,7 +178,6 @@ function rebaseFileRefs(node, baseDir, home) {
   if (typeof node === 'string') {
     return node.replace(/\{file:([^}]+)\}/g, (match, target) => {
       if (target.startsWith('/')) return match;
-      if (target === '~') return `{file:${home}}`;
       if (target.startsWith('~/')) return `{file:${path.posix.join(home, target.slice(2))}}`;
       return `{file:${path.posix.resolve(baseDir, target)}}`;
     });
@@ -225,4 +258,4 @@ if (require.main === module) {
   process.stdout.write(`${result.value}\n`);
 }
 
-module.exports = { installAgentContext };
+module.exports = { installAgentContext, parseMountInfo };

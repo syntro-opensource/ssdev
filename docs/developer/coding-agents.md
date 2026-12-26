@@ -224,7 +224,7 @@ context on every launch from the effective values of `SSDEV_MODE`,
 `SSDEV_PROJECT_DIR`, `SSDEV_APP_DIR`, `SSDEV_VENDOR_DIR`,
 `SSDEV_BIN_DIR`, and `SSDEV_APP_URL`, so every launch uses the current
 mode and paths. `SSDEV_APP_URL` is validated before rendering: it must be a
-credential-free HTTP(S) URL without sensitive query parameters. The context
+credential-free HTTP(S) URL without sensitive query or fragment parameters. The context
 explains the source and application directories, Composer binary precedence,
 tool availability checks, the container-internal `ssdev` proxy, module-mode
 dependency updates, Git worktree rules, Playwright access to
@@ -247,8 +247,9 @@ Pi replaces, never combines, `APPEND_SYSTEM.md` sources, so the wrapper
 scans the agent arguments with a two-phase mirror of Pi 1.11.0: first all
 `--agent-dir <dir>` pairs before `--` are removed (last one wins, `~`
 expanded) and a management subcommand must be the first remaining token,
-then trust flags (`--approve`/`--no-approve`, last wins) are found exactly as
-Pi's parser consumes option values across the whole pre-`--` region. The
+then trust flags (`--approve`/`--no-approve`, last wins) are found; options
+that consume their next token unconditionally (e.g. `-xt`, `--thinking`) can
+swallow a following trust flag, exactly like Pi's parser. The
 user's global append file from the resolved agent directory (or
 `$PI_CODING_AGENT_DIR`, default `$HOME/.pi/agent`) and a project
 `.pi/APPEND_SYSTEM.md` are forwarded as additional
