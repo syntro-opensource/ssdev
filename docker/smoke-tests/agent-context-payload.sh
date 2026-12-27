@@ -38,6 +38,9 @@ trap 'kill $mock_pid; rm -rf "$workdir"' EXIT
 sleep 1
 
 mkdir -p "$workdir/pi-home/.pi/agent" "$workdir/pi-proj/.pi" "$workdir/oc-home/.config/opencode"
+# mktemp -d is mode 0700; containers run as UID 1000 and must read/write mounts.
+chmod 755 "$workdir"
+chmod -R 777 "$workdir/pi-home" "$workdir/pi-proj" "$workdir/oc-home"
 printf '{"providers":{"mock":{"baseUrl":"http://host.docker.internal:8765/v1","api":"openai-completions","apiKey":"mock","models":[{"id":"mock-model"}]}}}' > "$workdir/pi-home/.pi/agent/models.json"
 printf '{"defaultProjectTrust":"always"}' > "$workdir/pi-home/.pi/agent/settings.json"
 printf 'PROJECT-APPEND-MARKER-214\n' > "$workdir/pi-proj/.pi/APPEND_SYSTEM.md"

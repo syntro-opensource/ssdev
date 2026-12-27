@@ -321,6 +321,10 @@ function piProjectTrusted(env, args) {
     }
   }
   const settings = readJsonSafe(path.join(agentDir, 'settings.json'));
+  // shortcut: unresolved trust (interactive `ask`, no stored decision) is
+  // treated as untrusted; the flag then suppresses Pi's own discovery, so a
+  // project APPEND_SYSTEM.md is only merged on the next run after approval
+  // is stored. Merging optimistically would leak untrusted instructions.
   return Boolean(settings && settings.defaultProjectTrust === 'always');
 }
 

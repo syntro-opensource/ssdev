@@ -96,8 +96,11 @@ module modes get different guidance: module mode distinguishes the editable
 checkout from the generated application and documents `ssdev.module-deps`
 updates. The context contains only those six values — never credentials or
 other environment variables — and an unsafe `SSDEV_APP_URL` (embedded
-credentials or sensitive query parameters) aborts the run instead of starting
-the agent. Nothing is written into the checkout or the generated application.
+credentials, any query or fragment component, or credential-like path
+components) aborts the run instead of starting the agent. Nothing is written
+into the checkout or the generated application. Direct runs must pass a URL
+reachable from inside the container (e.g. a published webserver port); the
+`host` hostname only resolves under `ssdev agent` Compose networking.
 
 Delivery is additive and uses each agent's native mechanism, so existing
 project and user instructions are preserved:
@@ -259,7 +262,7 @@ docker run --rm -it \
   -e ANTHROPIC_API_KEY \
   -e SSDEV_MODE=project -e SSDEV_PROJECT_DIR=/workspace -e SSDEV_APP_DIR=/workspace \
   -e SSDEV_VENDOR_DIR=/workspace/vendor -e SSDEV_BIN_DIR=/workspace/vendor/bin \
-  -e SSDEV_APP_URL=http://host \
+  -e SSDEV_APP_URL=http://localhost:8080 \
   ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache
 ```
 
@@ -272,7 +275,7 @@ docker run --rm -it \
   -e GH_TOKEN \
   -e SSDEV_MODE=project -e SSDEV_PROJECT_DIR=/workspace -e SSDEV_APP_DIR=/workspace \
   -e SSDEV_VENDOR_DIR=/workspace/vendor -e SSDEV_BIN_DIR=/workspace/vendor/bin \
-  -e SSDEV_APP_URL=http://host \
+  -e SSDEV_APP_URL=http://localhost:8080 \
   ghcr.io/syntro-opensource/ssdev-agent-copilot:8.4-apache
 ```
 
