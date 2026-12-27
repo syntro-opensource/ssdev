@@ -45,7 +45,7 @@ printf '{"provider":{"mock":{"npm":"@ai-sdk/openai-compatible","name":"Mock","op
 
 run_pi() {
   : > "$log"
-  docker run --rm -v "$workdir/pi-proj:/workspace" -v "$workdir/pi-home:/home/agent" \
+  docker run --rm --add-host=host.docker.internal:host-gateway -v "$workdir/pi-proj:/workspace" -v "$workdir/pi-home:/home/agent" \
     -e SSDEV_MODE="$1" -e SSDEV_PROJECT_DIR="$2" -e SSDEV_APP_DIR="$3" \
     -e SSDEV_VENDOR_DIR="$3/vendor" -e SSDEV_BIN_DIR="$3/vendor/bin" -e SSDEV_APP_URL=http://host \
     ssdev-agent-pi:test pi -p --model mock/mock-model 'say hi' >/dev/null 2>&1 || true
@@ -53,7 +53,7 @@ run_pi() {
 
 run_opencode() {
   : > "$log"
-  docker run --rm -v "$workdir/oc-home:/home/agent" \
+  docker run --rm --add-host=host.docker.internal:host-gateway -v "$workdir/oc-home:/home/agent" \
     -e SSDEV_MODE="$1" -e SSDEV_PROJECT_DIR="$2" -e SSDEV_APP_DIR="$3" \
     -e SSDEV_VENDOR_DIR="$3/vendor" -e SSDEV_BIN_DIR="$3/vendor/bin" -e SSDEV_APP_URL=http://host \
     ssdev-agent-opencode:test opencode run --model mock/mock-model 'say hi' >/dev/null 2>&1 || true
@@ -70,6 +70,12 @@ first_request_has_once 'SSDEV_MODE=module' || { echo 'Pi: module context missing
 
 run_pi project /var/www/html /var/www/html
 first_request_has_once 'SSDEV_MODE=project' || { echo 'Pi: project context missing/duplicate in first payload'; exit 1; }
+
+# Existing project instruction files coexist with the generated context.
+printf 'AGENTS-MARKER-214\n' > "$workdir/pi-proj/AGENTS.md"
+run_pi module /workspace /var/www/html
+first_request_has_once 'AGENTS-MARKER-214' || { echo 'Pi: existing AGENTS.md missing from first payload'; exit 1; }
+first_request_has_once 'SSDEV_MODE=module' || { echo 'Pi: context missing/duplicate alongside AGENTS.md'; exit 1; }
 
 run_opencode module /workspace /var/www/html
 first_request_has_once 'SSDEV_MODE=module' || { echo 'OpenCode: module context missing/duplicate in first payload'; exit 1; }

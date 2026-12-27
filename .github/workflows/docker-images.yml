@@ -197,6 +197,12 @@ jobs:
       - name: Smoke-test OpenCode image
         run: bash docker/smoke-tests/container-smoke.sh agent "${{ steps.refs.outputs.host }}" "${{ steps.refs.outputs.base }}" "${{ steps.refs.outputs.opencode }}" opencode "${{ steps.refs.outputs.opencode_version }}" "${{ matrix.php_version }}"
 
+      - name: First-payload context smoke test
+        run: |
+          docker tag "${{ steps.refs.outputs.pi }}" ssdev-agent-pi:test
+          docker tag "${{ steps.refs.outputs.opencode }}" ssdev-agent-opencode:test
+          bash docker/smoke-tests/agent-context-payload.sh
+
       - name: Push validated architecture images
         env:
           HOST_IMAGE: ${{ steps.refs.outputs.host }}

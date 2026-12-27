@@ -2,7 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const { renderContext, assertSafeUrl } = require('./agent-context');
 
 const script = path.join(__dirname, 'agent-context.js');
@@ -653,5 +653,40 @@ test('relative OPENCODE_CONFIG_DIR is refused before exec', () => {
   const f = setup();
   expect(runEntrypoint(f, 'opencode', [], { OPENCODE_CONFIG_DIR: 'relative/opencode' }).status).not.toBe(0);
   expect(fs.existsSync(f.record)).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('dot-segment URL hiding credential-like path is rejected', () => {
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/access_token=synthetic-secret/../safe' }))).toThrow();
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/%74oken=synthetic-secret/../safe' }))).toThrow();
+});
+
+test('nonexistent SSDEV_PROJECT_DIR is refused before exec', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'pi', [], { SSDEV_PROJECT_DIR: path.join(f.root, 'missing') }).status).not.toBe(0);
+  expect(fs.existsSync(f.record)).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('SIGTERM to the entrypoint is forwarded to the agent', async () => {
+  const f = setup();
+  fs.writeFileSync(path.join(f.bin, 'pi'), '#!/usr/bin/env node\nprocess.on(\'SIGTERM\', () => { require(\'fs\').writeFileSync(process.env.SSDEV_TEST_RECORD, \'forwarded\'); process.exit(0); }); setTimeout(() => {}, 30000);\n');
+  fs.chmodSync(path.join(f.bin, 'pi'), 0o755);
+  const env = {
+    PATH: `${f.bin}:${process.env.PATH}`,
+    HOME: f.home,
+    SSDEV_TEST_RECORD: f.record,
+    SSDEV_MODE: 'module',
+    SSDEV_PROJECT_DIR: f.project,
+    SSDEV_APP_DIR: f.app,
+    SSDEV_VENDOR_DIR: path.join(f.app, 'vendor'),
+    SSDEV_BIN_DIR: path.join(f.app, 'vendor', 'bin'),
+    SSDEV_APP_URL: 'http://host',
+  };
+  const child = spawn(process.execPath, [script, 'pi', []], { env });
+  await new Promise((resolve) => { setTimeout(resolve, 500); });
+  child.kill('SIGTERM');
+  await new Promise((resolve) => { child.on('exit', resolve); });
+  expect(fs.readFileSync(f.record, 'utf8')).toBe('forwarded');
   fs.rmSync(f.root, { recursive: true, force: true });
 });

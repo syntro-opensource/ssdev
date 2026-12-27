@@ -30,15 +30,21 @@ function assertSafeUrl(value) {
   if (url.search || url.hash) {
     throw new Error('SSDEV_APP_URL must not contain query or fragment components');
   }
-  let decodedPath;
-  try {
-    decodedPath = decodeURIComponent(url.pathname);
-  } catch (error) { // eslint-disable-line no-unused-vars
-    throw new Error('SSDEV_APP_URL path contains invalid percent-encoding');
-  }
-  if (/token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|signature|bearer|session|credential|auth|jwt|cookie|hmac|refresh/i.test(decodedPath)) {
-    throw new Error('SSDEV_APP_URL path must not contain credential-like components');
-  }
+  const decodeSegments = (p) => p.split('/').map((segment) => {
+    try {
+      return decodeURIComponent(segment);
+    } catch (error) { // eslint-disable-line no-unused-vars
+      throw new Error('SSDEV_APP_URL path contains invalid percent-encoding');
+    }
+  }).join('/');
+  // Check both the normalized pathname and the raw path: URL parsing drops
+  // dot segments, so a credential-like segment before `/../` would hide.
+  const rawPath = value.split(/[?#]/)[0].replace(/^[^/]*\/\//, '').split('/').slice(1).join('/');
+  [url.pathname, `/${rawPath}`].forEach((p) => {
+    if (/token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|signature|bearer|session|credential|auth|jwt|cookie|hmac|refresh/i.test(decodeSegments(p))) {
+      throw new Error('SSDEV_APP_URL path must not contain credential-like components');
+    }
+  });
 }
 
 function readEnv(env) {
@@ -190,7 +196,18 @@ function assertNotSymlink(file) {
   }
 }
 
+function assertExistingDirs(env) {
+  ['SSDEV_PROJECT_DIR', 'SSDEV_APP_DIR'].forEach((key) => {
+    try {
+      if (!fs.statSync(env[key]).isDirectory()) throw new Error('not a directory');
+    } catch (error) { // eslint-disable-line no-unused-vars
+      throw new Error(`${key} must be an existing directory`);
+    }
+  });
+}
+
 function writeContextFile(env) {
+  assertExistingDirs(env);
   const content = renderContext(env);
   const home = realPath(env.HOME);
   const dir = path.join(home, '.ssdev-context');
@@ -336,10 +353,10 @@ function exec(command, args, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: 'inherit', env });
     const forward = (sig) => { child.kill(sig); };
-    ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((sig) => process.on(sig, forward));
+    ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'].forEach((sig) => process.on(sig, forward));
     child.on('error', reject);
     child.on('exit', (status, signal) => {
-      ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((sig) => process.off(sig, forward));
+      ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'].forEach((sig) => process.off(sig, forward));
       resolve({ status, signal });
     });
   });
