@@ -44,6 +44,7 @@ printf 'PROJECT-APPEND-MARKER-214\n' > "$workdir/pi-proj/.pi/APPEND_SYSTEM.md"
 printf '{"provider":{"mock":{"npm":"@ai-sdk/openai-compatible","name":"Mock","options":{"baseURL":"http://host.docker.internal:8765/v1","apiKey":"mock"},"models":{"mock-model":{"name":"Mock Model"}}}}}' > "$workdir/oc-home/.config/opencode/opencode.json"
 
 run_pi() {
+  : > "$log"
   docker run --rm -v "$workdir/pi-proj:/workspace" -v "$workdir/pi-home:/home/agent" \
     -e SSDEV_MODE="$1" -e SSDEV_PROJECT_DIR="$2" -e SSDEV_APP_DIR="$3" \
     -e SSDEV_VENDOR_DIR="$3/vendor" -e SSDEV_BIN_DIR="$3/vendor/bin" -e SSDEV_APP_URL=http://host \
@@ -51,6 +52,7 @@ run_pi() {
 }
 
 run_opencode() {
+  : > "$log"
   docker run --rm -v "$workdir/oc-home:/home/agent" \
     -e SSDEV_MODE="$1" -e SSDEV_PROJECT_DIR="$2" -e SSDEV_APP_DIR="$3" \
     -e SSDEV_VENDOR_DIR="$3/vendor" -e SSDEV_BIN_DIR="$3/vendor/bin" -e SSDEV_APP_URL=http://host \

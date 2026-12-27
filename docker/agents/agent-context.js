@@ -13,8 +13,6 @@ function fail(message) {
   process.exit(1);
 }
 
-const SENSITIVE_KEY = /token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|_key$|^key$|signature|bearer|session|credential|auth|jwt|cookie|hmac|refresh/i;
-
 function assertSafeUrl(value) {
   let url;
   try {
@@ -29,16 +27,8 @@ function assertSafeUrl(value) {
   if (url.username || url.password) {
     throw new Error('SSDEV_APP_URL must not contain embedded credentials');
   }
-  const fragmentKeys = url.hash.replace(/^#/, '').split(/[?&]/).map((part) => {
-    try {
-      return decodeURIComponent(part.split('=')[0]);
-    } catch (error) { // eslint-disable-line no-unused-vars
-      return part.split('=')[0];
-    }
-  });
-  const keys = [...url.searchParams.keys(), ...fragmentKeys];
-  if (keys.some((key) => SENSITIVE_KEY.test(key))) {
-    throw new Error('SSDEV_APP_URL must not contain sensitive query or fragment parameters');
+  if (url.search || url.hash) {
+    throw new Error('SSDEV_APP_URL must not contain query or fragment components');
   }
 }
 
@@ -207,9 +197,11 @@ function writeContextFile(env) {
 
 function mergeOpenCodeConfig(env, contextFile) {
   const home = realPath(env.HOME);
-  const configBase = env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
-    ? realPath(env.XDG_CONFIG_HOME) : path.join(home, '.config');
-  const configDir = path.join(configBase, 'opencode');
+  const configDir = env.OPENCODE_CONFIG_DIR && path.isAbsolute(env.OPENCODE_CONFIG_DIR)
+    ? realPath(env.OPENCODE_CONFIG_DIR)
+    : path.join(env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
+      ? realPath(env.XDG_CONFIG_HOME) : path.join(home, '.config'), 'opencode');
+  const configBase = path.dirname(configDir);
   const configFile = path.join(configDir, 'opencode.json');
   assertNoSymlinkComponent(configDir, home);
   assertNoSymlinkComponent(configDir, configBase);
@@ -220,8 +212,8 @@ function mergeOpenCodeConfig(env, contextFile) {
   assertNoSymlinkComponent(configDir, configBase);
   assertOutsideEnvRoots(realPath(configDir), env);
   let config = {};
+  assertNotSymlink(configFile);
   if (fs.existsSync(configFile)) {
-    assertNotSymlink(configFile);
     try {
       config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
     } catch (error) { // eslint-disable-line no-unused-vars
@@ -249,28 +241,48 @@ function readJsonSafe(file) {
   }
 }
 
-// Pi's --append-system-prompt replaces discovery of .pi/APPEND_SYSTEM.md, so
-// for a trusted project the entrypoint merges that file into the flag input.
+// Pi's --append-system-prompt replaces discovery of APPEND_SYSTEM.md, so
+// the entrypoint merges Pi's selected file (trusted project file, else the
+// agent-dir fallback) into the flag input instead.
+function piAgentDir(env, args) {
+  const flagIndex = args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--'))
+    .lastIndexOf('--agent-dir');
+  if (flagIndex !== -1 && args[flagIndex + 1]) return args[flagIndex + 1];
+  return env.PI_CODING_AGENT_DIR || path.join(realPath(env.HOME), '.pi', 'agent');
+}
+
 function piProjectTrusted(env, args) {
-  if (args.includes('--approve')) return true;
-  const agentDir = env.PI_CODING_AGENT_DIR || path.join(realPath(env.HOME), '.pi', 'agent');
-  const settings = readJsonSafe(path.join(agentDir, 'settings.json'));
-  if (settings && settings.defaultProjectTrust === 'always') return true;
+  const head = args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--'));
+  let approved;
+  head.forEach((arg) => {
+    if (arg === '--approve') approved = true;
+    else if (arg === '--no-approve') approved = false;
+  });
+  if (approved !== undefined) return approved;
+  const agentDir = piAgentDir(env, args);
   const trust = readJsonSafe(path.join(agentDir, 'trust.json'));
-  if (!trust || typeof trust !== 'object') return false;
-  for (let dir = realPath(env.SSDEV_PROJECT_DIR); ; dir = path.dirname(dir)) {
-    if (trust[dir] === true) return true;
-    if (path.dirname(dir) === dir) return false;
+  if (trust && typeof trust === 'object') {
+    for (let dir = realPath(env.SSDEV_PROJECT_DIR); ; dir = path.dirname(dir)) {
+      if (typeof trust[dir] === 'boolean') return trust[dir];
+      if (path.dirname(dir) === dir) break;
+    }
   }
+  const settings = readJsonSafe(path.join(agentDir, 'settings.json'));
+  return Boolean(settings && settings.defaultProjectTrust === 'always');
 }
 
 function piFlagFile(env, args, dir, file) {
-  const projectAppend = path.join(env.SSDEV_PROJECT_DIR, '.pi', 'APPEND_SYSTEM.md');
-  if (!piProjectTrusted(env, args) || !fs.existsSync(projectAppend)) return file;
-  assertNotSymlink(projectAppend);
+  const candidates = [];
+  if (piProjectTrusted(env, args)) {
+    candidates.push(path.join(env.SSDEV_PROJECT_DIR, '.pi', 'APPEND_SYSTEM.md'));
+  }
+  candidates.push(path.join(piAgentDir(env, args), 'APPEND_SYSTEM.md'));
+  const selected = candidates.find((candidate) => fs.existsSync(candidate));
+  if (!selected) return file;
+  assertNotSymlink(selected);
   const merged = path.join(dir, 'context-merged.md');
   assertNotSymlink(merged);
-  fs.writeFileSync(merged, `${fs.readFileSync(projectAppend, 'utf8').trim()}\n\n${fs.readFileSync(file, 'utf8')}`);
+  fs.writeFileSync(merged, `${fs.readFileSync(selected, 'utf8').trim()}\n\n${fs.readFileSync(file, 'utf8')}`);
   return merged;
 }
 
@@ -304,7 +316,7 @@ function main() {
       if (env.COPILOT_HOME && !path.isAbsolute(env.COPILOT_HOME)) {
         fail('COPILOT_HOME must be an absolute path');
       }
-      const copilotDir = path.join(env.COPILOT_HOME || realPath(env.HOME), '.copilot');
+      const copilotDir = env.COPILOT_HOME ? realPath(env.COPILOT_HOME) : path.join(realPath(env.HOME), '.copilot');
       assertNoSymlinkComponent(copilotDir, path.parse(copilotDir).root);
       assertOutsideEnvRoots(copilotDir, env);
       fs.mkdirSync(copilotDir, { recursive: true });

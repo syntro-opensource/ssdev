@@ -416,11 +416,70 @@ test('copilot leaves COPILOT_CUSTOM_INSTRUCTIONS_DIRS untouched', () => {
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
+test('pi merges global APPEND_SYSTEM.md when no trusted project file', () => {
+  const f = setup();
+  const agentDir = path.join(f.home, '.pi', 'agent');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'APPEND_SYSTEM.md'), 'GLOBAL-APPEND-MARKER-214');
+  expect(runEntrypoint(f, 'pi', []).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).toContain('GLOBAL-APPEND-MARKER-214');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('pi --no-approve beats defaultProjectTrust always', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  const agentDir = path.join(f.home, '.pi', 'agent');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'settings.json'), JSON.stringify({ defaultProjectTrust: 'always' }));
+  expect(runEntrypoint(f, 'pi', ['--no-approve']).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).not.toContain('PROJECT-APPEND-MARKER-214');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('pi closest trust decision wins over parent', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  const agentDir = path.join(f.home, '.pi', 'agent');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'trust.json'), JSON.stringify({ [f.root]: true, [f.project]: false }));
+  expect(runEntrypoint(f, 'pi', []).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).not.toContain('PROJECT-APPEND-MARKER-214');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('dangling OpenCode config symlink is refused', () => {
+  const f = setup();
+  const configDir = path.join(f.home, '.config', 'opencode');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.symlinkSync(path.join(f.project, 'victim.json'), path.join(configDir, 'opencode.json'));
+  expect(runEntrypoint(f, 'opencode', []).status).not.toBe(0);
+  expect(fs.existsSync(path.join(f.project, 'victim.json'))).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('opencode honours OPENCODE_CONFIG_DIR', () => {
+  const f = setup();
+  const configDir = path.join(f.root, 'oc-config');
+  expect(runEntrypoint(f, 'opencode', [], { OPENCODE_CONFIG_DIR: configDir }).status).toBe(0);
+  const config = JSON.parse(fs.readFileSync(path.join(configDir, 'opencode.json'), 'utf8'));
+  expect(config.instructions).toEqual([path.join(f.home, '.ssdev-context', 'context.md')]);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
 test('copilot honours COPILOT_HOME', () => {
   const f = setup();
   const copilotHome = path.join(f.root, 'copilot-home');
   expect(runEntrypoint(f, 'copilot', [], { COPILOT_HOME: copilotHome }).status).toBe(0);
-  expect(fs.readFileSync(path.join(copilotHome, '.copilot', 'copilot-instructions.md'), 'utf8')).toContain('SSDEV_MODE=module');
+  expect(fs.readFileSync(path.join(copilotHome, 'copilot-instructions.md'), 'utf8')).toContain('SSDEV_MODE=module');
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
