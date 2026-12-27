@@ -30,6 +30,9 @@ function assertSafeUrl(value) {
   if (url.search || url.hash) {
     throw new Error('SSDEV_APP_URL must not contain query or fragment components');
   }
+  if (/token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|signature|bearer|session|credential|auth|jwt|cookie|hmac|refresh/i.test(url.pathname)) {
+    throw new Error('SSDEV_APP_URL path must not contain credential-like components');
+  }
 }
 
 function readEnv(env) {
@@ -185,9 +188,9 @@ function writeContextFile(env) {
   const home = realPath(env.HOME);
   const dir = path.join(home, '.ssdev-context');
   assertOutsideEnvRoots(dir, env);
-  assertNoSymlinkComponent(dir, home);
+  assertNoSymlinkComponent(dir, path.parse(dir).root);
   fs.mkdirSync(dir, { recursive: true });
-  assertNoSymlinkComponent(dir, home);
+  assertNoSymlinkComponent(dir, path.parse(dir).root);
   assertOutsideEnvRoots(realPath(dir), env);
   const file = path.join(dir, 'context.md');
   assertNotSymlink(file);
@@ -203,13 +206,11 @@ function mergeOpenCodeConfig(env, contextFile) {
       ? realPath(env.XDG_CONFIG_HOME) : path.join(home, '.config'), 'opencode');
   const configBase = path.dirname(configDir);
   const configFile = path.join(configDir, 'opencode.json');
-  assertNoSymlinkComponent(configDir, home);
-  assertNoSymlinkComponent(configDir, configBase);
+  assertNoSymlinkComponent(configDir, path.parse(configDir).root);
   assertNotSymlink(configBase);
   assertOutsideEnvRoots(configDir, env);
   fs.mkdirSync(configDir, { recursive: true });
-  assertNoSymlinkComponent(configDir, home);
-  assertNoSymlinkComponent(configDir, configBase);
+  assertNoSymlinkComponent(configDir, path.parse(configDir).root);
   assertOutsideEnvRoots(realPath(configDir), env);
   let config = {};
   assertNotSymlink(configFile);
@@ -282,7 +283,9 @@ function piFlagFile(env, args, dir, file) {
   assertNotSymlink(selected);
   const merged = path.join(dir, 'context-merged.md');
   assertNotSymlink(merged);
-  fs.writeFileSync(merged, `${fs.readFileSync(selected, 'utf8').trim()}\n\n${fs.readFileSync(file, 'utf8')}`);
+  const existing = fs.readFileSync(selected, 'utf8');
+  const separator = existing.endsWith('\n\n') ? '' : '\n\n';
+  fs.writeFileSync(merged, `${existing}${separator}${fs.readFileSync(file, 'utf8')}`);
   return merged;
 }
 
@@ -338,7 +341,8 @@ function main() {
         if (starts === 1) {
           fs.writeFileSync(instructionsFile, existing.replace(new RegExp(`${start}[\\s\\S]*?${end}\\n?`), () => block));
         } else {
-          fs.writeFileSync(instructionsFile, `${existing.replace(/\s+$/, '')}\n\n${block}`);
+          const separator = existing.endsWith('\n\n') ? '' : '\n\n';
+          fs.writeFileSync(instructionsFile, `${existing}${separator}${block}`);
         }
       } else {
         fs.writeFileSync(instructionsFile, block);

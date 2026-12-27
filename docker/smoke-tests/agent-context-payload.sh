@@ -16,7 +16,7 @@ http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
-    fs.appendFileSync(process.env.MOCK_LOG, `${req.method} ${req.url}\n${body}\n---\n`);
+    fs.appendFileSync(process.env.MOCK_LOG, `${req.method} ${req.url}\n${body}\n===REQ===\n`);
     if (req.url.includes('/models')) {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-model', object: 'model' }] }));
@@ -59,17 +59,22 @@ run_opencode() {
     ssdev-agent-opencode:test opencode run --model mock/mock-model 'say hi' >/dev/null 2>&1 || true
 }
 
+# Assert a marker appears exactly once in the first chat-completion request.
+first_request_has_once() {
+  awk 'BEGIN { RS = "===REQ===" } /\/chat\/completions/ && !/You name conversations/ && !done { print; done = 1 }' "$log" | grep -c "$1" | grep -qx 1
+}
+
 run_pi module /workspace /var/www/html
-grep -q 'PROJECT-APPEND-MARKER-214' "$log" || { echo 'Pi: project APPEND_SYSTEM.md missing from first payload'; exit 1; }
-grep -q 'SSDEV_MODE=module' "$log" || { echo 'Pi: module context missing from first payload'; exit 1; }
+first_request_has_once 'PROJECT-APPEND-MARKER-214' || { echo 'Pi: project APPEND_SYSTEM.md missing/duplicate in first payload'; exit 1; }
+first_request_has_once 'SSDEV_MODE=module' || { echo 'Pi: module context missing/duplicate in first payload'; exit 1; }
 
 run_pi project /var/www/html /var/www/html
-grep -q 'SSDEV_MODE=project' "$log" || { echo 'Pi: project context missing from first payload'; exit 1; }
+first_request_has_once 'SSDEV_MODE=project' || { echo 'Pi: project context missing/duplicate in first payload'; exit 1; }
 
 run_opencode module /workspace /var/www/html
-grep -q 'SSDEV_MODE=module' "$log" || { echo 'OpenCode: module context missing from first payload'; exit 1; }
+first_request_has_once 'SSDEV_MODE=module' || { echo 'OpenCode: module context missing/duplicate in first payload'; exit 1; }
 
 run_opencode project /var/www/html /var/www/html
-grep -q 'SSDEV_MODE=project' "$log" || { echo 'OpenCode: project context missing from first payload'; exit 1; }
+first_request_has_once 'SSDEV_MODE=project' || { echo 'OpenCode: project context missing/duplicate in first payload'; exit 1; }
 
 echo 'agent-context first-payload checks passed'

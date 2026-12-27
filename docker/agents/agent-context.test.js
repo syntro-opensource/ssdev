@@ -475,6 +475,34 @@ test('opencode honours OPENCODE_CONFIG_DIR', () => {
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
+test('nested OPENCODE_CONFIG_DIR alias into the project is refused before mkdir', () => {
+  const f = setup();
+  const alias = path.join(f.root, 'alias');
+  fs.symlinkSync(f.project, alias);
+  expect(runEntrypoint(f, 'opencode', [], { OPENCODE_CONFIG_DIR: path.join(alias, 'sub', 'opencode') }).status).not.toBe(0);
+  expect(fs.existsSync(path.join(f.project, 'sub'))).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('path tokens in SSDEV_APP_URL are rejected', () => {
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/access_token=synthetic-secret' }))).toThrow();
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/base' }))).not.toThrow();
+});
+
+test('pi merge preserves existing file whitespace', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), '  indented\nline  \n');
+  const agentDir = path.join(f.home, '.pi', 'agent');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'settings.json'), JSON.stringify({ defaultProjectTrust: 'always' }));
+  expect(runEntrypoint(f, 'pi', []).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).toContain('  indented\nline  \n');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
 test('copilot honours COPILOT_HOME', () => {
   const f = setup();
   const copilotHome = path.join(f.root, 'copilot-home');
