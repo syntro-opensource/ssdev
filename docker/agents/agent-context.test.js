@@ -399,6 +399,23 @@ test('copilot malformed markers fail before exec', () => {
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
+test('copilot refresh survives $ patterns in values', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'copilot', [], { SSDEV_APP_URL: 'http://host/$&' }).status).toBe(0);
+  expect(runEntrypoint(f, 'copilot', [], { SSDEV_APP_URL: 'http://host/$&' }).status).toBe(0);
+  const content = fs.readFileSync(path.join(f.home, '.copilot', 'copilot-instructions.md'), 'utf8');
+  expect(content.match(/# ssdev Development Environment/g)).toHaveLength(1);
+  expect(content).toContain('SSDEV_APP_URL=http://host/$&');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('copilot leaves COPILOT_CUSTOM_INSTRUCTIONS_DIRS untouched', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'copilot', [], { COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/user/instructions' }).status).toBe(0);
+  expect(recordOf(f).dirs).toBe('/user/instructions');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
 test('copilot honours COPILOT_HOME', () => {
   const f = setup();
   const copilotHome = path.join(f.root, 'copilot-home');

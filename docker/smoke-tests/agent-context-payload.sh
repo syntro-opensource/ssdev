@@ -43,22 +43,31 @@ printf '{"defaultProjectTrust":"always"}' > "$workdir/pi-home/.pi/agent/settings
 printf 'PROJECT-APPEND-MARKER-214\n' > "$workdir/pi-proj/.pi/APPEND_SYSTEM.md"
 printf '{"provider":{"mock":{"npm":"@ai-sdk/openai-compatible","name":"Mock","options":{"baseURL":"http://host.docker.internal:8765/v1","apiKey":"mock"},"models":{"mock-model":{"name":"Mock Model"}}}}}' > "$workdir/oc-home/.config/opencode/opencode.json"
 
-ssdev_env=(
-  -e SSDEV_MODE=module
-  -e SSDEV_PROJECT_DIR=/workspace
-  -e SSDEV_APP_DIR=/var/www/html
-  -e SSDEV_VENDOR_DIR=/var/www/html/vendor
-  -e SSDEV_BIN_DIR=/var/www/html/vendor/bin
-  -e SSDEV_APP_URL=http://host
-)
+run_pi() {
+  docker run --rm -v "$workdir/pi-proj:/workspace" -v "$workdir/pi-home:/home/agent" \
+    -e SSDEV_MODE="$1" -e SSDEV_PROJECT_DIR="$2" -e SSDEV_APP_DIR="$3" \
+    -e SSDEV_VENDOR_DIR="$3/vendor" -e SSDEV_BIN_DIR="$3/vendor/bin" -e SSDEV_APP_URL=http://host \
+    ssdev-agent-pi:test pi -p --model mock/mock-model 'say hi' >/dev/null 2>&1 || true
+}
 
-docker run --rm -v "$workdir/pi-proj:/workspace" -v "$workdir/pi-home:/home/agent" "${ssdev_env[@]}" \
-  ssdev-agent-pi:test pi -p --model mock/mock-model 'say hi' >/dev/null 2>&1 || true
+run_opencode() {
+  docker run --rm -v "$workdir/oc-home:/home/agent" \
+    -e SSDEV_MODE="$1" -e SSDEV_PROJECT_DIR="$2" -e SSDEV_APP_DIR="$3" \
+    -e SSDEV_VENDOR_DIR="$3/vendor" -e SSDEV_BIN_DIR="$3/vendor/bin" -e SSDEV_APP_URL=http://host \
+    ssdev-agent-opencode:test opencode run --model mock/mock-model 'say hi' >/dev/null 2>&1 || true
+}
+
+run_pi module /workspace /var/www/html
 grep -q 'PROJECT-APPEND-MARKER-214' "$log" || { echo 'Pi: project APPEND_SYSTEM.md missing from first payload'; exit 1; }
-grep -q 'ssdev Development Environment' "$log" || { echo 'Pi: ssdev context missing from first payload'; exit 1; }
+grep -q 'SSDEV_MODE=module' "$log" || { echo 'Pi: module context missing from first payload'; exit 1; }
 
-docker run --rm -v "$workdir/oc-home:/home/agent" "${ssdev_env[@]}" \
-  ssdev-agent-opencode:test opencode run --model mock/mock-model 'say hi' >/dev/null 2>&1 || true
-grep -q 'ssdev Development Environment' "$log" || { echo 'OpenCode: ssdev context missing from first payload'; exit 1; }
+run_pi project /var/www/html /var/www/html
+grep -q 'SSDEV_MODE=project' "$log" || { echo 'Pi: project context missing from first payload'; exit 1; }
+
+run_opencode module /workspace /var/www/html
+grep -q 'SSDEV_MODE=module' "$log" || { echo 'OpenCode: module context missing from first payload'; exit 1; }
+
+run_opencode project /var/www/html /var/www/html
+grep -q 'SSDEV_MODE=project' "$log" || { echo 'OpenCode: project context missing from first payload'; exit 1; }
 
 echo 'agent-context first-payload checks passed'

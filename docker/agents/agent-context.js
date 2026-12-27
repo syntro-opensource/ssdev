@@ -324,7 +324,7 @@ function main() {
           fail('existing copilot-instructions.md has malformed ssdev context markers');
         }
         if (starts === 1) {
-          fs.writeFileSync(instructionsFile, existing.replace(new RegExp(`${start}[\\s\\S]*?${end}\\n?`), block));
+          fs.writeFileSync(instructionsFile, existing.replace(new RegExp(`${start}[\\s\\S]*?${end}\\n?`), () => block));
         } else {
           fs.writeFileSync(instructionsFile, `${existing.replace(/\s+$/, '')}\n\n${block}`);
         }
