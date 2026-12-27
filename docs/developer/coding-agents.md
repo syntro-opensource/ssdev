@@ -105,7 +105,7 @@ project and user instructions are preserved:
 | Agent | Mechanism |
 | --- | --- |
 | Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; for a trusted project with `.pi/APPEND_SYSTEM.md`, that file's contents are merged into the flag input, since the flag otherwise replaces Pi's discovery of it) |
-| GitHub Copilot CLI | `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` extended with the context directory containing `AGENTS.md` (existing entries preserved) |
+| GitHub Copilot CLI | `~/.copilot/copilot-instructions.md` (or `$COPILOT_HOME/.copilot/`), appended once when a user file already exists |
 | OpenCode | `instructions` entry in `opencode.json` under `$XDG_CONFIG_HOME` (when absolute) or `$HOME/.config` (existing keys and entries preserved, added once) |
 
 No ssdev skills are bundled and no skill contents are injected. User
@@ -250,7 +250,8 @@ Mount the project into `/workspace` and pass credentials through the
 environment:
 
 The agent entrypoint requires the `SSDEV_*` environment variables (as set by
-`ssdev agent`); pass them for direct runs, e.g. project mode:
+`ssdev agent`); pass them for direct runs, and pass the agent name explicitly
+(e.g. `pi`, not just flags) so the entrypoint can inject the context, e.g. project mode:
 
 ```sh
 docker run --rm -it \

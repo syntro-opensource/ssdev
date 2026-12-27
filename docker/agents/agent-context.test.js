@@ -63,6 +63,8 @@ test.each([
   'http://host/?signature=synthetic-secret',
   'http://host/?bearer=synthetic-secret',
   'http://host/?pwd=synthetic-secret',
+  'http://host/?jwt=synthetic-secret',
+  'http://host/?cookie=synthetic-secret',
   'http:///?foo=bar',
   'ftp://host',
   'not a URL',
@@ -133,16 +135,24 @@ test('pi receives --append-system-prompt exactly once, user args preserved', () 
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
-test('copilot preserves existing custom instruction dirs and adds ssdev dir once', () => {
+test('copilot writes user-level copilot-instructions.md, preserving existing content once', () => {
   const f = setup();
-  const result = runEntrypoint(f, 'copilot', ['--prompt', 'hi'], {
-    COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/user/instructions',
-  });
-  expect(result.status).toBe(0);
-  const rec = recordOf(f);
-  const expectedDir = path.join(f.home, '.ssdev-context');
-  expect(rec.dirs.split(',')).toEqual(['/user/instructions', expectedDir]);
-  expect(fs.readFileSync(path.join(expectedDir, 'AGENTS.md'), 'utf8')).toContain('SSDEV_MODE=module');
+  const copilotDir = path.join(f.home, '.copilot');
+  fs.mkdirSync(copilotDir, { recursive: true });
+  fs.writeFileSync(path.join(copilotDir, 'copilot-instructions.md'), '# User instructions\n');
+  expect(runEntrypoint(f, 'copilot', []).status).toBe(0);
+  expect(runEntrypoint(f, 'copilot', []).status).toBe(0);
+  const content = fs.readFileSync(path.join(copilotDir, 'copilot-instructions.md'), 'utf8');
+  expect(content).toContain('# User instructions');
+  expect(content.match(/# ssdev Development Environment/g)).toHaveLength(1);
+  expect(content).toContain('SSDEV_MODE=module');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('copilot creates copilot-instructions.md when absent', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'copilot', []).status).toBe(0);
+  expect(fs.readFileSync(path.join(f.home, '.copilot', 'copilot-instructions.md'), 'utf8')).toContain('SSDEV_MODE=module');
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
@@ -337,13 +347,11 @@ test('untrusted project APPEND_SYSTEM.md is not merged', () => {
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
-test('copilot normalizes trailing slashes and duplicates', () => {
+test('copilot honours COPILOT_HOME', () => {
   const f = setup();
-  const result = runEntrypoint(f, 'copilot', [], {
-    COPILOT_CUSTOM_INSTRUCTIONS_DIRS: '/user/instructions/,/user/instructions',
-  });
-  expect(result.status).toBe(0);
-  expect(recordOf(f).dirs.split(',')).toEqual(['/user/instructions', path.join(f.home, '.ssdev-context')]);
+  const copilotHome = path.join(f.root, 'copilot-home');
+  expect(runEntrypoint(f, 'copilot', [], { COPILOT_HOME: copilotHome }).status).toBe(0);
+  expect(fs.readFileSync(path.join(copilotHome, '.copilot', 'copilot-instructions.md'), 'utf8')).toContain('SSDEV_MODE=module');
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
@@ -400,7 +408,7 @@ test.each(['copilot', 'opencode'])('%s project mode delivers exactly once', (age
   const f = setup();
   expect(runEntrypoint(f, agent, [], projectOverrides(f)).status).toBe(0);
   if (agent === 'copilot') {
-    expect(recordOf(f).dirs.split(',')).toEqual([path.join(f.home, '.ssdev-context')]);
+    expect(fs.readFileSync(path.join(f.home, '.copilot', 'copilot-instructions.md'), 'utf8')).toContain('SSDEV_MODE=project');
   } else {
     const config = JSON.parse(fs.readFileSync(path.join(f.home, '.config', 'opencode', 'opencode.json'), 'utf8'));
     expect(config.instructions).toEqual([path.join(f.home, '.ssdev-context', 'context.md')]);

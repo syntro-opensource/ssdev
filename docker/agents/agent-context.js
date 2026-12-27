@@ -13,7 +13,7 @@ function fail(message) {
   process.exit(1);
 }
 
-const SENSITIVE_KEY = /token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|_key$|^key$|signature|bearer|session|credential|auth/i;
+const SENSITIVE_KEY = /token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|_key$|^key$|signature|bearer|session|credential|auth|jwt|cookie|hmac|refresh/i;
 
 function assertSafeUrl(value) {
   let url;
@@ -274,10 +274,6 @@ function exitWith(result) {
   process.exit(result.status === null ? 1 : result.status);
 }
 
-function normalizeDir(d) {
-  return d.length > 1 ? d.replace(/\/+$/, '') : d;
-}
-
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!command) fail('no agent command given');
@@ -295,17 +291,21 @@ function main() {
     if (agent === 'pi') {
       execArgs = ['--append-system-prompt', piFlagFile(process.env, args, dir, file), ...args];
     } else if (agent === 'copilot') {
-      const agentsFile = path.join(dir, 'AGENTS.md');
-      assertNotSymlink(agentsFile);
-      fs.writeFileSync(agentsFile, fs.readFileSync(file, 'utf8'));
-      const seen = new Set();
-      const dirs = (env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS || '').split(',').map((d) => normalizeDir(d.trim())).filter((d) => {
-        if (!d || seen.has(d)) return false;
-        seen.add(d);
-        return true;
-      });
-      if (!dirs.includes(normalizeDir(dir))) dirs.push(dir);
-      env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS = dirs.join(',');
+      // COPILOT_CUSTOM_INSTRUCTIONS_DIRS files are only referenced, not
+      // injected, in unattended runs; the user-level file is injected.
+      const copilotDir = path.join(env.COPILOT_HOME || realPath(env.HOME), '.copilot');
+      fs.mkdirSync(copilotDir, { recursive: true });
+      const instructionsFile = path.join(copilotDir, 'copilot-instructions.md');
+      assertNotSymlink(instructionsFile);
+      const content = fs.readFileSync(file, 'utf8');
+      if (fs.existsSync(instructionsFile)) {
+        const existing = fs.readFileSync(instructionsFile, 'utf8');
+        if (!existing.includes('# ssdev Development Environment')) {
+          fs.writeFileSync(instructionsFile, `${existing.replace(/\s+$/, '')}\n\n${content}`);
+        }
+      } else {
+        fs.writeFileSync(instructionsFile, content);
+      }
     } else if (agent === 'opencode') {
       mergeOpenCodeConfig(process.env, file);
     }
