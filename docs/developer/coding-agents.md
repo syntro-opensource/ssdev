@@ -107,7 +107,7 @@ project and user instructions are preserved:
 
 | Agent | Mechanism |
 | --- | --- |
-| Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; for a trusted project with `.pi/APPEND_SYSTEM.md`, that file's contents are merged into the flag input, since the flag otherwise replaces Pi's discovery of it) |
+| Pi | `--append-system-prompt $HOME/.ssdev-context/context.md` (additive; for a trusted project with `.pi/APPEND_SYSTEM.md`, that file's contents are merged into the flag input, since the flag otherwise replaces Pi's discovery of it). Trust must be established by the user before the first run: pass `--approve`, record the project in `~/.pi/agent/trust.json`, or set `defaultProjectTrust: "always"`. With Pi's default `ask` policy and no stored decision, the project file is not injected on the first run (the entrypoint treats unresolved trust as untrusted); it is merged from the next run on once approval is stored |
 | GitHub Copilot CLI | `$COPILOT_HOME/copilot-instructions.md` (or `~/.copilot/`), managed block refreshed on each run, existing user content preserved |
 | OpenCode | `instructions` entry in `opencode.json` under `$XDG_CONFIG_HOME` (when absolute) or `$HOME/.config` (existing keys and entries preserved, added once) |
 
