@@ -347,6 +347,36 @@ test('untrusted project APPEND_SYSTEM.md is not merged', () => {
   fs.rmSync(f.root, { recursive: true, force: true });
 });
 
+test('copilot block refreshes when SSDEV values change', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'copilot', []).status).toBe(0);
+  expect(runEntrypoint(f, 'copilot', [], { SSDEV_APP_URL: 'http://host:9999' }).status).toBe(0);
+  const content = fs.readFileSync(path.join(f.home, '.copilot', 'copilot-instructions.md'), 'utf8');
+  expect(content.match(/# ssdev Development Environment/g)).toHaveLength(1);
+  expect(content).toContain('SSDEV_APP_URL=http://host:9999');
+  expect(content).not.toContain('SSDEV_APP_URL=http://host\n');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('copilot refuses COPILOT_HOME inside the project and symlinked .copilot', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'copilot', [], { COPILOT_HOME: f.project }).status).not.toBe(0);
+  expect(fs.existsSync(path.join(f.project, '.copilot'))).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+
+  const g = setup();
+  const target = path.join(g.project, 'config-target');
+  fs.mkdirSync(target, { recursive: true });
+  fs.symlinkSync(target, path.join(g.home, '.copilot'));
+  expect(runEntrypoint(g, 'copilot', []).status).not.toBe(0);
+  expect(fs.existsSync(path.join(target, 'copilot-instructions.md'))).toBe(false);
+  fs.rmSync(g.root, { recursive: true, force: true });
+});
+
+test('encoded fragment token is rejected', () => {
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/#%74oken=synthetic-secret' }))).toThrow();
+});
+
 test('copilot honours COPILOT_HOME', () => {
   const f = setup();
   const copilotHome = path.join(f.root, 'copilot-home');

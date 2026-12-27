@@ -29,7 +29,14 @@ function assertSafeUrl(value) {
   if (url.username || url.password) {
     throw new Error('SSDEV_APP_URL must not contain embedded credentials');
   }
-  const keys = [...url.searchParams.keys(), ...url.hash.replace(/^#/, '').split(/[?&]/).map((part) => part.split('=')[0])];
+  const fragmentKeys = url.hash.replace(/^#/, '').split(/[?&]/).map((part) => {
+    try {
+      return decodeURIComponent(part.split('=')[0]);
+    } catch (error) { // eslint-disable-line no-unused-vars
+      return part.split('=')[0];
+    }
+  });
+  const keys = [...url.searchParams.keys(), ...fragmentKeys];
   if (keys.some((key) => SENSITIVE_KEY.test(key))) {
     throw new Error('SSDEV_APP_URL must not contain sensitive query or fragment parameters');
   }
@@ -78,7 +85,8 @@ function renderContext(env) {
       '',
       'Use the project\'s scripts and check tool availability first. Examples when installed include',
       '`command -v phpunit`, `phpunit`, `phpstan analyse`, `phpcs` and `npm run build`.',
-      'Use `"$SSDEV_BIN_DIR/phpunit"` to select the application binary explicitly.',
+      'Use `"$SSDEV_BIN_DIR/phpunit"` to select the application binary explicitly, or',
+      '`"$SSDEV_BIN_DIR/<tool>"` for any other application binary.',
       'Do not install missing dependencies automatically.',
       '',
       'Direct commands use the current directory. The internal proxy runs locally in "$SSDEV_APP_DIR"',
@@ -293,18 +301,29 @@ function main() {
     } else if (agent === 'copilot') {
       // COPILOT_CUSTOM_INSTRUCTIONS_DIRS files are only referenced, not
       // injected, in unattended runs; the user-level file is injected.
+      if (env.COPILOT_HOME && !path.isAbsolute(env.COPILOT_HOME)) {
+        fail('COPILOT_HOME must be an absolute path');
+      }
       const copilotDir = path.join(env.COPILOT_HOME || realPath(env.HOME), '.copilot');
+      assertNoSymlinkComponent(copilotDir, path.parse(copilotDir).root);
+      assertOutsideEnvRoots(copilotDir, env);
       fs.mkdirSync(copilotDir, { recursive: true });
+      assertNoSymlinkComponent(copilotDir, path.parse(copilotDir).root);
+      assertOutsideEnvRoots(realPath(copilotDir), env);
       const instructionsFile = path.join(copilotDir, 'copilot-instructions.md');
       assertNotSymlink(instructionsFile);
-      const content = fs.readFileSync(file, 'utf8');
+      const start = '<!-- ssdev-context:start -->';
+      const end = '<!-- ssdev-context:end -->';
+      const block = `${start}\n${fs.readFileSync(file, 'utf8')}${end}\n`;
       if (fs.existsSync(instructionsFile)) {
         const existing = fs.readFileSync(instructionsFile, 'utf8');
-        if (!existing.includes('# ssdev Development Environment')) {
-          fs.writeFileSync(instructionsFile, `${existing.replace(/\s+$/, '')}\n\n${content}`);
+        if (existing.includes(start) && existing.includes(end)) {
+          fs.writeFileSync(instructionsFile, existing.replace(new RegExp(`${start}[\\s\\S]*?${end}\\n?`), block));
+        } else if (!existing.includes('# ssdev Development Environment')) {
+          fs.writeFileSync(instructionsFile, `${existing.replace(/\s+$/, '')}\n\n${block}`);
         }
       } else {
-        fs.writeFileSync(instructionsFile, content);
+        fs.writeFileSync(instructionsFile, block);
       }
     } else if (agent === 'opencode') {
       mergeOpenCodeConfig(process.env, file);

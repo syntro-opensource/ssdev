@@ -55,7 +55,7 @@ Each agent image sets `ENTRYPOINT ["node", "/opt/ssdev/agent-context.js"]`
 (the script is copied into the base image). The entrypoint renders the
 mode-specific environment context from the runtime `SSDEV_*` variables into
 `$HOME/.ssdev-context/` and injects it additively (Pi
-`--append-system-prompt`, Copilot `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`,
+`--append-system-prompt`, Copilot user-level `copilot-instructions.md`,
 OpenCode config `instructions`), failing before exec on invalid or unsafe
 configuration. See `docs/developer/coding-agents.md` for the user-facing
 description and `docker/agents/agent-context.test.js` for stub-CLI tests.
