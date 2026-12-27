@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 
 const AGENTS = new Set(['pi', 'copilot', 'opencode']);
 const REQUIRED = [
@@ -30,7 +30,13 @@ function assertSafeUrl(value) {
   if (url.search || url.hash) {
     throw new Error('SSDEV_APP_URL must not contain query or fragment components');
   }
-  if (/token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|signature|bearer|session|credential|auth|jwt|cookie|hmac|refresh/i.test(url.pathname)) {
+  let decodedPath;
+  try {
+    decodedPath = decodeURIComponent(url.pathname);
+  } catch (error) { // eslint-disable-line no-unused-vars
+    throw new Error('SSDEV_APP_URL path contains invalid percent-encoding');
+  }
+  if (/token|secret|password|passwd|pwd|pass|api[-_]?key|access[-_]?key|private[-_]?key|signature|bearer|session|credential|auth|jwt|cookie|hmac|refresh/i.test(decodedPath)) {
     throw new Error('SSDEV_APP_URL path must not contain credential-like components');
   }
 }
@@ -150,7 +156,8 @@ function realPath(p) {
 }
 
 function isInside(child, parent) {
-  return child === parent || child.startsWith(`${parent}${path.sep}`);
+  const rel = path.relative(parent, child);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 function assertOutsideEnvRoots(dir, env) {
@@ -200,10 +207,15 @@ function writeContextFile(env) {
 
 function mergeOpenCodeConfig(env, contextFile) {
   const home = realPath(env.HOME);
-  const configDir = env.OPENCODE_CONFIG_DIR && path.isAbsolute(env.OPENCODE_CONFIG_DIR)
+  if (env.OPENCODE_CONFIG_DIR && !path.isAbsolute(env.OPENCODE_CONFIG_DIR)) {
+    throw new Error('OPENCODE_CONFIG_DIR must be an absolute path');
+  }
+  if (env.XDG_CONFIG_HOME && !path.isAbsolute(env.XDG_CONFIG_HOME)) {
+    throw new Error('XDG_CONFIG_HOME must be an absolute path');
+  }
+  const configDir = env.OPENCODE_CONFIG_DIR
     ? realPath(env.OPENCODE_CONFIG_DIR)
-    : path.join(env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME)
-      ? realPath(env.XDG_CONFIG_HOME) : path.join(home, '.config'), 'opencode');
+    : path.join(env.XDG_CONFIG_HOME ? realPath(env.XDG_CONFIG_HOME) : path.join(home, '.config'), 'opencode');
   const configBase = path.dirname(configDir);
   const configFile = path.join(configDir, 'opencode.json');
   assertNoSymlinkComponent(configDir, path.parse(configDir).root);
@@ -245,20 +257,43 @@ function readJsonSafe(file) {
 // Pi's --append-system-prompt replaces discovery of APPEND_SYSTEM.md, so
 // the entrypoint merges Pi's selected file (trusted project file, else the
 // agent-dir fallback) into the flag input instead.
+// Pi options that consume the following argument as a value. Scanning must
+// skip those values, else e.g. `--append-system-prompt --approve` would be
+// misread as a trust approval. `--flag=value` forms never consume a value.
+const PI_VALUE_FLAGS = new Set([
+  '--provider', '--model', '--api-key', '--system-prompt', '--append-system-prompt',
+  '--mode', '--session', '--session-id', '--fork', '--session-dir', '--agent-dir',
+  '--name', '-n', '--models', '--tools', '-t', '--exclude-tools', '-xt',
+  '--thinking', '--extension', '-e', '--skill', '--prompt-template', '--theme',
+  '--use-theme', '--tui-mode', '--export',
+]);
+
+function parsePiHead(args) {
+  const head = args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--'));
+  let approved;
+  let agentDir;
+  for (let i = 0; i < head.length; i += 1) {
+    const arg = head[i];
+    const eq = arg.indexOf('=');
+    const flag = eq !== -1 && arg.startsWith('--') ? arg.slice(0, eq) : arg;
+    if (flag === '--approve' || flag === '-a') approved = true;
+    else if (flag === '--no-approve' || flag === '-na') approved = false;
+    else if (flag === '--agent-dir') {
+      agentDir = eq !== -1 ? arg.slice(eq + 1) : head[i + 1];
+      if (eq === -1) i += 1;
+    } else if (PI_VALUE_FLAGS.has(flag) && eq === -1) {
+      i += 1; // skip the option's value
+    }
+  }
+  return { approved, agentDir };
+}
+
 function piAgentDir(env, args) {
-  const flagIndex = args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--'))
-    .lastIndexOf('--agent-dir');
-  if (flagIndex !== -1 && args[flagIndex + 1]) return args[flagIndex + 1];
-  return env.PI_CODING_AGENT_DIR || path.join(realPath(env.HOME), '.pi', 'agent');
+  return parsePiHead(args).agentDir || env.PI_CODING_AGENT_DIR || path.join(realPath(env.HOME), '.pi', 'agent');
 }
 
 function piProjectTrusted(env, args) {
-  const head = args.slice(0, args.indexOf('--') === -1 ? undefined : args.indexOf('--'));
-  let approved;
-  head.forEach((arg) => {
-    if (arg === '--approve') approved = true;
-    else if (arg === '--no-approve') approved = false;
-  });
+  const { approved } = parsePiHead(args);
   if (approved !== undefined) return approved;
   const agentDir = piAgentDir(env, args);
   const trust = readJsonSafe(path.join(agentDir, 'trust.json'));
@@ -297,15 +332,31 @@ function exitWith(result) {
   process.exit(result.status === null ? 1 : result.status);
 }
 
-function main() {
+function exec(command, args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: 'inherit', env });
+    const forward = (sig) => { child.kill(sig); };
+    ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((sig) => process.on(sig, forward));
+    child.on('error', reject);
+    child.on('exit', (status, signal) => {
+      ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((sig) => process.off(sig, forward));
+      resolve({ status, signal });
+    });
+  });
+}
+
+async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!command) fail('no agent command given');
   const agent = path.basename(command);
   if (!AGENTS.has(agent)) {
     // Not an agent CLI (e.g. debugging shell): run unchanged.
-    const result = spawnSync(command, args, { stdio: 'inherit' });
-    if (result.error) fail(result.error.message);
-    exitWith(result);
+    try {
+      exitWith(await exec(command, args, process.env));
+    } catch (error) {
+      fail(error.message);
+    }
+    return;
   }
   try {
     const { dir, file } = writeContextFile(process.env);
@@ -350,9 +401,7 @@ function main() {
     } else if (agent === 'opencode') {
       mergeOpenCodeConfig(process.env, file);
     }
-    const result = spawnSync(command, execArgs, { stdio: 'inherit', env });
-    if (result.error) fail(result.error.message);
-    exitWith(result);
+    exitWith(await exec(command, execArgs, env));
   } catch (error) {
     fail(error.message);
   }

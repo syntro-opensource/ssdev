@@ -61,7 +61,7 @@ run_opencode() {
 
 # Assert a marker appears exactly once in the first chat-completion request.
 first_request_has_once() {
-  awk 'BEGIN { RS = "===REQ===" } /\/chat\/completions/ && !/You name conversations/ && !done { print; done = 1 }' "$log" | grep -c "$1" | grep -qx 1
+  [ "$(awk 'BEGIN { RS = "===REQ===" } /\/chat\/completions/ && !/You name conversations/ && !done { print; done = 1 }' "$log" | grep -oF "$1" | wc -l)" -eq 1 ]
 }
 
 run_pi module /workspace /var/www/html

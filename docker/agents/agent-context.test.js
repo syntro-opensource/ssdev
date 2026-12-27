@@ -600,3 +600,58 @@ test('agent signal is re-raised by the entrypoint', () => {
   expect(result.signal).toBe('SIGTERM');
   fs.rmSync(f.root, { recursive: true, force: true });
 });
+
+test('pi --append-system-prompt value is not read as --approve', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  expect(runEntrypoint(f, 'pi', ['--append-system-prompt', '--approve']).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).not.toContain('PROJECT-APPEND-MARKER-214');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('pi -na alias beats defaultProjectTrust always', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  const agentDir = path.join(f.home, '.pi', 'agent');
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(path.join(agentDir, 'settings.json'), JSON.stringify({ defaultProjectTrust: 'always' }));
+  expect(runEntrypoint(f, 'pi', ['-na']).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).not.toContain('PROJECT-APPEND-MARKER-214');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('pi -a alias merges trusted project append file', () => {
+  const f = setup();
+  fs.mkdirSync(path.join(f.project, '.pi'), { recursive: true });
+  fs.writeFileSync(path.join(f.project, '.pi', 'APPEND_SYSTEM.md'), 'PROJECT-APPEND-MARKER-214');
+  expect(runEntrypoint(f, 'pi', ['-a']).status).toBe(0);
+  const rec = recordOf(f);
+  const flagFile = rec.argv[rec.argv.indexOf('--append-system-prompt') + 1];
+  expect(fs.readFileSync(flagFile, 'utf8')).toContain('PROJECT-APPEND-MARKER-214');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('percent-encoded credential-like URL path is rejected', () => {
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/%74oken=synthetic-secret' }))).toThrow();
+  expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/%zz' }))).toThrow();
+});
+
+test('root project dir contains home context dir and is refused', () => {
+  const f = setup();
+  const result = runEntrypoint(f, 'pi', [], { SSDEV_PROJECT_DIR: path.parse(f.home).root });
+  expect(result.status).not.toBe(0);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('relative OPENCODE_CONFIG_DIR is refused before exec', () => {
+  const f = setup();
+  expect(runEntrypoint(f, 'opencode', [], { OPENCODE_CONFIG_DIR: 'relative/opencode' }).status).not.toBe(0);
+  expect(fs.existsSync(f.record)).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
