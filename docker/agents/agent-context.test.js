@@ -377,6 +377,28 @@ test('encoded fragment token is rejected', () => {
   expect(() => renderContext(envFor('project', { SSDEV_APP_URL: 'http://host/#%74oken=synthetic-secret' }))).toThrow();
 });
 
+test('copilot header-only legacy file still gets a managed block', () => {
+  const f = setup();
+  const copilotDir = path.join(f.home, '.copilot');
+  fs.mkdirSync(copilotDir, { recursive: true });
+  fs.writeFileSync(path.join(copilotDir, 'copilot-instructions.md'), '# ssdev Development Environment\n\nstale\n');
+  expect(runEntrypoint(f, 'copilot', []).status).toBe(0);
+  const content = fs.readFileSync(path.join(copilotDir, 'copilot-instructions.md'), 'utf8');
+  expect(content).toContain('<!-- ssdev-context:start -->');
+  expect(content).toContain('SSDEV_MODE=module');
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
+test('copilot malformed markers fail before exec', () => {
+  const f = setup();
+  const copilotDir = path.join(f.home, '.copilot');
+  fs.mkdirSync(copilotDir, { recursive: true });
+  fs.writeFileSync(path.join(copilotDir, 'copilot-instructions.md'), '<!-- ssdev-context:end -->\n<!-- ssdev-context:start -->\n');
+  expect(runEntrypoint(f, 'copilot', []).status).not.toBe(0);
+  expect(fs.existsSync(f.record)).toBe(false);
+  fs.rmSync(f.root, { recursive: true, force: true });
+});
+
 test('copilot honours COPILOT_HOME', () => {
   const f = setup();
   const copilotHome = path.join(f.root, 'copilot-home');

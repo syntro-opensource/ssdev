@@ -317,9 +317,15 @@ function main() {
       const block = `${start}\n${fs.readFileSync(file, 'utf8')}${end}\n`;
       if (fs.existsSync(instructionsFile)) {
         const existing = fs.readFileSync(instructionsFile, 'utf8');
-        if (existing.includes(start) && existing.includes(end)) {
+        const starts = existing.split(start).length - 1;
+        const ends = existing.split(end).length - 1;
+        const reversed = starts === 1 && existing.indexOf(start) > existing.indexOf(end);
+        if (starts !== ends || starts > 1 || reversed) {
+          fail('existing copilot-instructions.md has malformed ssdev context markers');
+        }
+        if (starts === 1) {
           fs.writeFileSync(instructionsFile, existing.replace(new RegExp(`${start}[\\s\\S]*?${end}\\n?`), block));
-        } else if (!existing.includes('# ssdev Development Environment')) {
+        } else {
           fs.writeFileSync(instructionsFile, `${existing.replace(/\s+$/, '')}\n\n${block}`);
         }
       } else {
