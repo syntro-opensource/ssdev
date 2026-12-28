@@ -78,6 +78,26 @@ function exists(value) {
 }
 
 /**
+ * Require an existing, traversable directory path component.
+ * @param {string} value path to inspect
+ * @return {void}
+ */
+function assertDirectory(value) {
+  let stat;
+  try {
+    stat = fs.lstatSync(value);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+      throw new Error('missing path component');
+    }
+    throw error;
+  }
+  if (stat.isSymbolicLink()) throw new Error('unresolved symlink component');
+  if (!stat.isDirectory()) throw new Error('non-directory path component');
+  fs.accessSync(value, fs.constants.X_OK);
+}
+
+/**
  * Resolve a relative symlink target one component at a time.
  * @param {string[]} components target components
  * @param {string} current resolved parent directory
@@ -89,21 +109,22 @@ function resolveComponents(components, current, root, depth) {
   if (depth > 40) throw new Error('symlink chain is too deep or cyclic');
   let resolved = current;
   for (const component of components) {
-    if (exists(resolved) && !fs.statSync(resolved).isDirectory()) {
-      throw new Error('non-directory path component');
-    }
+    assertDirectory(resolved);
     if (!component || component === '.') continue;
     if (component === '..') {
       resolved = path.dirname(resolved);
     } else {
       const candidate = path.join(resolved, component);
-      let linked = false;
+      let stat;
       try {
-        linked = fs.lstatSync(candidate).isSymbolicLink();
+        stat = fs.lstatSync(candidate);
       } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+          throw new Error('missing path component');
+        }
+        throw error;
       }
-      if (linked) {
+      if (stat.isSymbolicLink()) {
         const target = fs.readlinkSync(candidate);
         if (path.isAbsolute(target)) throw new Error('absolute symlink target');
         resolved = resolveComponents(target.split('/'), resolved, root, depth + 1);
@@ -124,7 +145,17 @@ function resolveLink(link, root) {
   const target = fs.readlinkSync(link);
   if (path.isAbsolute(target)) throw new Error('absolute symlink target');
   const resolved = resolveComponents(target.split('/'), path.dirname(link), root, 0);
-  if (!fs.existsSync(resolved)) throw new Error('target does not exist');
+  let stat;
+  try {
+    stat = fs.lstatSync(resolved);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+      throw new Error('target does not exist');
+    }
+    throw error;
+  }
+  if (stat.isSymbolicLink()) throw new Error('unresolved symlink target');
+  if (stat.isDirectory()) fs.accessSync(resolved, fs.constants.X_OK);
   return resolved;
 }
 
@@ -189,20 +220,56 @@ function makeWritable(directory) {
 }
 
 /**
- * Refuse to replace a persistent bind-mounted native directory.
+ * Refuse a persistent mount point or failed mount inspection.
  * @param {string} directory destination directory
  * @return {void}
  */
 function assertNotMountPoint(directory) {
   if (!exists(directory)) return;
   const result = spawnSync('/usr/bin/mountpoint', ['-q', directory], { stdio: 'ignore' });
-  if (result.error) {
-    if (result.error.code === 'ENOENT' && process.platform === 'darwin') return;
-    throw result.error;
-  }
+  if (result.error) throw result.error;
   if (result.status === 0) throw new Error(`refusing to replace persistent mount point ${directory}`);
-  // Docker Desktop returns 32 for a non-mount point.
-  if (result.status !== 1 && result.status !== 32) throw new Error(`could not inspect mount point ${directory}`);
+  // Docker Desktop returns 32 for a non-mount point; status 1 is an error.
+  if (result.status !== 32) throw new Error(`could not inspect mount point ${directory}: exit ${result.status}`);
+}
+
+/**
+ * Inspect existing non-symlink entries below a destination before deletion.
+ * @param {string} directory existing destination directory
+ * @return {void}
+ */
+function assertNoNestedMountPoints(directory) {
+  const stat = fs.lstatSync(directory);
+  if (stat.isSymbolicLink()) return;
+  if (!stat.isDirectory()) {
+    assertNotMountPoint(directory);
+    return;
+  }
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const item = path.join(directory, entry.name);
+    const entryStat = fs.lstatSync(item);
+    if (entryStat.isSymbolicLink()) continue;
+    assertNotMountPoint(item);
+    if (entryStat.isDirectory()) assertNoNestedMountPoints(item);
+  }
+}
+
+/**
+ * Check the destination, its ancestors, and nested entries before replacement.
+ * @param {string} destination final native directory
+ * @return {void}
+ */
+function assertNoPersistentMounts(destination) {
+  assertNotMountPoint(destination);
+  const { root } = path.parse(destination);
+  let current = path.dirname(destination);
+  while (current !== root) {
+    assertNotMountPoint(current);
+    const parent = path.dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+  if (exists(destination)) assertNoNestedMountPoints(destination);
 }
 
 /**
@@ -212,7 +279,7 @@ function assertNotMountPoint(directory) {
  * @return {void}
  */
 function installCopy(staging, destination) {
-  assertNotMountPoint(destination);
+  assertNoPersistentMounts(destination);
   fs.rmSync(destination, { recursive: true, force: true });
   fs.renameSync(staging, destination);
 }
@@ -268,6 +335,7 @@ function copyUserConfig(agent, source, home, { env = process.env, cwd = process.
     }
   }
   const parent = path.dirname(destination);
+  assertNoPersistentMounts(destination);
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   assertNoSymlinkComponents(destination, homeRoot);
   const staging = fs.mkdtempSync(path.join(parent, '.ssdev-config-new-'));
@@ -285,6 +353,7 @@ function copyUserConfig(agent, source, home, { env = process.env, cwd = process.
     }
     makeWritable(staging);
     validateLinks(staging);
+    assertNoSymlinkComponents(destination, homeRoot);
     installCopy(staging, destination);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });

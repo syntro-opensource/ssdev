@@ -191,6 +191,12 @@ copied only for their selected agent. The CLI owns discovery, validation,
 precedence, trust, and tool approval; ssdev does not parse native commands or
 add trust flags. No context files are generated or merged by this copy step.
 
+Before replacing a runtime copy, ssdev inspects the destination, its existing
+ancestors, and nested entries for mount points. A persistent mount or a failed
+inspection aborts replacement without deleting existing files. Relative links
+with missing intermediate directories are unsupported even when `..` would
+normalize to an existing target; valid internal links and chains are preserved.
+
 ## Development environment and Composer tools
 
 Agents started by `ssdev agent` receive the following variables in both

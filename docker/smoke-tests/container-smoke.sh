@@ -525,17 +525,19 @@ check_user_config() {
   local platform=$1 image=$2 agent=$3
   local platform_id=${platform//\//-}
   local source="$tmp_dir/user-config-$agent-$platform_id"
-  mkdir -p "$source/nested" "$source/empty" "$source/skills/review" "$source/agents"
+  mkdir -p "$source/nested" "$source/empty" "$source/skills/review" "$source/agents" "$source/common"
   printf 'original\n' > "$source/nested/target.txt"
   printf 'dotfile\n' > "$source/.dotfile"
   printf 'spaces\n' > "$source/file with spaces"
   printf '# Skill\n' > "$source/skills/review/SKILL.md"
   printf '# Reviewer\n' > "$source/agents/reviewer.agent.md"
+  printf 'instructions\n' > "$source/common/instructions.md"
   printf '#!/bin/sh\n' > "$source/script"
   chmod 0751 "$source/script"
   chmod -R a+rX "$source"
   ln -s nested/target.txt "$source/link"
   ln -s link "$source/chain"
+  ln -s missing/../common/instructions.md "$source/missing-intermediate"
   ln -s ../outside "$source/external"
   ln -s /etc/passwd "$source/absolute"
   run_container --rm --platform "$platform" \
@@ -558,6 +560,8 @@ check_user_config() {
       test -x "$destination/script"
       test "$(readlink "$destination/link")" = nested/target.txt
       test "$(readlink "$destination/chain")" = link
+      test -f "$destination/common/instructions.md"
+      test ! -L "$destination/missing-intermediate"
       test ! -L "$destination/external"
       test ! -L "$destination/absolute"
       printf "runtime\n" > "$destination/nested/target.txt"

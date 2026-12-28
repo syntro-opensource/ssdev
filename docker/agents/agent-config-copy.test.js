@@ -3,10 +3,20 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+
+jest.mock('child_process', () => ({
+  ...jest.requireActual('child_process'),
+  spawnSync: jest.fn(),
+}));
+
+const { execFileSync, spawnSync } = require('child_process');
 const { copyUserConfig, NATIVE_DIRECTORIES } = require('./agent-config-copy');
 
 const temporaryDirectories = [];
+
+beforeEach(() => {
+  spawnSync.mockReturnValue({ status: 32 });
+});
 
 function fixture() {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-copy-'));
@@ -30,6 +40,7 @@ function fixture() {
 }
 
 afterEach(() => {
+  spawnSync.mockReset();
   jest.restoreAllMocks();
   while (temporaryDirectories.length) {
     fs.rmSync(temporaryDirectories.pop(), { recursive: true, force: true });
@@ -80,6 +91,20 @@ test.each(Object.keys(NATIVE_DIRECTORIES))(
     expect(fs.readFileSync(path.join(f.source, 'nested', 'target.txt'), 'utf8')).toBe('original\n');
   },
 );
+
+test('skips a relative link with a missing intermediate before a parent component', () => {
+  const f = fixture();
+  fs.mkdirSync(path.join(f.source, 'common'));
+  fs.writeFileSync(path.join(f.source, 'common', 'instructions.md'), 'instructions');
+  fs.symlinkSync('missing/../common/instructions.md', path.join(f.source, 'bad'));
+  const warning = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+  const destination = copyUserConfig('pi', f.source, f.home, f.options);
+
+  expect(fs.existsSync(path.join(destination, 'bad'))).toBe(false);
+  expect(fs.readFileSync(path.join(destination, 'common', 'instructions.md'), 'utf8')).toBe('instructions');
+  expect(warning).toHaveBeenCalledWith(expect.stringContaining('missing path component'));
+});
 
 test('skips a relative link with a regular file before a parent component', () => {
   const f = fixture();

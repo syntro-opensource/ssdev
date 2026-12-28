@@ -55,10 +55,12 @@ host sources. Native destinations are `$HOME/.pi/agent`, `$HOME/.copilot`, and
 UID/GID overrides therefore use destinations below `/tmp` when `HOME=/tmp`.
 Each container receives a fresh copy, and host files are never synchronized
 back. Native environment variables are not interpreted or changed. The helper
-makes the copied tree owner-writable before removing unsupported entries and
-refuses persistent mount-point destinations. The shell entrypoint has one
-extension point after optional configuration preparation and before `exec` for
-#214, including when no personal configuration is present. See
+makes the copied tree owner-writable before removing unsupported entries. It
+refuses persistent mounts at the destination, an ancestor, or a nested entry,
+and aborts without deleting existing files when mount inspection fails. Links
+with missing intermediate path components are skipped with a warning. The shell
+entrypoint has one extension point after optional configuration preparation and
+before `exec` for #214, including when no personal configuration is present. See
 [the developer guide](../developer/coding-agents.md#user-configuration-and-isolated-native-homes)
 for the complete trust boundary and examples.
 
