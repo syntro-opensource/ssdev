@@ -40,27 +40,28 @@ staging_state=$(node -e '
     }
   }
 ' "$source_dir") || exit 1
-if [[ $staging_state == missing ]]; then
-  exec -- "$@"
-fi
-if [[ ! -d $source_dir || -L $source_dir ]]; then
-  printf 'ssdev: user configuration staging path is not a real directory: %s\n' "$source_dir" >&2
-  exit 1
-fi
-
-home=${HOME:-}
-if [[ -z $home || $home != /* || ! -d $home || ! -w $home ]]; then
-  if [[ $(id -u) -eq 1000 && -d /home/agent && -w /home/agent ]]; then
-    home=/home/agent
-  else
-    home=/tmp
+if [[ $staging_state == present ]]; then
+  if [[ ! -d $source_dir || -L $source_dir ]]; then
+    printf 'ssdev: user configuration staging path is not a real directory: %s\n' "$source_dir" >&2
+    exit 1
   fi
-fi
-if [[ ! -d $home || ! -w $home ]]; then
-  printf 'ssdev: no writable home directory for %s\n' "$agent" >&2
-  exit 1
-fi
-export HOME=$home
 
-node /usr/local/bin/ssdev-agent-config-copy.js "$agent" "$source_dir" "$home"
+  home=${HOME:-}
+  if [[ -z $home || $home != /* || ! -d $home || ! -w $home ]]; then
+    if [[ $(id -u) -eq 1000 && -d /home/agent && -w /home/agent ]]; then
+      home=/home/agent
+    else
+      home=/tmp
+    fi
+  fi
+  if [[ ! -d $home || ! -w $home ]]; then
+    printf 'ssdev: no writable home directory for %s\n' "$agent" >&2
+    exit 1
+  fi
+  export HOME=$home
+
+  node /usr/local/bin/ssdev-agent-config-copy.js "$agent" "$source_dir" "$home"
+fi
+
+# #214 context preparation belongs here, after optional configuration copying.
 exec -- "$@"

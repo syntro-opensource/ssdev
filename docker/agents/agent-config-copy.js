@@ -2,39 +2,13 @@
 /* eslint-disable no-bitwise, no-restricted-syntax, no-continue */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { spawnSync } = require('child_process');
 
 const NATIVE_DIRECTORIES = {
   pi: path.join('.pi', 'agent'),
   copilot: '.copilot',
   opencode: path.join('.config', 'opencode'),
 };
-
-/**
- * Resolve a native CLI config-home override, or the default path below HOME.
- * @param {string} agent pi, copilot, or opencode
- * @param {string} homeRoot canonical container home
- * @param {NodeJS.ProcessEnv} env container environment
- * @return {{destination: string, withinHome: boolean}} native destination
- */
-function nativeDestination(agent, homeRoot, env) {
-  const variables = {
-    pi: 'PI_CODING_AGENT_DIR',
-    copilot: 'COPILOT_HOME',
-    opencode: 'OPENCODE_CONFIG_DIR',
-  };
-  const variable = variables[agent];
-  const override = env[variable];
-  if (override) {
-    if (!path.isAbsolute(override)) throw new Error(`${variable} must be an absolute path`);
-    return { destination: path.normalize(override), withinHome: false };
-  }
-  if (agent === 'opencode' && env.XDG_CONFIG_HOME) {
-    if (!path.isAbsolute(env.XDG_CONFIG_HOME)) throw new Error('XDG_CONFIG_HOME must be an absolute path');
-    return { destination: path.join(env.XDG_CONFIG_HOME, 'opencode'), withinHome: false };
-  }
-  return { destination: path.join(homeRoot, NATIVE_DIRECTORIES[agent]), withinHome: true };
-}
 
 function isInside(child, parent) {
   const relative = path.relative(parent, child);
@@ -156,12 +130,13 @@ function resolveLink(link, root) {
 
 /**
  * Remove unsupported links and special files from a copied tree.
- * @param {string} root canonical copied tree
+ * @param {string} directory directory to inspect
+ * @param {string} root original configuration root
  * @return {void}
  */
-function validateLinks(root) {
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    const item = path.join(root, entry.name);
+function validateLinks(directory, root = directory) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const item = path.join(directory, entry.name);
     const stat = fs.lstatSync(item);
     if (stat.isSymbolicLink()) {
       try {
@@ -171,10 +146,27 @@ function validateLinks(root) {
         fs.unlinkSync(item);
       }
     } else if (stat.isDirectory()) {
-      validateLinks(item);
+      validateLinks(item, root);
     } else if (!stat.isFile()) {
       process.stderr.write(`ssdev: skipping unsupported file ${path.relative(root, item)}\n`);
       fs.rmSync(item, { force: true });
+    }
+  }
+}
+
+/**
+ * Warn about special files that Node's recursive copy does not import.
+ * @param {string} directory source directory
+ * @param {string} root original source root
+ * @return {void}
+ */
+function warnAboutSpecialFiles(directory, root = directory) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const item = path.join(directory, entry.name);
+    const stat = fs.lstatSync(item);
+    if (stat.isDirectory()) warnAboutSpecialFiles(item, root);
+    else if (!stat.isFile() && !stat.isSymbolicLink()) {
+      process.stderr.write(`ssdev: skipping unsupported file ${path.relative(root, item)}\n`);
     }
   }
 }
@@ -197,49 +189,32 @@ function makeWritable(directory) {
 }
 
 /**
- * Move a path, working around Docker Desktop EXDEV errors for image directories.
- * @param {string} source source path
- * @param {string} destination destination path
+ * Refuse to replace a persistent bind-mounted native directory.
+ * @param {string} directory destination directory
  * @return {void}
  */
-function move(source, destination) {
-  try {
-    fs.renameSync(source, destination);
-  } catch (error) {
-    if (error.code !== 'EXDEV') throw error;
-    execFileSync('/bin/mv', [source, destination], { stdio: 'inherit' });
+function assertNotMountPoint(directory) {
+  if (!exists(directory)) return;
+  const result = spawnSync('/usr/bin/mountpoint', ['-q', directory], { stdio: 'ignore' });
+  if (result.error) {
+    if (result.error.code === 'ENOENT') return;
+    throw result.error;
   }
+  if (result.status === 0) throw new Error(`refusing to replace persistent mount point ${directory}`);
+  // Docker Desktop returns 32 for a non-mount point.
+  if (result.status !== 1 && result.status !== 32) throw new Error(`could not inspect mount point ${directory}`);
 }
 
 /**
- * Install a prepared copy, retaining the old destination if installation fails.
+ * Install a prepared copy in the ephemeral container lifecycle.
  * @param {string} staging prepared destination directory
  * @param {string} destination final native directory
- * @param {string} parent destination parent directory
  * @return {void}
  */
-function installCopy(staging, destination, parent) {
-  let backup;
-  let preserveBackup = false;
-  try {
-    if (exists(destination)) {
-      backup = fs.mkdtempSync(path.join(parent, '.ssdev-config-old-'));
-      move(destination, path.join(backup, 'previous'));
-    }
-    move(staging, destination);
-  } catch (error) {
-    if (backup && !exists(destination) && exists(path.join(backup, 'previous'))) {
-      try {
-        move(path.join(backup, 'previous'), destination);
-      } catch (restoreError) {
-        preserveBackup = true;
-        throw new Error(`could not restore previous configuration; it remains at ${path.join(backup, 'previous')}: ${restoreError.message}`);
-      }
-    }
-    throw error;
-  } finally {
-    if (backup && !preserveBackup) fs.rmSync(backup, { recursive: true, force: true });
-  }
+function installCopy(staging, destination) {
+  assertNotMountPoint(destination);
+  fs.rmSync(destination, { recursive: true, force: true });
+  fs.renameSync(staging, destination);
 }
 
 /**
@@ -272,16 +247,9 @@ function copyUserConfig(agent, source, home, { env = process.env, cwd = process.
   fs.readdirSync(sourceRoot);
   const homeRoot = fs.realpathSync(home);
   if (homeRoot === path.parse(homeRoot).root) throw new Error('refusing to use the filesystem root as HOME');
-  const native = nativeDestination(agent, homeRoot, env);
-  const { destination } = native;
-  if (native.withinHome) assertNoSymlinkComponents(destination, homeRoot);
-  else if (exists(destination) && fs.lstatSync(destination).isSymbolicLink()) {
-    throw new Error(`refusing to write through symlink ${destination}`);
-  }
+  const destination = path.join(homeRoot, NATIVE_DIRECTORIES[agent]);
+  assertNoSymlinkComponents(destination, homeRoot);
   const canonicalDestination = canonical(destination);
-  if (isInside(homeRoot, canonicalDestination)) {
-    throw new Error('refusing to replace HOME or its parent with agent configuration');
-  }
   const protectedRoots = [
     sourceRoot,
     cwd,
@@ -301,12 +269,10 @@ function copyUserConfig(agent, source, home, { env = process.env, cwd = process.
   }
   const parent = path.dirname(destination);
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
-  if (native.withinHome) assertNoSymlinkComponents(destination, homeRoot);
-  else if (exists(destination) && fs.lstatSync(destination).isSymbolicLink()) {
-    throw new Error(`refusing to write through symlink ${destination}`);
-  }
+  assertNoSymlinkComponents(destination, homeRoot);
   const staging = fs.mkdtempSync(path.join(parent, '.ssdev-config-new-'));
   try {
+    warnAboutSpecialFiles(sourceRoot);
     try {
       fs.cpSync(sourceRoot, staging, {
         recursive: true,
@@ -317,9 +283,9 @@ function copyUserConfig(agent, source, home, { env = process.env, cwd = process.
     } catch (error) {
       throw new Error(`could not copy ${sourceRoot} to ${destination}: ${error.code || error.message}`);
     }
-    validateLinks(staging);
     makeWritable(staging);
-    installCopy(staging, destination, parent);
+    validateLinks(staging);
+    installCopy(staging, destination);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }

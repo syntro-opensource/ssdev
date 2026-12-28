@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { copyUserConfig, NATIVE_DIRECTORIES } = require('./agent-config-copy');
 
 const temporaryDirectories = [];
@@ -51,6 +52,11 @@ test.each(Object.keys(NATIVE_DIRECTORIES))(
     fs.symlinkSync('../outside', path.join(f.source, 'external'));
     fs.symlinkSync('/etc/passwd', path.join(f.source, 'absolute'));
     fs.symlinkSync('external', path.join(f.source, 'external-chain'));
+    fs.mkdirSync(path.join(f.source, 'other'));
+    fs.symlinkSync('target.txt', path.join(f.source, 'nested', 'internal-link'));
+    fs.symlinkSync('../nested/target.txt', path.join(f.source, 'other', 'alias'));
+    fs.symlinkSync('alias', path.join(f.source, 'other', 'chain'));
+    fs.symlinkSync('../nested/internal-link', path.join(f.source, 'other', 'nested-chain'));
     const warning = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
 
     const destination = copyUserConfig(agent, f.source, f.home, f.options);
@@ -63,6 +69,9 @@ test.each(Object.keys(NATIVE_DIRECTORIES))(
     expect(fs.statSync(path.join(destination, 'script')).mode & 0o200).not.toBe(0);
     expect(fs.readlinkSync(path.join(destination, 'link'))).toBe('nested/target.txt');
     expect(fs.readlinkSync(path.join(destination, 'chain'))).toBe('link');
+    expect(fs.readlinkSync(path.join(destination, 'other', 'alias'))).toBe('../nested/target.txt');
+    expect(fs.readlinkSync(path.join(destination, 'other', 'chain'))).toBe('alias');
+    expect(fs.readFileSync(path.join(destination, 'other', 'nested-chain'), 'utf8')).toBe('original\n');
     for (const name of ['external', 'absolute', 'external-chain']) {
       expect(fs.existsSync(path.join(destination, name))).toBe(false);
     }
@@ -85,6 +94,45 @@ test('skips a relative link with a regular file before a parent component', () =
   expect(warning).toHaveBeenCalledWith(expect.stringContaining('non-directory path component'));
 });
 
+test('makes read-only copied directories writable before removing unsupported links', () => {
+  const f = fixture();
+  const readOnly = path.join(f.source, 'read-only');
+  fs.mkdirSync(readOnly);
+  fs.writeFileSync(path.join(readOnly, 'target'), 'target');
+  fs.writeFileSync(path.join(f.directory, 'outside'), 'outside');
+  fs.symlinkSync('../outside', path.join(readOnly, 'bad'));
+  fs.chmodSync(path.join(readOnly, 'target'), 0o444);
+  fs.chmodSync(readOnly, 0o555);
+  const warning = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+  try {
+    const destination = copyUserConfig('pi', f.source, f.home, f.options);
+    const copied = path.join(destination, 'read-only');
+
+    expect(fs.existsSync(path.join(copied, 'bad'))).toBe(false);
+    expect(fs.statSync(copied).mode & 0o200).not.toBe(0);
+    expect(fs.statSync(path.join(copied, 'target')).mode & 0o200).not.toBe(0);
+    expect(fs.statSync(readOnly).mode & 0o777).toBe(0o555);
+    expect(fs.lstatSync(path.join(readOnly, 'bad')).isSymbolicLink()).toBe(true);
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('skipping unsupported symlink'));
+  } finally {
+    fs.chmodSync(readOnly, 0o755);
+  }
+});
+
+test('warns and skips special files without changing the source', () => {
+  const f = fixture();
+  const fifo = path.join(f.source, 'fifo');
+  execFileSync('mkfifo', [fifo]);
+  const warning = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+  const destination = copyUserConfig('pi', f.source, f.home, f.options);
+
+  expect(fs.existsSync(path.join(destination, 'fifo'))).toBe(false);
+  expect(fs.lstatSync(fifo).isFIFO()).toBe(true);
+  expect(warning).toHaveBeenCalledWith(expect.stringContaining('unsupported file'));
+});
+
 test('accepts an empty selected directory', () => {
   const f = fixture();
   const destination = copyUserConfig('pi', f.source, f.home, f.options);
@@ -105,17 +153,23 @@ test('replaces an older runtime copy without changing the source', () => {
   expect(fs.existsSync(path.join(f.source, 'old'))).toBe(false);
 });
 
-test('refreshes the runtime copy from host files on repeated preparation', () => {
+test('keeps session copies isolated and refreshes host changes', () => {
   const f = fixture();
+  const otherHome = path.join(f.directory, 'other-home');
+  fs.mkdirSync(otherHome);
   const sourceFile = path.join(f.source, 'settings.json');
   fs.writeFileSync(sourceFile, 'host one');
-  const destination = copyUserConfig('pi', f.source, f.home, f.options);
-  fs.writeFileSync(path.join(destination, 'settings.json'), 'runtime edit');
+  const first = copyUserConfig('pi', f.source, f.home, f.options);
+  const second = copyUserConfig('pi', f.source, otherHome, f.options);
+  fs.writeFileSync(path.join(first, 'settings.json'), 'runtime edit');
+  expect(fs.readFileSync(path.join(second, 'settings.json'), 'utf8')).toBe('host one');
   fs.writeFileSync(sourceFile, 'host two');
 
-  copyUserConfig('pi', f.source, f.home, f.options);
+  const firstNext = copyUserConfig('pi', f.source, f.home, f.options);
+  const secondNext = copyUserConfig('pi', f.source, otherHome, f.options);
 
-  expect(fs.readFileSync(path.join(destination, 'settings.json'), 'utf8')).toBe('host two');
+  expect(fs.readFileSync(path.join(firstNext, 'settings.json'), 'utf8')).toBe('host two');
+  expect(fs.readFileSync(path.join(secondNext, 'settings.json'), 'utf8')).toBe('host two');
   expect(fs.readFileSync(sourceFile, 'utf8')).toBe('host two');
 });
 
@@ -138,40 +192,32 @@ test.each([
   ['pi', 'PI_CODING_AGENT_DIR'],
   ['copilot', 'COPILOT_HOME'],
   ['opencode', 'OPENCODE_CONFIG_DIR'],
-])('honors an absolute %s native config override', (agent, variable) => {
+])('ignores the %s native destination override', (agent, variable) => {
   const f = fixture();
-  const destination = path.join(f.directory, `${agent}-native`);
+  const redirected = path.join(f.project, `${agent}-redirected`);
   fs.writeFileSync(path.join(f.source, 'marker'), agent);
-  const env = { ...f.options.env, [variable]: destination };
+  const env = { ...f.options.env, [variable]: redirected };
 
   const result = copyUserConfig(agent, f.source, f.home, { ...f.options, env });
+  const standard = path.join(fs.realpathSync(f.home), NATIVE_DIRECTORIES[agent]);
 
-  expect(result).toBe(destination);
-  expect(fs.readFileSync(path.join(destination, 'marker'), 'utf8')).toBe(agent);
+  expect(result).toBe(standard);
+  expect(fs.readFileSync(path.join(standard, 'marker'), 'utf8')).toBe(agent);
+  expect(fs.existsSync(redirected)).toBe(false);
+  expect(env[variable]).toBe(redirected);
 });
 
-test('honors XDG_CONFIG_HOME for OpenCode', () => {
+test('ignores XDG_CONFIG_HOME without changing it', () => {
   const f = fixture();
-  const xdg = path.join(f.directory, 'xdg');
+  const xdg = path.join(f.project, 'xdg');
   fs.writeFileSync(path.join(f.source, 'marker'), 'opencode');
+  const env = { ...f.options.env, XDG_CONFIG_HOME: xdg };
 
-  const result = copyUserConfig('opencode', f.source, f.home, {
-    ...f.options,
-    env: { ...f.options.env, XDG_CONFIG_HOME: xdg },
-  });
+  const result = copyUserConfig('opencode', f.source, f.home, { ...f.options, env });
+  const standard = path.join(fs.realpathSync(f.home), NATIVE_DIRECTORIES.opencode);
 
-  expect(result).toBe(path.join(xdg, 'opencode'));
-  expect(fs.readFileSync(path.join(result, 'marker'), 'utf8')).toBe('opencode');
-});
-
-test('rejects relative native overrides and attempts to replace HOME', () => {
-  const f = fixture();
-  expect(() => copyUserConfig('copilot', f.source, f.home, {
-    ...f.options,
-    env: { ...f.options.env, COPILOT_HOME: 'relative' },
-  })).toThrow('absolute path');
-  expect(() => copyUserConfig('pi', f.source, f.home, {
-    ...f.options,
-    env: { ...f.options.env, PI_CODING_AGENT_DIR: f.home },
-  })).toThrow('replace HOME');
+  expect(result).toBe(standard);
+  expect(fs.readFileSync(path.join(standard, 'marker'), 'utf8')).toBe('opencode');
+  expect(fs.existsSync(xdg)).toBe(false);
+  expect(env.XDG_CONFIG_HOME).toBe(xdg);
 });

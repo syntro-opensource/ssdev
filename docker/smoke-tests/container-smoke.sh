@@ -591,6 +591,27 @@ check_user_config() {
       test "$?" -ne 0
     fi
   ' bash "$agent"
+  set +e
+  local io_output io_status
+  io_output=$(printf 'stdin payload\n' | run_container --rm -i --platform "$platform" \
+    -v "$source:/opt/ssdev/user-config:ro" \
+    "$image" sh -c 'cat; printf "argument:%s\n" "$1"; exit 23' sh 'argument with spaces')
+  io_status=$?
+  set -e
+  [ "$io_status" -eq 23 ] || fail 'mounted-config entrypoint changed the exit status'
+  [[ $io_output == *"stdin payload"* ]] || fail 'mounted-config entrypoint lost stdin'
+  [[ $io_output == *"argument:argument with spaces"* ]] || fail 'mounted-config entrypoint changed arguments'
+  container_name="ssdev-smoke-entrypoint-$$-${agent}-${platform_id}"
+  run_container -d --name "$container_name" --platform "$platform" \
+    -v "$source:/opt/ssdev/user-config:ro" \
+    "$image" bash -c 'trap "exit 42" TERM; while :; do sleep 1; done' >/dev/null
+  sleep 1
+  docker stop -t 5 "$container_name" >/dev/null
+  local signal_status
+  signal_status=$(docker inspect -f '{{.State.ExitCode}}' "$container_name")
+  docker rm "$container_name" >/dev/null
+  container_name=
+  [ "$signal_status" = 42 ] || fail 'mounted-config entrypoint did not preserve signal handling'
 }
 
 check_agent() {

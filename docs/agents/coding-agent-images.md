@@ -54,9 +54,11 @@ host sources. Native destinations are `$HOME/.pi/agent`, `$HOME/.copilot`, and
 `$HOME/.config/opencode` for Pi, Copilot CLI, and OpenCode respectively. Linux
 UID/GID overrides therefore use destinations below `/tmp` when `HOME=/tmp`.
 Each container receives a fresh copy, and host files are never synchronized
-back. Absolute native config-home overrides (`PI_CODING_AGENT_DIR`,
-`COPILOT_HOME`, `OPENCODE_CONFIG_DIR`, and OpenCode `XDG_CONFIG_HOME`) are
-respected with the same write-through and project-boundary guards. See
+back. Native environment variables are not interpreted or changed. The helper
+makes the copied tree owner-writable before removing unsupported entries and
+refuses persistent mount-point destinations. The shell entrypoint has one
+extension point after optional configuration preparation and before `exec` for
+#214, including when no personal configuration is present. See
 [the developer guide](../developer/coding-agents.md#user-configuration-and-isolated-native-homes)
 for the complete trust boundary and examples.
 
@@ -225,8 +227,10 @@ Composer, Apache, Composer binary discovery, the shared tools, browser startup
 (including Chromium), agent versions, non-root behavior, UID/GID overrides,
 default commands, and clean stopping. Agent smoke tests also mount a synthetic
 read-only user configuration and verify complete copies, dotfiles, executable
-bits, internal and unsafe symlinks, UID/GID-specific homes, source preservation,
-startup without configuration, argument execution, and exit-status forwarding. Set
+bits, sibling and nested symlinks, unsafe links, read-only directories, special
+files, UID/GID-specific homes, source preservation, independent session copies,
+startup without configuration, and stdin/argument/exit-status/signal forwarding.
+Set
 `SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
 for a local run. CI sets `SSDEV_SMOKE_PULL=0` and selects one platform per native
 job. A central container-run wrapper adds `docker run --pull=never` to every smoke-test

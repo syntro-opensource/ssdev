@@ -151,10 +151,11 @@ native directory before executing the original command:
 
 On Linux, the container user and `HOME` follow the host UID/GID override; when
 `HOME=/tmp`, the destinations are below `/tmp`. On macOS hosts the container's
-non-root home is used. Absolute `PI_CODING_AGENT_DIR`, `COPILOT_HOME`,
-`OPENCODE_CONFIG_DIR`, and OpenCode `XDG_CONFIG_HOME` overrides are also
-respected; relative overrides are rejected. Missing or empty sources are valid
-and allow a clean start.
+non-root home is used. Native CLI environment variables are left untouched;
+ssdev always prepares the standard destinations above. Missing or empty sources
+are valid and allow a clean start. Existing runtime copies are replaced only in
+the container lifecycle; persistent bind-mounted native destinations and
+project/source overlaps are refused.
 
 The copy preserves nested directories, dotfiles, arbitrary filenames, native
 formatting, executable bits, and relative references. Working relative symlink
