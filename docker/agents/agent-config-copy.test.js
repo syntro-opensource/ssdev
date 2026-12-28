@@ -72,6 +72,19 @@ test.each(Object.keys(NATIVE_DIRECTORIES))(
   },
 );
 
+test('skips a relative link with a regular file before a parent component', () => {
+  const f = fixture();
+  fs.writeFileSync(path.join(f.source, 'file'), 'regular file');
+  fs.writeFileSync(path.join(f.source, 'target'), 'target');
+  fs.symlinkSync('file/../target', path.join(f.source, 'bad'));
+  const warning = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+
+  const destination = copyUserConfig('pi', f.source, f.home, f.options);
+
+  expect(fs.existsSync(path.join(destination, 'bad'))).toBe(false);
+  expect(warning).toHaveBeenCalledWith(expect.stringContaining('non-directory path component'));
+});
+
 test('accepts an empty selected directory', () => {
   const f = fixture();
   const destination = copyUserConfig('pi', f.source, f.home, f.options);

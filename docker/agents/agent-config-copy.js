@@ -115,6 +115,9 @@ function resolveComponents(components, current, root, depth) {
   if (depth > 40) throw new Error('symlink chain is too deep or cyclic');
   let resolved = current;
   for (const component of components) {
+    if (exists(resolved) && !fs.statSync(resolved).isDirectory()) {
+      throw new Error('non-directory path component');
+    }
     if (!component || component === '.') continue;
     if (component === '..') {
       resolved = path.dirname(resolved);
@@ -124,7 +127,7 @@ function resolveComponents(components, current, root, depth) {
       try {
         linked = fs.lstatSync(candidate).isSymbolicLink();
       } catch (error) {
-        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+        if (error.code !== 'ENOENT') throw error;
       }
       if (linked) {
         const target = fs.readlinkSync(candidate);

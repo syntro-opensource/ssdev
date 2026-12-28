@@ -27,7 +27,20 @@ case $agent in
 esac
 
 source_dir=${SSDEV_USER_CONFIG_DIR:-/opt/ssdev/user-config}
-if [[ ! -e $source_dir && ! -L $source_dir ]]; then
+staging_state=$(node -e '
+  const fs = require("fs");
+  try {
+    fs.lstatSync(process.argv[1]);
+    process.stdout.write("present");
+  } catch (error) {
+    if (error.code === "ENOENT") process.stdout.write("missing");
+    else {
+      process.stderr.write(`ssdev: cannot access ${process.argv[1]}: ${error.code || error.message}\n`);
+      process.exit(1);
+    }
+  }
+' "$source_dir") || exit 1
+if [[ $staging_state == missing ]]; then
   exec -- "$@"
 fi
 if [[ ! -d $source_dir || -L $source_dir ]]; then

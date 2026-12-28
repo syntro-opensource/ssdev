@@ -25,8 +25,9 @@ test('creates the default private source directory without creating config.json'
   const { home } = fixture();
   const resolved = prepareAgentConfig('pi', { env: {}, home });
 
-  expect(resolved.root).toBe(path.join(home, '.ssdev'));
-  expect(resolved.source).toBe(path.join(home, '.ssdev', 'agents', 'pi'));
+  const homeRoot = fs.realpathSync(home);
+  expect(resolved.root).toBe(path.join(homeRoot, '.ssdev'));
+  expect(resolved.source).toBe(path.join(homeRoot, '.ssdev', 'agents', 'pi'));
   expect(fs.statSync(resolved.root).mode & 0o777).toBe(0o700);
   expect(fs.statSync(resolved.source).mode & 0o777).toBe(0o700);
   expect(fs.existsSync(path.join(resolved.root, 'config.json'))).toBe(false);
@@ -36,8 +37,9 @@ test('resolves a relative environment override against the host home', () => {
   const { home } = fixture();
   const resolved = resolveAgentConfig('opencode', { env: { SSDEV_CONFIG_DIR: 'custom-config' }, home });
 
-  expect(resolved.root).toBe(path.join(home, 'custom-config'));
-  expect(resolved.source).toBe(path.join(home, 'custom-config', 'agents', 'opencode'));
+  const homeRoot = fs.realpathSync(home);
+  expect(resolved.root).toBe(path.join(homeRoot, 'custom-config'));
+  expect(resolved.source).toBe(path.join(homeRoot, 'custom-config', 'agents', 'opencode'));
 });
 
 test('resolves relative and absolute per-agent configDir values', () => {
@@ -53,9 +55,9 @@ test('resolves relative and absolute per-agent configDir values', () => {
   }));
 
   expect(prepareAgentConfig('pi', { env: { SSDEV_CONFIG_DIR: root }, home }).source)
-    .toBe(path.join(root, 'native', 'pi'));
+    .toBe(path.join(fs.realpathSync(root), 'native', 'pi'));
   expect(prepareAgentConfig('copilot', { env: { SSDEV_CONFIG_DIR: root }, home }).source)
-    .toBe(absolute);
+    .toBe(path.join(fs.realpathSync(path.dirname(absolute)), path.basename(absolute)));
 });
 
 test('preserves an existing config file while preparing missing directories', () => {
@@ -98,6 +100,32 @@ test('rejects unknown agents and empty environment overrides', () => {
   const { home } = fixture();
   expect(() => resolveAgentConfig('unknown', { env: {}, home })).toThrow('unknown coding agent');
   expect(() => resolveAgentConfig('pi', { env: { SSDEV_CONFIG_DIR: '' }, home })).toThrow('SSDEV_CONFIG_DIR');
+});
+
+test('rejects a missing source below a symlink into the checkout', () => {
+  const { directory, home } = fixture();
+  const project = path.join(directory, 'project');
+  fs.mkdirSync(project);
+  fs.symlinkSync(project, path.join(home, 'link'));
+  const root = path.join(home, '.ssdev');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({
+    agents: { pi: { configDir: path.join(home, 'link', 'new-config') } },
+  }));
+
+  expect(() => prepareAgentConfig('pi', { env: {}, home, cwd: project })).toThrow('development checkout');
+  expect(fs.existsSync(path.join(project, 'new-config'))).toBe(false);
+});
+
+test('rejects a configuration root inside the checkout', () => {
+  const { directory, home } = fixture();
+  const project = path.join(directory, 'project');
+  const root = path.join(project, 'config');
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, 'config.json'), '{}');
+
+  expect(() => prepareAgentConfig('pi', { env: { SSDEV_CONFIG_DIR: root }, home, cwd: project }))
+    .toThrow('development checkout');
 });
 
 test('rejects sources that expose the home directory or Docker socket', () => {

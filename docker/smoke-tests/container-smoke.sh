@@ -579,6 +579,18 @@ check_user_config() {
   else
     [ "$?" -eq 23 ] || fail 'agent entrypoint changed the command exit status'
   fi
+  run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
+    set -eu
+    mkdir -p /tmp/ssdev-unreadable/parent
+    chmod 000 /tmp/ssdev-unreadable/parent
+    if SSDEV_AGENT_NAME="$1" SSDEV_USER_CONFIG_DIR=/tmp/ssdev-unreadable/parent/config \
+      /usr/local/bin/ssdev-agent-entrypoint true; then
+      echo "unreadable staging path was ignored for $1" >&2
+      exit 1
+    else
+      test "$?" -ne 0
+    fi
+  ' bash "$agent"
 }
 
 check_agent() {

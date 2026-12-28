@@ -129,8 +129,8 @@ Relative `configDir` values are resolved against the configuration root;
 absolute values may point outside it. Project `package.json` settings cannot
 select host directories or grant mounts. Malformed JSON, invalid `configDir`
 values, and unreadable selected sources produce actionable errors on stderr.
-The filesystem root, the host home or its parent, and the Docker socket or its
-parent are refused as sources.
+The filesystem root, the host home or its parent, the development checkout,
+and the Docker socket or its parent are refused as sources.
 
 **Trust boundary:** the entire selected tree is readable by the agent, including
 any native authentication files, trust records, history, caches, executable

@@ -13,18 +13,19 @@ const cli = path.join(__dirname, '..', 'cli.js');
 // These scenarios create real Docker resources and run only when explicitly enabled.
 const integration = process.env.SSDEV_DOCKER_INTEGRATION === '1' ? test : test.skip;
 const execFileAsync = promisify(execFile);
+const integrationConfigRoot = integration
+  ? fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-docker-integration-config-')) : null;
+if (integrationConfigRoot) process.env.SSDEV_CONFIG_DIR = integrationConfigRoot;
+afterAll(() => {
+  if (integrationConfigRoot) fs.rmSync(integrationConfigRoot, { recursive: true, force: true });
+});
 
 // Run a subprocess in the worktree being tested, with a bounded execution time.
 function run(command, args, cwd) {
   const cliArgs = command === process.execPath && args[0] === cli
     ? [cli, ...imageArgs, ...args.slice(1)]
     : args;
-  return spawnSync(command, cliArgs, {
-    cwd,
-    encoding: 'utf8',
-    timeout: 180000,
-    env: { ...process.env, SSDEV_CONFIG_DIR: path.join(cwd, '.ssdev-test-config') },
-  });
+  return spawnSync(command, cliArgs, { cwd, encoding: 'utf8', timeout: 180000 });
 }
 
 // Invoke the real CLI and fail immediately with its output on an unexpected error.

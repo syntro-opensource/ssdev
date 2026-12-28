@@ -24,35 +24,55 @@ function isInside(child, parent) {
 }
 
 /**
- * Reject sources that would expose the whole home directory or Docker socket.
+ * Resolve existing ancestors and append missing path components.
+ * @param {string} value path to canonicalize
+ * @return {string} physical path, including missing final components
+ */
+function canonical(value) {
+  const absolute = path.resolve(value);
+  const missing = [];
+  let current = absolute;
+  for (;;) {
+    try {
+      return path.join(fs.realpathSync(current), ...missing);
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+      const parent = path.dirname(current);
+      if (parent === current) return absolute;
+      missing.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/**
+ * Reject sources that could expose private host paths or the checkout.
  * @param {string} source selected source path
  * @param {string} home host home directory
+ * @param {string} cwd development checkout
  * @return {void}
  */
-function assertSafeSource(source, home) {
-  let safetySource = source;
-  let safetyHome = home;
-  try {
-    safetySource = fs.realpathSync(source);
-  } catch (error) {
-    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-  }
-  try {
-    safetyHome = fs.realpathSync(home);
-  } catch (error) {
-    if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
-  }
+function assertSafeSource(source, home, cwd) {
+  const safetySource = canonical(source);
+  const safetyHome = canonical(home);
+  const safetyCwd = canonical(cwd);
   if (safetySource === path.parse(safetySource).root || isInside(safetyHome, safetySource)) {
     throw new Error(`ssdev: refusing to mount the host home or its parent as agent configuration: ${source}`);
   }
-  let dockerSocket = '/var/run/docker.sock';
-  try {
-    dockerSocket = path.join(fs.realpathSync('/var/run'), 'docker.sock');
-  } catch (error) { // eslint-disable-line no-unused-vars
-    // The lexical check above also covers hosts without /var/run.
+  if (isInside(safetySource, safetyCwd) || isInside(safetyCwd, safetySource)) {
+    throw new Error(`ssdev: refusing to create or mount agent configuration in the development checkout: ${source}`);
   }
-  const socketPaths = ['/var/run/docker.sock', '/run/docker.sock', dockerSocket];
-  if (socketPaths.some((socket) => isInside(socket, source) || isInside(socket, safetySource))) {
+  const socketPaths = [
+    '/var/run/docker.sock',
+    '/run/docker.sock',
+    path.join(canonical('/var/run'), 'docker.sock'),
+    path.join(canonical('/run'), 'docker.sock'),
+    canonical('/var/run/docker.sock'),
+    canonical('/run/docker.sock'),
+  ];
+  const overlapsSocket = socketPaths.some((socket) => isInside(socket, safetySource)
+    || isInside(safetySource, socket));
+  if (overlapsSocket) {
     throw new Error(`ssdev: refusing to mount the Docker socket or its parent as agent configuration: ${source}`);
   }
 }
@@ -88,9 +108,12 @@ function readSettings(configFile) {
  * @param {Object} options optional environment and home directory
  * @param {NodeJS.ProcessEnv} options.env environment variables
  * @param {string} options.home host user's home directory
+ * @param {string} options.cwd development checkout
  * @return {{root: string, source: string, configFile: string}} resolved paths
  */
-function resolveAgentConfig(name, { env = process.env, home = os.homedir() } = {}) {
+function resolveAgentConfig(name, {
+  env = process.env, home = os.homedir(), cwd = process.cwd(),
+} = {}) {
   if (!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG_DIRS, name)) {
     throw new Error(`ssdev: unknown coding agent: ${name}`);
   }
@@ -100,7 +123,9 @@ function resolveAgentConfig(name, { env = process.env, home = os.homedir() } = {
   if (override !== undefined && (typeof override !== 'string' || !override)) {
     throw new Error('ssdev: SSDEV_CONFIG_DIR must be a non-empty path');
   }
-  const root = override ? path.resolve(homeDirectory, override) : path.join(homeDirectory, '.ssdev');
+  const requestedRoot = override ? path.resolve(homeDirectory, override) : path.join(homeDirectory, '.ssdev');
+  const root = canonical(requestedRoot);
+  assertSafeSource(root, homeDirectory, cwd);
   const configFile = path.join(root, 'config.json');
   const settings = readSettings(configFile);
   let configured = DEFAULT_CONFIG_DIRS[name];
@@ -117,10 +142,11 @@ function resolveAgentConfig(name, { env = process.env, home = os.homedir() } = {
       }
     }
   }
-  const source = path.isAbsolute(configured)
+  const requestedSource = path.isAbsolute(configured)
     ? path.normalize(configured)
     : path.resolve(root, configured);
-  assertSafeSource(source, homeDirectory);
+  const source = canonical(requestedSource);
+  assertSafeSource(source, homeDirectory, cwd);
   return { root, source, configFile };
 }
 
@@ -152,6 +178,7 @@ function ensureDirectory(directory) {
  * @param {Object} options optional environment and home directory
  * @param {NodeJS.ProcessEnv} options.env environment variables
  * @param {string} options.home host user's home directory
+ * @param {string} options.cwd development checkout
  * @return {{root: string, source: string, configFile: string}} resolved paths
  */
 function prepareAgentConfig(name, options = {}) {
