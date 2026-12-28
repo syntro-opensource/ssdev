@@ -26,6 +26,35 @@ case $agent in
     ;;
 esac
 
+# Args: home; returns 0 for an absolute path without dot-dot or symlink components.
+assert_safe_home() {
+  local home=$1 current= part home_root
+  local -a parts
+  if ! home_root=$(realpath -s -- "$home"); then
+    printf 'ssdev: cannot inspect HOME: %s\n' "$home" >&2
+    return 1
+  fi
+  if [[ $home_root == / ]]; then
+    printf 'ssdev: refusing to use filesystem root as HOME\n' >&2
+    return 1
+  fi
+  IFS='/' read -r -a parts <<< "${home#/}"
+  for part in "${parts[@]}"; do
+    case $part in
+      ''|.) continue ;;
+      ..)
+        printf 'ssdev: refusing dot-dot HOME component: %s\n' "$home" >&2
+        return 1
+        ;;
+    esac
+    current=$current/$part
+    if [[ -L $current ]]; then
+      printf 'ssdev: refusing symlinked HOME component: %s\n' "$current" >&2
+      return 1
+    fi
+  done
+}
+
 # Install one mode's static instructions without following native symlinks.
 prepare_context() {
   local agent=$1 mode=$2 home=$3 fresh_copy=$4
@@ -76,6 +105,19 @@ prepare_context() {
       return 1
     fi
   done
+
+  # Reuse #215's fail-closed mount inspection before creating anything.
+  if ! node -e '
+    try {
+      const { assertNoPersistentMounts } = require("/usr/local/bin/ssdev-agent-config-copy.js");
+      assertNoPersistentMounts(process.argv[1]);
+    } catch (error) {
+      process.stderr.write(`ssdev: ${error.message}\n`);
+      process.exit(1);
+    }
+  ' "$native_file"; then
+    return 1
+  fi
 
   relative=${native_dir#"$home"/}
   if [[ $relative == "$native_dir" || -z $relative ]]; then
@@ -178,15 +220,9 @@ if [[ $staging_state == present || $mode == project || $mode == module ]]; then
     printf 'ssdev: no writable home directory for %s\n' "$agent" >&2
     exit 1
   fi
-  if ! home=$(CDPATH= cd -P -- "$home" && pwd); then
-    printf 'ssdev: cannot resolve home directory for %s\n' "$agent" >&2
+  if ! assert_safe_home "$home"; then
     exit 1
   fi
-  if [[ $home == / ]]; then
-    printf 'ssdev: refusing to use filesystem root as HOME for %s\n' "$agent" >&2
-    exit 1
-  fi
-  export HOME=$home
 
   fresh_copy=0
   if [[ $staging_state == present ]]; then

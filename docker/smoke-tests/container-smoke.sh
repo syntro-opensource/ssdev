@@ -626,6 +626,7 @@ check_context() {
   local source="$tmp_dir/context-$agent-$platform_id"
   local project="$tmp_dir/context-project-$agent-$platform_id"
   local personal_name expected_personal io_output io_status
+  local persistent native_target persistent_name relative_native_dir output
   mkdir -p "$source" "$project"
   case $agent in
     pi|opencode) personal_name=AGENTS.md ;;
@@ -730,6 +731,63 @@ check_context() {
     test ! -e "$native_file"
     grep -F "refusing to write" /tmp/context-overlap-error >/dev/null
   ' || fail 'context overlap smoke failed'
+
+  persistent="$tmp_dir/context-persistent-$agent-$platform_id"
+  mkdir -p "$persistent"
+  case $agent in
+    pi)
+      persistent_name=AGENTS.md
+      native_target=/home/agent/.pi/agent
+      ;;
+    copilot)
+      persistent_name=copilot-instructions.md
+      native_target=/home/agent/.copilot
+      ;;
+    opencode)
+      persistent_name=AGENTS.md
+      native_target=/home/agent/.config/opencode
+      ;;
+  esac
+  printf 'host sentinel' > "$persistent/$persistent_name"
+  chmod 0777 "$persistent"
+  chmod 0666 "$persistent/$persistent_name"
+  if run_container --rm --platform "$platform" \
+    -e SSDEV_MODE=project \
+    -v "$persistent:$native_target" \
+    "$image" true; then
+    fail 'context replaced a bind-mounted native directory'
+  fi
+  grep -qx 'host sentinel' "$persistent/$persistent_name" \
+    || fail 'context changed a bind-mounted host file'
+
+  run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
+    set -eu
+    case $SSDEV_AGENT_NAME in
+      pi) native_dir=$HOME/.pi/agent; native_name=AGENTS.md ;;
+      copilot) native_dir=$HOME/.copilot; native_name=copilot-instructions.md ;;
+      opencode) native_dir=$HOME/.config/opencode; native_name=AGENTS.md ;;
+    esac
+    relative_native_dir=${native_dir#"$HOME"/}
+    rm -rf "$HOME/context-home-target" "$HOME/context-home-link"
+    mkdir -p "$HOME/context-home-target"
+    ln -s "$HOME/context-home-target" "$HOME/context-home-link"
+    if HOME="$HOME/context-home-link" SSDEV_MODE=project \
+      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-home-error; then
+      echo "symlinked HOME was accepted" >&2
+      exit 1
+    fi
+    test ! -e "$HOME/context-home-target/$relative_native_dir/$native_name"
+    grep -F "symlinked HOME" /tmp/context-home-error >/dev/null
+  '
+
+  run_container --rm --platform "$platform" \
+    -v "$source:/opt/ssdev/user-config:ro" \
+    --entrypoint bash "$image" -c '
+    set -eu
+    output=$(HOME="$HOME/" SSDEV_MODE=unknown /usr/local/bin/ssdev-agent-entrypoint \
+      sh -c "echo \$HOME")
+    test "$output" = "$HOME/"
+  '
 
   set +e
   io_output=$(printf 'context stdin\n' | run_container --rm -i --platform "$platform" \
