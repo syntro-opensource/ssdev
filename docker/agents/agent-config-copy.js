@@ -197,7 +197,7 @@ function assertNotMountPoint(directory) {
   if (!exists(directory)) return;
   const result = spawnSync('/usr/bin/mountpoint', ['-q', directory], { stdio: 'ignore' });
   if (result.error) {
-    if (result.error.code === 'ENOENT') return;
+    if (result.error.code === 'ENOENT' && process.platform === 'darwin') return;
     throw result.error;
   }
   if (result.status === 0) throw new Error(`refusing to replace persistent mount point ${directory}`);
