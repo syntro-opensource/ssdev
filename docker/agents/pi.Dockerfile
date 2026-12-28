@@ -8,6 +8,8 @@ LABEL org.opencontainers.image.source="https://github.com/syntro-opensource/ssde
 ARG PI_VERSION=1.11.0
 
 USER root
+COPY docker/agents/pi/project.md /opt/ssdev/agent-instructions/pi/project.md
+COPY docker/agents/pi/module.md /opt/ssdev/agent-instructions/pi/module.md
 RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION} \
  && npm cache clean --force \
  && chown -R agent:agent /home/agent

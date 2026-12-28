@@ -568,6 +568,7 @@ check_user_config() {
       grep -qx original /opt/ssdev/user-config/nested/target.txt
     '
   run_container --rm --user 12345:12345 --platform "$platform" \
+    -e SSDEV_MODE=project \
     -v "$source:/opt/ssdev/user-config:ro" \
     "$image" sh -c '
       set -eu
@@ -607,6 +608,7 @@ check_user_config() {
   [[ $io_output == *"argument:argument with spaces"* ]] || fail 'mounted-config entrypoint changed arguments'
   container_name="ssdev-smoke-entrypoint-$$-${agent}-${platform_id}"
   run_container -d --name "$container_name" --platform "$platform" \
+    -e SSDEV_MODE=project \
     -v "$source:/opt/ssdev/user-config:ro" \
     "$image" bash -c 'trap "exit 42" TERM; while :; do sleep 1; done' >/dev/null
   sleep 1
@@ -616,6 +618,129 @@ check_user_config() {
   docker rm "$container_name" >/dev/null
   container_name=
   [ "$signal_status" = 42 ] || fail 'mounted-config entrypoint did not preserve signal handling'
+}
+
+check_context() {
+  local platform=$1 image=$2 agent=$3
+  local platform_id=${platform//\//-}
+  local source="$tmp_dir/context-$agent-$platform_id"
+  local project="$tmp_dir/context-project-$agent-$platform_id"
+  local personal_name expected_personal io_output io_status
+  mkdir -p "$source" "$project"
+  case $agent in
+    pi|opencode) personal_name=AGENTS.md ;;
+    copilot) personal_name=copilot-instructions.md ;;
+  esac
+  expected_personal="$tmp_dir/context-personal-$agent-$platform_id"
+  printf '## Personal\n\n- [x] keep **formatting**\n*no final newline*' > "$expected_personal"
+  cp "$expected_personal" "$source/$personal_name"
+  printf 'project sentinel\n' > "$project/sentinel"
+
+  run_container --rm --platform "$platform" \
+    -e SSDEV_MODE=project \
+    -v "$source:/opt/ssdev/user-config:ro" \
+    -v "$project:/var/www/html" \
+    "$image" sh -c '
+      set -eu
+      case $SSDEV_AGENT_NAME in
+        pi) destination=$HOME/.pi/agent/AGENTS.md ;;
+        copilot) destination=$HOME/.copilot/copilot-instructions.md ;;
+        opencode) destination=$HOME/.config/opencode/AGENTS.md ;;
+      esac
+      expected=$(mktemp)
+      trap "rm -f \"$expected\"" EXIT
+      cat "/opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/project.md" > "$expected"
+      printf "\n\n" >> "$expected"
+      cat "/opt/ssdev/user-config/$1" >> "$expected"
+      cmp "$expected" "$destination"
+      grep -F '"'"'SSDEV_PROJECT_DIR'"'"' "$destination" >/dev/null
+      grep -F '"'"'playwright screenshot --browser chromium "$SSDEV_APP_URL" /tmp/application.png'"'"' "$destination" >/dev/null
+      ! grep -F '"'"'ssdev update-module-deps'"'"' "$destination" >/dev/null
+      test "$(cat /var/www/html/sentinel)" = "project sentinel"
+    ' sh "$personal_name"
+  cmp "$expected_personal" "$source/$personal_name"
+  grep -qx 'project sentinel' "$project/sentinel"
+
+  run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
+    set -eu
+    case $SSDEV_AGENT_NAME in
+      pi) native_dir=$HOME/.pi/agent; native_file=$native_dir/AGENTS.md ;;
+      copilot) native_dir=$HOME/.copilot; native_file=$native_dir/copilot-instructions.md ;;
+      opencode) native_dir=$HOME/.config/opencode; native_file=$native_dir/AGENTS.md ;;
+    esac
+    rm -rf "$native_dir"
+    SSDEV_MODE=unknown /usr/local/bin/ssdev-agent-entrypoint true
+    test ! -e "$native_file"
+    SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true
+    SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true
+    cmp /opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/project.md "$native_file"
+    ! grep -F '"'"'ssdev update-module-deps'"'"' "$native_file" >/dev/null
+    SSDEV_MODE=module /usr/local/bin/ssdev-agent-entrypoint true
+    cmp /opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md "$native_file"
+    grep -F '"'"'ssdev update-module-deps'"'"' "$native_file" >/dev/null
+    SSDEV_MODE= /usr/local/bin/ssdev-agent-entrypoint true
+    cmp /opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md "$native_file"
+    env -u SSDEV_MODE /usr/local/bin/ssdev-agent-entrypoint true
+    cmp /opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md "$native_file"
+  '
+
+  run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
+    set -eu
+    case $SSDEV_AGENT_NAME in
+      pi) native_dir=$HOME/.pi/agent; native_file=$native_dir/AGENTS.md ;;
+      copilot) native_dir=$HOME/.copilot; native_file=$native_dir/copilot-instructions.md ;;
+      opencode) native_dir=$HOME/.config/opencode; native_file=$native_dir/AGENTS.md ;;
+    esac
+    rm -rf "$native_dir"
+    mkdir -p "$native_dir"
+    printf "do not change" > "$HOME/context-target"
+    ln -s "$HOME/context-target" "$native_file"
+    if SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-error; then
+      echo "symlinked native instructions were replaced" >&2
+      exit 1
+    fi
+    test "$(cat "$HOME/context-target")" = "do not change"
+    grep -F "symlink" /tmp/context-error >/dev/null
+    rm -rf "$native_dir"
+    mkdir -p "$HOME/context-target-dir"
+    ln -s "$HOME/context-target-dir" "$native_dir"
+    if SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-error; then
+      echo "symlinked native directory was followed" >&2
+      exit 1
+    fi
+    test -z "$(find "$HOME/context-target-dir" -type f -print -quit)"
+    grep -F "symlink" /tmp/context-error >/dev/null
+  '
+
+  run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
+    set -u
+    case $SSDEV_AGENT_NAME in
+      pi) native_dir=$HOME/.pi/agent; native_file=$native_dir/AGENTS.md ;;
+      copilot) native_dir=$HOME/.copilot; native_file=$native_dir/copilot-instructions.md ;;
+      opencode) native_dir=$HOME/.config/opencode; native_file=$native_dir/AGENTS.md ;;
+    esac
+    native_name=${native_file##*/}
+    native_dir=/workspace/${native_dir#"$HOME"/}
+    native_file=$native_dir/$native_name
+    rm -rf "$native_dir"
+    HOME=/workspace SSDEV_PROJECT_DIR=/workspace SSDEV_MODE=project \
+      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-overlap-error
+    status=$?
+    test "$status" -ne 0
+    test ! -e "$native_file"
+    grep -F "refusing to write" /tmp/context-overlap-error >/dev/null
+  ' || fail 'context overlap smoke failed'
+
+  set +e
+  io_output=$(printf 'context stdin\n' | run_container --rm -i --platform "$platform" \
+    -e SSDEV_MODE=project "$image" sh -c 'cat; printf "argument:%s\n" "$1"; exit 23' sh 'argument with spaces')
+  io_status=$?
+  set -e
+  [ "$io_status" -eq 23 ] || fail 'context entrypoint changed the command exit status'
+  [[ $io_output == *'context stdin'* && $io_output == *'argument:argument with spaces'* ]] \
+    || fail 'context entrypoint changed streams or arguments'
+  run_container --rm -t --platform "$platform" -e SSDEV_MODE=project \
+    "$image" sh -c 'test -t 0 && test -t 1'
 }
 
 check_agent() {
@@ -629,6 +754,7 @@ check_agent() {
     check_tools "$platform" "$image"
     check_config "$platform" "$image" "[\"$agent\"]" /usr/local/bin/ssdev-agent-entrypoint
     check_user_config "$platform" "$image" "$agent"
+    check_context "$platform" "$image" "$agent"
     check_user_override "$platform" "$image"
     check_no_apache "$platform" "$image"
     check_stop "$platform" "$image"

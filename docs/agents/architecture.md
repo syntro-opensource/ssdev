@@ -20,8 +20,11 @@ recorded image digests before regular-tag promotion. See
 - `commands/index.js` exports the command handlers. Most handlers use `docker/withComposeConfig.js` to discover the current instance and build a Compose configuration.
 - `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`. Coding-agent commands add a dedicated `agent` service with mode-specific mounts, working directory, and a `host` dependency; module agents also receive the container-internal dependency updater. Its environment includes `SSDEV_MODE`, project/app/vendor/bin
   paths, and `SSDEV_APP_URL=http://host`, derived from the effective mode; its
-  existing mode-specific `working_dir` is unchanged. The Bash entrypoint uses
-  `cd -P` and `exec -- "$@"`, so the target inherits the effective `PWD`,
+  existing mode-specific `working_dir` is unchanged. After optional native
+  configuration copying, the Bash entrypoint selects static project/module
+  instructions solely by `SSDEV_MODE` and prepares the disposable native file
+  without following symlinks. It uses `cd -P` and `exec -- "$@"`, so the target
+  inherits the effective `PWD`,
   controlling terminal, job control, and native signals/statuses without a
   child-process or signal-forwarding layer. `SSDEV_PROJECT_DIR` and the caller's
   directory remain unchanged; the Node helper only handles URL, help, and errors.

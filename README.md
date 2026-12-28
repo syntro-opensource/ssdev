@@ -15,6 +15,7 @@ ssdev provides a Docker-based development environment for Silverstripe applicati
 - Read-only environment inspection with `ssdev status [--json]` and bounded readiness waits with `ssdev wait`.
 - Isolated Docker images for Pi, GitHub Copilot CLI, and OpenCode coding agents, inheriting the host PHP runtime by default and runnable interactively or unattended with `ssdev agent <name>`.
 - Reusable `~/.ssdev` native agent configuration with read-only host sources and isolated, ephemeral container copies.
+- Mode-specific static instructions for Pi, GitHub Copilot CLI, and OpenCode, delivered through their native user-level files.
 - A container-internal `ssdev` proxy for local command execution, module dependency updates, and internal URL discovery without Docker access.
 - Commands for startup, inspection, execution, builds, and cleanup.
 

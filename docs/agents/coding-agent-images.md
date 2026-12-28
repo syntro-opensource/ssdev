@@ -40,9 +40,17 @@ with `HOME=/home/agent` and `/workspace` as the default directory.
 The base image contains `/usr/local/bin/ssdev-agent-entrypoint` and the
 `/usr/local/bin/ssdev-agent-config-copy.js` helper. Each agent image sets
 `SSDEV_AGENT_NAME` and uses the entrypoint with its native default command.
+Each image also copies only its own `project.md` and `module.md` pair into
+`/opt/ssdev/agent-instructions/<agent>/`. After the optional configuration copy,
+the entrypoint selects solely by `SSDEV_MODE` and installs the selected static
+file in the agent's native instruction path before `exec "$@"`. It prepends the
+static text and two newlines to personal content without changing those bytes,
+uses a temporary regular file and atomic replacement, and refuses symlink or
+non-regular destinations. Unset, empty, and unknown modes skip this step. A
+custom or older image must provide the corresponding entrypoint and file pair.
 When `/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
-selected tree into the agent's native home before `exec "$@"`; without the
-mount it simply executes the command. The helper uses Node's non-dereferencing
+selected tree into the agent's native home before context preparation; without
+the mount it still prepares context for a recognized mode. The helper uses Node's non-dereferencing
 recursive copy, validates complete relative symlink chains, skips unsupported
 links with stderr warnings, and makes the copied tree owner-writable without
 removing execute bits. It installs the copy only after a successful preparation.
@@ -231,9 +239,9 @@ default commands, and clean stopping. Agent smoke tests also mount a synthetic
 read-only user configuration and verify complete copies, dotfiles, executable
 bits, sibling and nested symlinks, unsafe links, read-only directories, special
 files, UID/GID-specific homes, source preservation, independent session copies,
-startup without configuration, and stdin/argument/exit-status/signal forwarding.
-Set
-`SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
+startup without configuration, mode-specific instruction selection and merging,
+personal-content and symlink safety, repeated launches, and stdin/argument/exit-status/signal forwarding.
+Set `SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
 for a local run. CI sets `SSDEV_SMOKE_PULL=0` and selects one platform per native
 job. A central container-run wrapper adds `docker run --pull=never` to every smoke-test
 container in this mode. Every image is loaded locally before testing, and a missing
