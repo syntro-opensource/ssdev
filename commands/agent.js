@@ -3,6 +3,7 @@ const path = require('path');
 const withComposeConfig = require('../docker/withComposeConfig');
 const execComposeWithTTY = require('../docker/execComposeWithTTY');
 const provisionModule = require('./moduleProvisioning');
+const { prepareAgentConfig } = require('../docker/agentConfig');
 
 function warnAboutGitWorktree() {
   const gitPath = path.join(process.cwd(), '.git');
@@ -26,12 +27,15 @@ const executables = {
 
 async function agent(args) {
   warnAboutGitWorktree();
+  const agentConfig = prepareAgentConfig(args.name);
   const agentArgs = [
     ...(Array.isArray(args.args) ? args.args : []),
     ...(Array.isArray(args['--']) ? args['--'] : []),
   ];
   return withComposeConfig(
-    { ...args, agent: true, codingAgent: args.name },
+    {
+      ...args, agent: true, codingAgent: args.name, agentConfig,
+    },
     async (config, effectiveArgs = args) => {
       await provisionModule(effectiveArgs, config, 'ensure');
       await provisionModule.prepareAgentVolume(effectiveArgs, config);

@@ -8,10 +8,20 @@ const YAML = require('yaml');
 const cli = path.join(__dirname, 'cli.js');
 const agentProjectName = require('./docker/agentProjectName');
 
+const configDirectories = [];
+
+afterEach(() => {
+  while (configDirectories.length) {
+    fs.rmSync(configDirectories.pop(), { recursive: true, force: true });
+  }
+});
+
 function fixture(mode = 'project') {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-command-'));
   const binDirectory = path.join(directory, 'bin');
   const callsFile = path.join(directory, 'docker-calls.jsonl');
+  const configDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'ssdev-agent-command-config-'));
+  configDirectories.push(configDirectory);
   fs.mkdirSync(binDirectory);
   fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
     name: 'agent-command-test',
@@ -39,10 +49,12 @@ function fixture(mode = 'project') {
   ].join('\n'), { mode: 0o755 });
   return {
     directory,
+    configDirectory,
     env: {
       ...process.env,
       PATH: `${binDirectory}:${process.env.PATH}`,
       SSDEV_DOCKER_CALLS: callsFile,
+      SSDEV_CONFIG_DIR: configDirectory,
     },
     calls: () => (fs.existsSync(callsFile) ? fs.readFileSync(callsFile, 'utf8').trim().split('\n')
       .filter(Boolean)
@@ -517,6 +529,68 @@ test('ensures existing module provisioning before starting the agent', () => {
     const agentArgs = calls()[2];
     expect(agentArgs).not.toContain('--no-deps');
     expect(agentArgs.slice(-3)).toEqual(['agent', 'pi', 'review the module']);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('mounts the selected user configuration read-only', () => {
+  const {
+    directory, env, calls, configDirectory,
+  } = fixture();
+  const configRoot = path.join(configDirectory, 'custom-config');
+  const source = path.join(configDirectory, 'native-pi');
+  fs.mkdirSync(configRoot);
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(configRoot, 'config.json'), JSON.stringify({
+    agents: { pi: { configDir: source } },
+  }));
+  try {
+    const result = run(directory, { ...env, SSDEV_CONFIG_DIR: configRoot }, cli, ['agent', 'pi']);
+    expect(result.status).toBe(0);
+    const compose = YAML.parse(fs.readFileSync(`${env.SSDEV_DOCKER_CALLS}.compose`, 'utf8'));
+    const mountedSource = fs.realpathSync(source);
+    expect(compose.services.agent.volumes.filter((volume) => volume.target === '/opt/ssdev/user-config')).toEqual([
+      {
+        type: 'bind', source: mountedSource, target: '/opt/ssdev/user-config', read_only: true,
+      },
+    ]);
+    expect(compose.services.agent.environment.SSDEV_AGENT_NAME).toBe('pi');
+    expect(calls()).toHaveLength(1);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('reports malformed user configuration before calling Docker', () => {
+  const {
+    directory, env, calls, configDirectory,
+  } = fixture();
+  const configRoot = path.join(configDirectory, 'broken-config');
+  fs.mkdirSync(configRoot);
+  fs.writeFileSync(path.join(configRoot, 'config.json'), '{broken');
+  try {
+    const result = run(directory, { ...env, SSDEV_CONFIG_DIR: configRoot }, cli, ['agent', 'pi']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('malformed JSON');
+    expect(calls()).toHaveLength(0);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('rejects project settings that attempt to select a host configDir', () => {
+  const { directory, env, calls } = fixture();
+  const projectSource = path.join(directory, 'project-selected');
+  fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({
+    name: 'agent-project-config-boundary',
+    ssdev: { agents: { pi: { configDir: projectSource } } },
+  }));
+  try {
+    const result = run(directory, env, cli, ['agent', 'pi']);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/agents/);
+    expect(calls()).toHaveLength(0);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

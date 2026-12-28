@@ -14,6 +14,8 @@ RUN npm install -g @opencode/cli@${OPENCODE_VERSION} \
 
 USER agent
 RUN opencode --version
+ENV SSDEV_AGENT_NAME=opencode
 WORKDIR /workspace
 
+ENTRYPOINT ["/usr/local/bin/ssdev-agent-entrypoint"]
 CMD ["opencode"]

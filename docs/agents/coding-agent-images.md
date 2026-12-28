@@ -35,6 +35,35 @@ agent images inherit `BASE_IMAGE` and contain only their agent-specific npm
 installation and configuration. They run as non-root `agent` (UID/GID 1000),
 with `HOME=/home/agent` and `/workspace` as the default directory.
 
+### User configuration entrypoint
+
+The base image contains `/usr/local/bin/ssdev-agent-entrypoint` and the
+`/usr/local/bin/ssdev-agent-config-copy.js` helper. Each agent image sets
+`SSDEV_AGENT_NAME` and uses the entrypoint with its native default command.
+When `/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
+selected tree into the agent's native home before `exec "$@"`; without the
+mount it simply executes the command. The helper uses Node's non-dereferencing
+recursive copy, validates complete relative symlink chains, skips unsupported
+links with stderr warnings, and makes the copied tree owner-writable without
+removing execute bits. It installs the copy only after a successful preparation.
+
+The host-side CLI resolves `SSDEV_CONFIG_DIR` (default `~/.ssdev`) and the
+optional `config.json` `agents.<name>.configDir` setting. It mounts only the
+selected source at `/opt/ssdev/user-config:ro`; project settings cannot select
+host sources. Native destinations are `$HOME/.pi/agent`, `$HOME/.copilot`, and
+`$HOME/.config/opencode` for Pi, Copilot CLI, and OpenCode respectively. Linux
+UID/GID overrides therefore use destinations below `/tmp` when `HOME=/tmp`.
+Each container receives a fresh copy, and host files are never synchronized
+back. Native environment variables are not interpreted or changed. The helper
+makes the copied tree owner-writable before removing unsupported entries. It
+refuses persistent mounts at the destination, an ancestor, or a nested entry,
+and aborts without deleting existing files when mount inspection fails. Links
+with missing intermediate path components are skipped with a warning. The shell
+entrypoint has one extension point after optional configuration preparation and
+before `exec` for #214, including when no personal configuration is present. See
+[the developer guide](../developer/coding-agents.md#user-configuration-and-isolated-native-homes)
+for the complete trust boundary and examples.
+
 The shared base appends `/var/www/html/vendor/bin` to the inherited `PATH`.
 Existing system and agent executables retain precedence. This keeps arbitrary
 application Composer binaries discoverable, including binaries installed after
@@ -198,7 +227,12 @@ run attempts without rebuilding successful architecture images.
 `docker/smoke-tests/container-smoke.sh` checks PHP alignment and configuration,
 Composer, Apache, Composer binary discovery, the shared tools, browser startup
 (including Chromium), agent versions, non-root behavior, UID/GID overrides,
-default commands, and clean stopping. Set
+default commands, and clean stopping. Agent smoke tests also mount a synthetic
+read-only user configuration and verify complete copies, dotfiles, executable
+bits, sibling and nested symlinks, unsafe links, read-only directories, special
+files, UID/GID-specific homes, source preservation, independent session copies,
+startup without configuration, and stdin/argument/exit-status/signal forwarding.
+Set
 `SSDEV_SMOKE_PLATFORMS=linux/amd64,linux/arm64` to select platforms
 for a local run. CI sets `SSDEV_SMOKE_PULL=0` and selects one platform per native
 job. A central container-run wrapper adds `docker run --pull=never` to every smoke-test

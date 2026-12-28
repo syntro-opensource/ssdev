@@ -14,7 +14,9 @@ RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent@${PI_VERSION
 
 USER agent
 RUN pi --version
-ENV PI_SKIP_VERSION_CHECK=1
+ENV PI_SKIP_VERSION_CHECK=1 \
+    SSDEV_AGENT_NAME=pi
 WORKDIR /workspace
 
+ENTRYPOINT ["/usr/local/bin/ssdev-agent-entrypoint"]
 CMD ["pi"]
