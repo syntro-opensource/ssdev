@@ -125,6 +125,16 @@ optional `config.json` can select one directory per agent:
 }
 ```
 
+For example, reuse an existing Pi installation without copying it on the host:
+
+```json
+{
+  "agents": {
+    "pi": { "configDir": "/Users/developer/.pi/agent" }
+  }
+}
+```
+
 Relative `configDir` values are resolved against the configuration root;
 absolute values may point outside it. Project `package.json` settings cannot
 select host directories or grant mounts. Malformed JSON, invalid `configDir`
@@ -148,6 +158,11 @@ native directory before executing the original command:
 | Pi | `~/.ssdev/agents/pi/` | `$HOME/.pi/agent/` |
 | GitHub Copilot CLI | `~/.ssdev/agents/copilot/` | `$HOME/.copilot/` |
 | OpenCode | `~/.ssdev/agents/opencode/` | `$HOME/.config/opencode/` |
+
+Personal skills and Copilot profiles keep their native structure, for example
+`~/.ssdev/agents/pi/skills/review/SKILL.md` and
+`~/.ssdev/agents/copilot/agents/reviewer.agent.md`. Repository skills and
+`.github/agents/` profiles remain in the mounted checkout.
 
 On Linux, the container user and `HOME` follow the host UID/GID override; when
 `HOME=/tmp`, the destinations are below `/tmp`. On macOS hosts the container's
