@@ -85,6 +85,96 @@ TTY support off. Arguments after `--` are forwarded unchanged, provisioning does
 not consume their piped input, and the agent's exit code and signals are
 propagated.
 
+## User configuration and isolated native homes
+
+Each agent can use a complete native configuration directory owned by the host
+user. The default layout is:
+
+```text
+~/.ssdev/
+├── config.json                 # optional; ssdev settings only
+└── agents/
+    ├── pi/
+    │   └── skills/
+    ├── copilot/
+    │   ├── agents/
+    │   └── skills/
+    └── opencode/
+        └── skills/
+```
+
+The selected source directory and its missing parents are created with
+user-only permissions when needed. Existing configuration files are preserved;
+ssdev does not generate `config.json` or write into the development checkout.
+Set `SSDEV_CONFIG_DIR` to use another root, including for isolated tests:
+
+```sh
+SSDEV_CONFIG_DIR=/custom/path ssdev agent pi
+```
+
+A relative `SSDEV_CONFIG_DIR` is resolved against the host home directory. The
+optional `config.json` can select one directory per agent:
+
+```json
+{
+  "agents": {
+    "pi": { "configDir": "agents/pi" },
+    "copilot": { "configDir": "agents/copilot" },
+    "opencode": { "configDir": "agents/opencode" }
+  }
+}
+```
+
+Relative `configDir` values are resolved against the configuration root;
+absolute values may point outside it. Project `package.json` settings cannot
+select host directories or grant mounts. Malformed JSON, invalid `configDir`
+values, and unreadable selected sources produce actionable errors on stderr.
+The filesystem root, the host home or its parent, and the Docker socket or its
+parent are refused as sources.
+
+**Trust boundary:** the entire selected tree is readable by the agent, including
+any native authentication files, trust records, history, caches, executable
+content, and unknown files placed there. Do not point it at an untrusted local
+installation. Use a dedicated directory for a narrower selection. ssdev does
+not discover local installations automatically, scan or redact contents, forward
+host secrets, or mount unrelated agent directories.
+
+For each launch, only the selected source is bind-mounted read-only at
+`/opt/ssdev/user-config`. The image entrypoint copies it into a fresh writable
+native directory before executing the original command:
+
+| Agent | Default host source | Writable container destination |
+| --- | --- | --- |
+| Pi | `~/.ssdev/agents/pi/` | `$HOME/.pi/agent/` |
+| GitHub Copilot CLI | `~/.ssdev/agents/copilot/` | `$HOME/.copilot/` |
+| OpenCode | `~/.ssdev/agents/opencode/` | `$HOME/.config/opencode/` |
+
+On Linux, the container user and `HOME` follow the host UID/GID override; when
+`HOME=/tmp`, the destinations are below `/tmp`. On macOS hosts the container's
+non-root home is used. Absolute `PI_CODING_AGENT_DIR`, `COPILOT_HOME`,
+`OPENCODE_CONFIG_DIR`, and OpenCode `XDG_CONFIG_HOME` overrides are also
+respected; relative overrides are rejected. Missing or empty sources are valid
+and allow a clean start.
+
+The copy preserves nested directories, dotfiles, arbitrary filenames, native
+formatting, executable bits, and relative references. Working relative symlink
+chains whose complete targets stay inside the selected tree are preserved.
+Absolute, external, dangling, cyclic, or otherwise unsupported links are skipped
+with a warning on stderr; ssdev never dereferences them into the checkout or
+source configuration. Imported scripts are copied but never executed during
+preparation. A required copy failure stops startup with a non-zero status.
+
+The writable copy belongs to that agent container and is discarded with it.
+Settings changes, trust decisions, sessions, history, caches, and newly installed
+skills do not persist. Every concurrent agent, project, or worktree gets an
+independent copy. Host files are read again on the next launch and are
+authoritative; normal sessions never synchronize changes back. Project skills
+and repository Copilot profiles remain in the mounted checkout and retain native
+discovery. Personal `skills/` directories and Copilot `agents/` profiles are
+copied only for their selected agent. The CLI owns discovery, validation,
+precedence, trust, and tool approval; ssdev does not parse native commands or
+add trust flags. No context files are generated or merged by this copy step.
+
 ## Development environment and Composer tools
 
 Agents started by `ssdev agent` receive the following variables in both
@@ -246,6 +336,21 @@ Override the default command with `bash` to use the tooling directly:
 ```sh
 docker run --rm -it -v "$PWD:/workspace" ghcr.io/syntro-opensource/ssdev-agent-opencode:8.4-apache bash
 ```
+
+Direct Docker commands need no configuration. To reuse a host directory, mount
+only that directory read-only at the staging path; the image entrypoint copies
+it before running the requested command:
+
+```sh
+docker run --rm -it \
+  -v "$PWD:/workspace" \
+  -v "$HOME/.ssdev/agents/pi:/opt/ssdev/user-config:ro" \
+  ghcr.io/syntro-opensource/ssdev-agent-pi:8.4-apache
+```
+
+The same trust boundary and ephemeral-copy rules apply to direct Docker use.
+Overriding the entrypoint explicitly, as with `--entrypoint bash`, bypasses the
+copy step and leaves the command unchanged.
 
 Playwright browsers are stored in `/ms-playwright` (`PLAYWRIGHT_BROWSERS_PATH`).
 Run `playwright` directly, for example `playwright screenshot --browser chromium <url> <file>`.

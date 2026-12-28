@@ -219,6 +219,9 @@ zip -v >/dev/null
 unzip -v >/dev/null
 test -x /usr/local/bin/ssdev
 bash -n /usr/local/bin/ssdev
+test -x /usr/local/bin/ssdev-agent-entrypoint
+bash -n /usr/local/bin/ssdev-agent-entrypoint
+node --check /usr/local/bin/ssdev-agent-config-copy.js
 test -f /usr/local/bin/ssdev.js
 node --check /usr/local/bin/ssdev.js
 SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
@@ -418,7 +421,7 @@ SMOKE
 }
 
 check_config() {
-  local platform=$1 image=$2 expected_cmd=$3
+  local platform=$1 image=$2 expected_cmd=$3 expected_entrypoint=${4:-}
   if ! docker image inspect "$image" >/dev/null 2>&1; then
     if [ "$pull_enabled" = false ]; then
       fail "image $image is not available locally; refusing to pull during smoke testing"
@@ -427,7 +430,16 @@ check_config() {
   fi
   local config
   config=$(docker image inspect --format '{{json .Config}}' "$image")
-  if ! jq -e --argjson cmd "$expected_cmd" '
+  if [ -n "$expected_entrypoint" ]; then
+    if ! jq -e --arg entrypoint "$expected_entrypoint" --argjson cmd "$expected_cmd" '
+      .Entrypoint == [$entrypoint]
+      and .Cmd == $cmd
+      and (.Healthcheck == null or .Healthcheck.Test == ["NONE"])
+      and .StopSignal == "SIGTERM"
+    ' <<< "$config" >/dev/null; then
+      fail "unexpected entrypoint, command, healthcheck, or stop signal for $image: $config"
+    fi
+  elif ! jq -e --argjson cmd "$expected_cmd" '
     (.Entrypoint == [] or .Entrypoint == null)
     and .Cmd == $cmd
     and (.Healthcheck == null or .Healthcheck.Test == ["NONE"])
@@ -509,6 +521,66 @@ check_base() {
   done
 }
 
+check_user_config() {
+  local platform=$1 image=$2 agent=$3
+  local platform_id=${platform//\//-}
+  local source="$tmp_dir/user-config-$agent-$platform_id"
+  mkdir -p "$source/nested" "$source/empty" "$source/skills/review" "$source/agents"
+  printf 'original\n' > "$source/nested/target.txt"
+  printf 'dotfile\n' > "$source/.dotfile"
+  printf 'spaces\n' > "$source/file with spaces"
+  printf '# Skill\n' > "$source/skills/review/SKILL.md"
+  printf '# Reviewer\n' > "$source/agents/reviewer.agent.md"
+  printf '#!/bin/sh\n' > "$source/script"
+  chmod 0751 "$source/script"
+  chmod -R a+rX "$source"
+  ln -s nested/target.txt "$source/link"
+  ln -s link "$source/chain"
+  ln -s ../outside "$source/external"
+  ln -s /etc/passwd "$source/absolute"
+  run_container --rm --platform "$platform" \
+    -v "$source:/opt/ssdev/user-config:ro" \
+    "$image" sh -c '
+      set -eu
+      case $SSDEV_AGENT_NAME in
+        pi) destination=$HOME/.pi/agent ;;
+        copilot) destination=$HOME/.copilot ;;
+        opencode) destination=$HOME/.config/opencode ;;
+      esac
+      test -f "$destination/nested/target.txt"
+      test -f "$destination/.dotfile"
+      test -f "$destination/file with spaces"
+      test -d "$destination/empty"
+      test -f "$destination/skills/review/SKILL.md"
+      if [ "$SSDEV_AGENT_NAME" = copilot ]; then
+        test -f "$destination/agents/reviewer.agent.md"
+      fi
+      test -x "$destination/script"
+      test "$(readlink "$destination/link")" = nested/target.txt
+      test "$(readlink "$destination/chain")" = link
+      test ! -L "$destination/external"
+      test ! -L "$destination/absolute"
+      printf "runtime\n" > "$destination/nested/target.txt"
+      grep -qx original /opt/ssdev/user-config/nested/target.txt
+    '
+  run_container --rm --user 12345:12345 --platform "$platform" \
+    -v "$source:/opt/ssdev/user-config:ro" \
+    "$image" sh -c '
+      set -eu
+      case $SSDEV_AGENT_NAME in
+        pi) destination=/tmp/.pi/agent ;;
+        copilot) destination=/tmp/.copilot ;;
+        opencode) destination=/tmp/.config/opencode ;;
+      esac
+      test -f "$destination/nested/target.txt"
+    '
+  if run_container --rm --platform "$platform" "$image" sh -c 'exit 23'; then
+    fail 'agent entrypoint did not propagate the command exit status'
+  else
+    [ "$?" -eq 23 ] || fail 'agent entrypoint changed the command exit status'
+  fi
+}
+
 check_agent() {
   local host=$1 base=$2 image=$3 agent=$4 version=$5 expected=$6 platform
   for platform in "${platform_list[@]}"; do
@@ -518,7 +590,8 @@ check_agent() {
     check_alignment "$platform" "$expected" "$host" "$base" "$image"
     check_composer "$platform" "$image"
     check_tools "$platform" "$image"
-    check_config "$platform" "$image" "[\"$agent\"]"
+    check_config "$platform" "$image" "[\"$agent\"]" /usr/local/bin/ssdev-agent-entrypoint
+    check_user_config "$platform" "$image" "$agent"
     check_user_override "$platform" "$image"
     check_no_apache "$platform" "$image"
     check_stop "$platform" "$image"

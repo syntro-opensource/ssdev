@@ -14,7 +14,9 @@ RUN npm install -g @github/copilot@${COPILOT_VERSION} \
 
 USER agent
 RUN copilot --version
-ENV COPILOT_AUTO_UPDATE=false
+ENV COPILOT_AUTO_UPDATE=false \
+    SSDEV_AGENT_NAME=copilot
 WORKDIR /workspace
 
+ENTRYPOINT ["/usr/local/bin/ssdev-agent-entrypoint"]
 CMD ["copilot"]

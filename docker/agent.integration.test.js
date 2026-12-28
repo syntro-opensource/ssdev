@@ -19,7 +19,12 @@ function run(command, args, cwd) {
   const cliArgs = command === process.execPath && args[0] === cli
     ? [cli, ...imageArgs, ...args.slice(1)]
     : args;
-  return spawnSync(command, cliArgs, { cwd, encoding: 'utf8', timeout: 180000 });
+  return spawnSync(command, cliArgs, {
+    cwd,
+    encoding: 'utf8',
+    timeout: 180000,
+    env: { ...process.env, SSDEV_CONFIG_DIR: path.join(cwd, '.ssdev-test-config') },
+  });
 }
 
 // Invoke the real CLI and fail immediately with its output on an unexpected error.

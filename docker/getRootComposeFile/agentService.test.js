@@ -157,6 +157,23 @@ test('uses custom agent repositories and explicit tags verbatim', () => {
   expect(service.image).toBe('myregistry.example.com:5000/custom-pi:1.10.0-8.4-apache');
 });
 
+test('mounts only the selected user configuration read-only', () => {
+  const source = path.join(os.tmpdir(), 'selected-agent-config');
+  const service = agentService({
+    ...args,
+    mode: 'project',
+    codingAgent: 'pi',
+    agentConfig: { source },
+  });
+
+  expect(service.volumes.filter((volume) => volume.target === '/opt/ssdev/user-config')).toEqual([
+    {
+      type: 'bind', source, target: '/opt/ssdev/user-config', read_only: true,
+    },
+  ]);
+  expect(service.environment.SSDEV_AGENT_NAME).toBe('pi');
+});
+
 test('rejects unknown agents', () => {
   expect(() => agentService({ ...args, codingAgent: 'unknown' })).toThrow('Unknown coding agent');
 });

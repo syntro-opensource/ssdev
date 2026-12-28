@@ -5,12 +5,14 @@ const agentUser = require('./agentUser');
 const instanceLabels = require('../instanceLabels');
 const { configFromArgs } = require('../../commands/moduleConfig');
 const { resolveImages } = require('../imageResolution');
+const { resolveAgentConfig } = require('../agentConfig');
 
 function agentService(args) {
   const images = resolveImages(args);
   const image = images[args.codingAgent];
   if (!image) throw new Error(`Unknown coding agent: ${args.codingAgent}`);
   const user = agentUser();
+  const agentConfig = args.agentConfig || resolveAgentConfig(args.codingAgent);
   const host = hostEnv(args, { includeApache: false });
   const moduleMode = args.mode === 'module';
   const projectDir = moduleMode ? '/workspace/module' : '/var/www/html';
@@ -34,6 +36,7 @@ function agentService(args) {
     SSDEV_VENDOR_DIR: vendorDir,
     SSDEV_BIN_DIR: `${vendorDir}/bin`,
     SSDEV_APP_URL: 'http://host',
+    SSDEV_AGENT_NAME: args.codingAgent,
   };
   if (moduleMode) {
     const commands = path.join(__dirname, '..', '..', 'commands');
@@ -69,6 +72,12 @@ function agentService(args) {
     // The host provisioning prepares module_data for this supplementary group.
     service.group_add = ['33'];
   }
+  service.volumes.push({
+    type: 'bind',
+    source: agentConfig.source,
+    target: '/opt/ssdev/user-config',
+    read_only: true,
+  });
   return service;
 }
 
