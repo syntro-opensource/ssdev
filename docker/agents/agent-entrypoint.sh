@@ -57,7 +57,7 @@ assert_safe_home() {
 
 # Install one mode's static instructions without following native symlinks.
 prepare_context() {
-  local agent=$1 mode=$2 home=$3 fresh_copy=$4
+  local agent=$1 mode=$2 home=$3
   local context_file other_context_file native_dir native_file relative current part
   local context_size other_size other_prefix_size skip_personal protected protected_root
   local -a parts
@@ -157,27 +157,25 @@ prepare_context() {
   cat -- "$context_file" > "$context_temp"
   if [[ -e $native_file ]]; then
     skip_personal=0
-    # Without a fresh source copy, recognize either mode's previous output.
-    if [[ $fresh_copy == 0 ]] && cmp -s -- "$context_file" "$native_file"; then
+    # Recognize either mode's previous output in fresh and existing copies.
+    if cmp -s -- "$context_file" "$native_file"; then
       return 0
     fi
     printf '\n\n' >> "$context_temp"
-    if [[ $fresh_copy == 0 ]]; then
-      context_size=$(wc -c < "$context_file")
-      if cmp -s -n "$((context_size + 2))" <(cat -- "$context_file"; printf '\n\n') -- "$native_file"; then
-        return 0
-      fi
-      if [[ -f $other_context_file && ! -L $other_context_file && -r $other_context_file ]]; then
-        if cmp -s -- "$other_context_file" "$native_file"; then
-          cat -- "$context_file" > "$context_temp"
+    context_size=$(wc -c < "$context_file")
+    if cmp -s -n "$((context_size + 2))" <(cat -- "$context_file"; printf '\n\n') -- "$native_file"; then
+      return 0
+    fi
+    if [[ -f $other_context_file && ! -L $other_context_file && -r $other_context_file ]]; then
+      if cmp -s -- "$other_context_file" "$native_file"; then
+        cat -- "$context_file" > "$context_temp"
+        skip_personal=1
+      else
+        other_size=$(wc -c < "$other_context_file")
+        other_prefix_size=$((other_size + 2))
+        if cmp -s -n "$other_prefix_size" <(cat -- "$other_context_file"; printf '\n\n') -- "$native_file"; then
+          tail -c "+$((other_prefix_size + 1))" -- "$native_file" >> "$context_temp"
           skip_personal=1
-        else
-          other_size=$(wc -c < "$other_context_file")
-          other_prefix_size=$((other_size + 2))
-          if cmp -s -n "$other_prefix_size" <(cat -- "$other_context_file"; printf '\n\n') -- "$native_file"; then
-            tail -c "+$((other_prefix_size + 1))" -- "$native_file" >> "$context_temp"
-            skip_personal=1
-          fi
         fi
       fi
     fi
@@ -226,10 +224,8 @@ if [[ $staging_state == present || $mode == project || $mode == module ]]; then
     exit 1
   fi
 
-  fresh_copy=0
   if [[ $staging_state == present ]]; then
     node /usr/local/bin/ssdev-agent-config-copy.js "$agent" "$source_dir" "$home" || exit 1
-    fresh_copy=1
   fi
   if [[ $mode == project || $mode == module ]]; then
     (
@@ -237,7 +233,7 @@ if [[ $staging_state == present || $mode == project || $mode == module ]]; then
       context_temp=
       trap 'if [[ -n $context_temp ]]; then rm -f -- "$context_temp"; fi' EXIT
       trap 'printf "ssdev: could not prepare native instructions\n" >&2' ERR
-      prepare_context "$agent" "$mode" "$home" "$fresh_copy"
+      prepare_context "$agent" "$mode" "$home"
     )
   fi
 fi

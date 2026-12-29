@@ -628,7 +628,7 @@ check_context() {
   local source="$tmp_dir/context-$agent-$platform_id"
   local project="$tmp_dir/context-project-$agent-$platform_id"
   local personal_name expected_personal io_output io_status
-  local persistent native_target persistent_name relative_native_dir output
+  local persistent native_target persistent_name relative_native_dir output old_source
   mkdir -p "$source" "$project"
   case $agent in
     pi|opencode) personal_name=AGENTS.md ;;
@@ -663,6 +663,31 @@ check_context() {
     ' sh "$personal_name"
   cmp "$expected_personal" "$source/$personal_name"
   grep -qx 'project sentinel' "$project/sentinel"
+
+  old_source="$tmp_dir/context-old-$agent-$platform_id"
+  mkdir -p "$old_source"
+  run_container --rm --platform "$platform" --entrypoint cat "$image" \
+    "/opt/ssdev/agent-instructions/$agent/project.md" > "$old_source/$personal_name"
+  printf '\n\n' >> "$old_source/$personal_name"
+  printf '## Personal suffix\n\n- [x] keep this' > "$old_source/personal-suffix"
+  cat "$old_source/personal-suffix" >> "$old_source/$personal_name"
+  run_container --rm --platform "$platform" \
+    -e SSDEV_MODE=module \
+    -v "$old_source:/opt/ssdev/user-config:ro" \
+    "$image" sh -c '
+      set -eu
+      case $SSDEV_AGENT_NAME in
+        pi) destination=$HOME/.pi/agent/AGENTS.md ;;
+        copilot) destination=$HOME/.copilot/copilot-instructions.md ;;
+        opencode) destination=$HOME/.config/opencode/AGENTS.md ;;
+      esac
+      expected=$(mktemp)
+      trap "rm -f \"$expected\"" EXIT
+      cat "/opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md" > "$expected"
+      printf "\n\n" >> "$expected"
+      cat /opt/ssdev/user-config/personal-suffix >> "$expected"
+      cmp "$expected" "$destination"
+    '
 
   run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
     set -eu
