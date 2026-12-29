@@ -52,7 +52,9 @@ symlink or non-regular destinations, and preserves a usable original `HOME`
 for `exec` (or exports the selected fallback). Unset, empty, and unknown modes
 skip this step. A
 custom or older image must provide the corresponding entrypoint, context merge
-helper, context manifest, and file pair.
+helper, context manifest, and file pair. When changing static instruction text,
+add its body hash to `context-manifest.json`; unknown blocks are preserved rather
+than deleted.
 When `/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
 selected tree into the agent's native home before context preparation; without
 the mount it still prepares context for a recognized mode. The helper uses Node's non-dereferencing

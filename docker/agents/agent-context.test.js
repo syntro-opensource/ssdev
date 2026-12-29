@@ -1,6 +1,7 @@
 /* eslint-env jest */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { mergeContext } = require('./agent-context');
 
 const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'context-manifest.json'), 'utf8'));
@@ -65,6 +66,26 @@ test('preserves personal Markdown that resembles a generated block', () => {
   ].join('\n'));
   const native = Buffer.concat([currentProject, newlinePair, fake, personal]);
   expect(merge(currentProject, native)).toEqual(native);
+});
+
+test('preserves a self-hashed personal block', () => {
+  const fakeBody = Buffer.from('# ssdev module environment\narbitrary personal body\n');
+  const hash = crypto.createHash('sha256').update(fakeBody).digest('hex');
+  const marker = `<!-- ssdev:generated-context-end sha256:${hash} -->\n\n`;
+  const fake = Buffer.concat([fakeBody, Buffer.from(marker)]);
+  const native = Buffer.concat([currentProject, newlinePair, fake, personal]);
+  expect(merge(currentProject, native)).toEqual(native);
+});
+
+test('does not hang on a marker before a heading', () => {
+  const emptyHash = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const native = Buffer.concat([
+    Buffer.from(`<!-- ssdev:generated-context-end sha256:${emptyHash} -->\n\n`),
+    Buffer.from('# ssdev project environment\n'),
+  ]);
+  expect(merge(currentProject, native)).toEqual(
+    Buffer.concat([currentProject, newlinePair, native]),
+  );
 });
 
 test('preserves an empty personal suffix delimiter', () => {

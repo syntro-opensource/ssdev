@@ -79,6 +79,20 @@ function exactBlock(data, start, end, mode, manifest) {
 }
 
 /**
+ * Validate a hashed body against known generated content.
+ * @param {Buffer} body generated block body
+ * @param {string} mode project or module
+ * @param {Object} manifest known generated blocks
+ * @return {boolean} whether the complete body is known
+ */
+function knownHashedBlock(body, mode, manifest) {
+  const hash = sha256(body);
+  return manifest.hashed.some((entry) => (
+    entry.mode === mode && entry.size === body.length && entry.sha256 === hash
+  ));
+}
+
+/**
  * Find a validated generated block beginning at a heading.
  * @param {Buffer} data native file bytes
  * @param {number} start heading offset
@@ -90,16 +104,21 @@ function parseBlockAt(data, start, mode, manifest) {
   const text = data.toString('latin1');
   const candidates = [];
   const add = (end) => {
+    if (end <= start) return;
     const delimiter = delimiterAt(data, end);
-    if (delimiter) candidates.push({ end, ...delimiter });
+    if (delimiter && delimiter.personalStart > start) {
+      candidates.push({ end, ...delimiter });
+    }
   };
 
   const hashPattern = /<!-- ssdev:generated-context-end sha256:([0-9a-f]{64}) -->/g;
   for (const match of text.matchAll(hashPattern)) {
+    if (match.index < start) continue;
     const markerEnd = match.index + match[0].length;
     if (text[markerEnd] !== '\n'
       || (match.index > start && text[match.index - 1] !== '\n')) continue;
-    if (sha256(data.subarray(start, match.index)) !== match[1]) continue;
+    const body = data.subarray(start, match.index);
+    if (sha256(body) !== match[1] || !knownHashedBlock(body, mode, manifest)) continue;
     add(markerEnd + 1);
   }
 
@@ -145,7 +164,7 @@ function parseNative(data, manifest) {
     const heading = nextHeading(data, scan);
     if (!heading) break;
     const block = parseBlockAt(data, heading.offset, heading.mode, manifest);
-    if (!block) {
+    if (!block || block.personalStart <= heading.offset) {
       scan = heading.offset + 1;
       continue;
     }
@@ -166,17 +185,21 @@ function parseNative(data, manifest) {
 /**
  * Validate the current static context and its content hash.
  * @param {Buffer} current current static context bytes
+ * @param {Object} manifest known generated blocks
  * @return {void}
  */
-function validateCurrentContext(current) {
+function validateCurrentContext(current, manifest) {
   const text = current.toString('latin1');
   const match = /<!-- ssdev:generated-context-end sha256:([0-9a-f]{64}) -->\n$/.exec(text);
   if (!match) throw new Error('current context has no hashed end marker');
-  if (!headingAt(current, 0, 'project') && !headingAt(current, 0, 'module')) {
-    throw new Error('current context has no generated heading');
-  }
-  if (sha256(current.subarray(0, match.index)) !== match[1]) {
-    throw new Error('current context hash mismatch');
+  let mode = null;
+  if (headingAt(current, 0, 'project')) mode = 'project';
+  else if (headingAt(current, 0, 'module')) mode = 'module';
+  if (!mode) throw new Error('current context has no generated heading');
+  const body = current.subarray(0, match.index);
+  if (sha256(body) !== match[1]) throw new Error('current context hash mismatch');
+  if (!knownHashedBlock(body, mode, manifest)) {
+    throw new Error('current context is not known generated content');
   }
 }
 
@@ -189,7 +212,7 @@ function validateCurrentContext(current) {
  * @return {Buffer} merged instruction bytes
  */
 function mergeContext(current, native, manifest, hasNative) {
-  validateCurrentContext(current);
+  validateCurrentContext(current, manifest);
   if (!hasNative) return current;
   const parsed = parseNative(native, manifest);
   const separator = !parsed.found || parsed.personal.length > 0 || parsed.lastDelimiter ? '\n\n' : '';

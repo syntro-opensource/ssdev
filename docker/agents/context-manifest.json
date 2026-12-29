@@ -105,5 +105,52 @@
       "size": 3489,
       "sha256": "1514f06361477d0548b4ed5a39484c1f7e44344f691a9ad7cf8d598a67ec7081"
     }
+  ],
+  "hashed": [
+    {
+      "mode": "project",
+      "size": 2749,
+      "sha256": "0fd17eb8ec9026bdad5f70638d3de5498638a85d9cf13bbb19a4b9c8cf3ea627"
+    },
+    {
+      "mode": "module",
+      "size": 3420,
+      "sha256": "23e7cdeab0a0281ad576b935cea5782e7b701a0fd90242acf808911b1d69d845"
+    },
+    {
+      "mode": "module",
+      "size": 3567,
+      "sha256": "0ff4e21908c6a2190e5753639218c981dc4ac0b57d41863f8db6bdfd6cf6aafb"
+    },
+    {
+      "mode": "project",
+      "size": 2692,
+      "sha256": "7975d72b9c1f74efc066d39f1efc5ada92c3855e1a8ff82d84376dc259e6b1a5"
+    },
+    {
+      "mode": "module",
+      "size": 3363,
+      "sha256": "734e915ba41313bde8e6188dcbf08ce527d811dd8e6d3dc6dbce8af2f236b934"
+    },
+    {
+      "mode": "module",
+      "size": 3510,
+      "sha256": "574c12655dbde2e6546c14adcab2dd41b9f7d8c494060dcbc4aa197a8f820dfb"
+    },
+    {
+      "mode": "project",
+      "size": 2667,
+      "sha256": "ee1cc8776884e52183aa4c4eedf495c973eab94773ce769205f5cc37be52dfe2"
+    },
+    {
+      "mode": "module",
+      "size": 3338,
+      "sha256": "43daf95f7922b8a3ffe07d776e7b518808935c0f084845f8c5c76674e1494922"
+    },
+    {
+      "mode": "module",
+      "size": 3485,
+      "sha256": "b11116c089644fcb844d9f5a7f52eea732219d1c72c6aba9b8dc772c886e285a"
+    }
   ]
 }
