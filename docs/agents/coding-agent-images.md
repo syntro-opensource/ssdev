@@ -47,12 +47,15 @@ file in the agent's native instruction path before `exec "$@"`. It prepends the
 static text and two newlines to personal content without inspecting or changing
 those bytes, then uses a temporary regular file and atomic replacement. With no
 source mount, it copies an empty temporary tree so repeated launches cannot
-accumulate context. The #215 helper supplies mount-point, symlink and
-protected-path checks; native file symlinks and non-regular destinations are
-rejected. A usable original `HOME` is preserved for `exec` (or exports the
-selected fallback). Unset, empty, and unknown modes skip context preparation. A
-custom or older image must provide the corresponding entrypoint, #215
-configuration copy helper, and file pair.
+accumulate context. When injection is enabled without a mounted configuration
+source, the fresh native configuration directory is empty; preinstalled
+configuration files in that directory are removed. Custom images must provide
+configuration through the supported read-only `/opt/ssdev/user-config` mount.
+The #215 helper supplies mount-point, symlink and protected-path checks; native
+file symlinks and non-regular destinations are rejected. A usable original
+`HOME` is preserved for `exec` (or exports the selected fallback). Unset, empty,
+and unknown modes skip context preparation. A custom or older image must provide
+the corresponding entrypoint, #215 configuration copy helper, and file pair.
 When `/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
 selected tree into the agent's native home before context preparation. The helper uses Node's non-dereferencing
 recursive copy, validates complete relative symlink chains, skips unsupported

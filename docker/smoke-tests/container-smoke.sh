@@ -658,7 +658,10 @@ check_context() {
       cmp "$expected" "$destination"
       grep -F '"'"'SSDEV_PROJECT_DIR'"'"' "$destination" >/dev/null
       grep -F '"'"'playwright screenshot --browser chromium "$SSDEV_APP_URL" /tmp/application.png'"'"' "$destination" >/dev/null
-      ! grep -F '"'"'ssdev update-module-deps'"'"' "$destination" >/dev/null
+      if grep -F '"'"'ssdev update-module-deps'"'"' "$destination" >/dev/null; then
+        echo "project context contains module-only dependency command" >&2
+        exit 1
+      fi
       test "$(cat /var/www/html/sentinel)" = "project sentinel"
     ' sh "$personal_name"
   cmp "$expected_personal" "$source/$personal_name"
@@ -688,6 +691,16 @@ check_context() {
       cmp "$expected" "$destination"
       /usr/local/bin/ssdev-agent-entrypoint true
       cmp "$expected" "$destination"
+      for variable in SSDEV_MODE SSDEV_PROJECT_DIR SSDEV_APP_DIR SSDEV_VENDOR_DIR SSDEV_BIN_DIR SSDEV_APP_URL; do
+        grep -F "$variable" "$destination" >/dev/null
+      done
+      grep -F "worktrees" "$destination" >/dev/null
+      grep -F "playwright screenshot --browser chromium \"\$SSDEV_APP_URL\" /tmp/application.png" "$destination" >/dev/null
+      if [ "$SSDEV_MODE" = module ]; then
+        grep -F "require-dev" "$destination" >/dev/null
+        grep -F "ssdev.module-deps" "$destination" >/dev/null
+        grep -F "ssdev update-module-deps" "$destination" >/dev/null
+      fi
     ' sh "$personal_name"
   done
 
@@ -704,7 +717,10 @@ check_context() {
     SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true
     SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true
     cmp /opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/project.md "$native_file"
-    ! grep -F '"'"'ssdev update-module-deps'"'"' "$native_file" >/dev/null
+    if grep -F '"'"'ssdev update-module-deps'"'"' "$native_file" >/dev/null; then
+      echo "project context contains module-only dependency command" >&2
+      exit 1
+    fi
     SSDEV_MODE=module /usr/local/bin/ssdev-agent-entrypoint true
     cmp /opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md "$native_file"
     grep -F '"'"'ssdev update-module-deps'"'"' "$native_file" >/dev/null

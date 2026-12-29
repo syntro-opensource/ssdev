@@ -232,6 +232,10 @@ other `SSDEV_*` variable is required for this preparation.
 
 For direct Docker use, pass `-e SSDEV_MODE=project` or `-e SSDEV_MODE=module`
 to enable injection. Without a recognized mode, the command runs unchanged.
+When injection is enabled without a mounted configuration source, the entrypoint
+prepares a fresh empty native configuration directory. Configuration files
+preinstalled in that directory are removed. Custom images must provide their
+configuration through the supported read-only `/opt/ssdev/user-config` mount.
 A custom or older image needs its corresponding entrypoint, #215 configuration
 copy helper, and both files at the path above to offer this feature; ssdev does
 not generate them at runtime.

@@ -380,7 +380,6 @@ if (require.main === module) main();
 
 module.exports = {
   NATIVE_DIRECTORIES,
-  assertNoPersistentMounts,
   copyUserConfig,
   resolveLink,
 };
