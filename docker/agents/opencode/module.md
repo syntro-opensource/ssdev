@@ -19,7 +19,7 @@ ssdev exec -- vendor/bin/phpunit "$SSDEV_PROJECT_DIR/tests"
 | Regular module requirement | Module `composer.json` under `require` |
 | Module development dependency | **Both** module `composer.json` under `require-dev` **and** module `package.json` under `ssdev.module-deps`, with consistent version constraints |
 
-Composer does not install a dependency's own development requirements into the consuming application. Run `ssdev update-module-deps` after changing either dependency definition to update the managed application.
+Composer does not install a dependency's own development requirements into the consuming application. After changing either dependency definition, update **both** lists with consistent constraints. Run `ssdev update-module-deps` to synchronize `ssdev.module-deps` into the managed application; Composer reads the module's `composer.json` requirements itself.
 
 ## Commands and browser access
 

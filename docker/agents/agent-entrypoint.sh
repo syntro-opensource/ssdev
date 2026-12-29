@@ -190,6 +190,7 @@ prepare_context() {
 
 source_dir=${SSDEV_USER_CONFIG_DIR:-/opt/ssdev/user-config}
 mode=${SSDEV_MODE:-}
+home_fallback=0
 staging_state=$(node -e '
   const fs = require("fs");
   try {
@@ -215,6 +216,7 @@ if [[ $staging_state == present || $mode == project || $mode == module ]]; then
     else
       home=/tmp
     fi
+    home_fallback=1
   fi
   if [[ ! -d $home || ! -w $home ]]; then
     printf 'ssdev: no writable home directory for %s\n' "$agent" >&2
@@ -238,6 +240,10 @@ if [[ $staging_state == present || $mode == project || $mode == module ]]; then
       prepare_context "$agent" "$mode" "$home" "$fresh_copy"
     )
   fi
+fi
+
+if [[ $home_fallback == 1 ]]; then
+  export HOME="$home"
 fi
 
 exec -- "$@"

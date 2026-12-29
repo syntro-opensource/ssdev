@@ -573,11 +573,13 @@ check_user_config() {
     "$image" sh -c '
       set -eu
       case $SSDEV_AGENT_NAME in
-        pi) destination=/tmp/.pi/agent ;;
-        copilot) destination=/tmp/.copilot ;;
-        opencode) destination=/tmp/.config/opencode ;;
+        pi) destination=$HOME/.pi/agent; native_file=$destination/AGENTS.md ;;
+        copilot) destination=$HOME/.copilot; native_file=$destination/copilot-instructions.md ;;
+        opencode) destination=$HOME/.config/opencode; native_file=$destination/AGENTS.md ;;
       esac
+      test "$HOME" = /tmp
       test -f "$destination/nested/target.txt"
+      test -f "$native_file"
     '
   if run_container --rm --platform "$platform" "$image" sh -c 'exit 23'; then
     fail 'agent entrypoint did not propagate the command exit status'

@@ -224,9 +224,10 @@ original personal content byte-for-byte. No heading, marker, or wrapper is
 added to the personal part, and previous output is never appended. Only the
 disposable native file is changed; persistent mount points, symlinked `HOME`
 components, symlinked or non-regular destinations, and read or write failures
-stop before the command with a diagnostic and non-zero status. The original
-`HOME` is preserved for the executed command. No other `SSDEV_*` variable is
-required for this preparation.
+stop before the command with a diagnostic and non-zero status. A usable
+original `HOME` is preserved for the executed command; if ssdev must select a
+fallback, the command receives that same fallback. No other `SSDEV_*` variable
+is required for this preparation.
 
 For direct Docker use, pass `-e SSDEV_MODE=project` or `-e SSDEV_MODE=module`
 to enable injection. Without a recognized mode, the command runs unchanged.

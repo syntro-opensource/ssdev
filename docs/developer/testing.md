@@ -40,9 +40,12 @@ ssdev run -- composer phpstan
 
 In module mode, the generated Silverstripe instance is the command's working
 directory (`/var/www/html`), while the checked-out module is available at
-`/workspace/module`. Configure tools such as PHPStan or PHPUnit in
-`ssdev.module-deps`; module `require-dev` dependencies are not inherited. For
-example:
+`/workspace/module`. Declare tools such as PHPStan or PHPUnit in both the module
+`composer.json` under `require-dev` and `package.json` under `ssdev.module-deps`,
+with consistent constraints. Update both after changes and run
+`ssdev update-module-deps` to synchronize the package list into the generated
+application; Composer reads the module's `composer.json` requirements itself.
+For example:
 
 ```json
 {

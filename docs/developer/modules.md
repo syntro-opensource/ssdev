@@ -180,10 +180,11 @@ ssdev does not automatically infer a version for transitively required modules.
 
 The managed application does not automatically inherit the module's `require-dev`,
 `autoload-dev`, Composer scripts, repositories, or other root-only Composer
-configuration. Keep both required declarations for each module development
-dependency consistent, and run `ssdev update-module-deps` after changing either
-definition to update the managed application. The update command performs a full
-Composer update, so other packages may also move within their permitted version
+configuration. After changing either declaration, update **both** lists with
+consistent constraints. Run `ssdev update-module-deps` to synchronize
+`ssdev.module-deps` into the managed application; Composer reads the module's
+`composer.json` requirements itself. The update command performs a full Composer
+update, so other packages may also move within their permitted version
 constraints. Normal startup does not run Composer install or update.
 
 ## Workflow
