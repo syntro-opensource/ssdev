@@ -45,6 +45,7 @@ Each image also copies only its own `project.md` and `module.md` pair into
 the entrypoint selects solely by `SSDEV_MODE` and installs the selected static
 file in the agent's native instruction path before `exec "$@"`. It prepends the
 static text and two newlines to personal content without changing those bytes,
+recognizes current and legacy generated end markers for upgrade-safe replacement,
 uses a temporary regular file and atomic replacement, reuses the configuration
 helper's mount-point inspection, rejects symlinked `HOME` components and
 symlink or non-regular destinations, and preserves a usable original `HOME`

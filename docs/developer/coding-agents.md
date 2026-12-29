@@ -221,9 +221,11 @@ The native destinations are:
 The ssdev text is installed once. If the fresh copy contains personal
 instructions, the result is the ssdev text, two newline characters, then the
 original personal content byte-for-byte. No heading, marker, or wrapper is
-added to the personal part, and previous output is never appended. Only the
-disposable native file is changed; persistent mount points, symlinked `HOME`
-components, symlinked or non-regular destinations, and read or write failures
+added to the personal part, and previous output is never appended. A stable end
+marker lets later image upgrades replace the ssdev block without treating it as
+personal content; older blocks are recognized by their existing final trust
+paragraph. Only the disposable native file is changed; persistent mount points,
+symlinked `HOME` components, symlinked or non-regular destinations, and read or write failures
 stop before the command with a diagnostic and non-zero status. A usable
 original `HOME` is preserved for the executed command; if ssdev must select a
 fallback, the command receives that same fallback. No other `SSDEV_*` variable

@@ -55,18 +55,59 @@ assert_safe_home() {
   done
 }
 
+context_personal_offset() {
+  # Args: native file; generated heading; current and legacy end markers.
+  # Prints the byte offset where the personal suffix starts.
+  node -e '
+    const fs = require("fs");
+    const [file, heading, ...markers] = process.argv.slice(1);
+    const data = fs.readFileSync(file);
+    const start = Buffer.from(`${heading}\n`);
+    if (!data.subarray(0, start.length).equals(start)) process.exit(1);
+    let best;
+    for (const marker of markers) {
+      const markerBytes = Buffer.from(marker);
+      let markerAt = data.indexOf(markerBytes, start.length - 1);
+      while (markerAt >= 0) {
+        if (data[markerAt + markerBytes.length] === 10) {
+          const afterMarker = markerAt + markerBytes.length + 1;
+          let personalAt;
+          if (afterMarker === data.length) {
+            personalAt = data.length;
+          } else if (data.subarray(afterMarker, afterMarker + 2).equals(Buffer.from("\n\n"))) {
+            personalAt = afterMarker + 2;
+          } else {
+            markerAt = data.indexOf(markerBytes, markerAt + 1);
+            continue;
+          }
+          if (!best || markerAt < best.markerAt) best = { markerAt, personalAt };
+          break;
+        }
+        markerAt = data.indexOf(markerBytes, markerAt + 1);
+      }
+    }
+    if (!best) process.exit(1);
+    process.stdout.write(String(best.personalAt));
+  ' "$1" "$2" "$3" "$4"
+}
+
 # Install one mode's static instructions without following native symlinks.
 prepare_context() {
   local agent=$1 mode=$2 home=$3
   local context_file other_context_file native_dir native_file relative current part
   local context_size other_size other_prefix_size skip_personal protected protected_root
+  local other_mode previous_mode personal_offset native_size
   local -a parts
   context_file=/opt/ssdev/agent-instructions/$agent/$mode.md
   if [[ $mode == project ]]; then
+    other_mode=module
     other_context_file=/opt/ssdev/agent-instructions/$agent/module.md
   else
+    other_mode=project
     other_context_file=/opt/ssdev/agent-instructions/$agent/project.md
   fi
+  # Normalize only this local view; the executed command keeps its original HOME.
+  home=$(realpath -s -- "$home")
   if [[ ! -f $context_file || -L $context_file || ! -r $context_file ]]; then
     printf 'ssdev: cannot read %s %s instructions: %s\n' "$agent" "$mode" "$context_file" >&2
     return 1
@@ -178,6 +219,22 @@ prepare_context() {
           skip_personal=1
         fi
       fi
+    fi
+    if [[ $skip_personal == 0 ]]; then
+      # Pre-marker images end the generated block with this trust sentence.
+      for previous_mode in "$mode" "$other_mode"; do
+        if personal_offset=$(context_personal_offset "$native_file" "# ssdev $previous_mode environment" \
+          '<!-- ssdev:generated-context-end -->' "no guarantee is made about the model's actual input or behaviour."); then
+          native_size=$(wc -c < "$native_file")
+          if [[ $personal_offset == "$native_size" ]]; then
+            cat -- "$context_file" > "$context_temp"
+          else
+            tail -c "+$((personal_offset + 1))" -- "$native_file" >> "$context_temp"
+          fi
+          skip_personal=1
+          break
+        fi
+      done
     fi
     if [[ $skip_personal == 0 ]]; then
       cat -- "$native_file" >> "$context_temp"

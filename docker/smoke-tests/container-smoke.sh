@@ -628,7 +628,7 @@ check_context() {
   local source="$tmp_dir/context-$agent-$platform_id"
   local project="$tmp_dir/context-project-$agent-$platform_id"
   local personal_name expected_personal io_output io_status
-  local persistent native_target persistent_name relative_native_dir output old_source
+  local persistent native_target persistent_name relative_native_dir output old_source upgrade_source
   mkdir -p "$source" "$project"
   case $agent in
     pi|opencode) personal_name=AGENTS.md ;;
@@ -688,6 +688,42 @@ check_context() {
       cat /opt/ssdev/user-config/personal-suffix >> "$expected"
       cmp "$expected" "$destination"
     '
+
+  upgrade_source="$tmp_dir/context-upgrade-$agent-$platform_id"
+  mkdir -p "$upgrade_source"
+  printf '## Personal suffix\n\nkeep upgrade bytes' > "$upgrade_source/personal-suffix"
+  for upgrade_kind in legacy current; do
+    run_container --rm --platform "$platform" --entrypoint cat "$image" \
+      "/opt/ssdev/agent-instructions/$agent/module.md" > "$upgrade_source/$personal_name"
+    if [[ $upgrade_kind == legacy ]]; then
+      sed -e '/^<!-- ssdev:generated-context-end -->$/d' \
+        -e 's/Composer does not install/Legacy Composer does not install/' \
+        "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
+    else
+      sed 's/Composer does not install/Updated Composer does not install/' \
+        "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
+    fi
+    mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
+    printf '\n\n' >> "$upgrade_source/$personal_name"
+    cat "$upgrade_source/personal-suffix" >> "$upgrade_source/$personal_name"
+    run_container --rm --platform "$platform" \
+      -e SSDEV_MODE=module \
+      -v "$upgrade_source:/opt/ssdev/user-config:ro" \
+      "$image" sh -c '
+        set -eu
+        case $SSDEV_AGENT_NAME in
+          pi) destination=$HOME/.pi/agent/AGENTS.md ;;
+          copilot) destination=$HOME/.copilot/copilot-instructions.md ;;
+          opencode) destination=$HOME/.config/opencode/AGENTS.md ;;
+        esac
+        expected=$(mktemp)
+        trap "rm -f \"$expected\"" EXIT
+        cat "/opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md" > "$expected"
+        printf "\n\n" >> "$expected"
+        cat /opt/ssdev/user-config/personal-suffix >> "$expected"
+        cmp "$expected" "$destination"
+      '
+  done
 
   run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
     set -eu
@@ -751,12 +787,24 @@ check_context() {
     native_dir=/workspace/${native_dir#"$HOME"/}
     native_file=$native_dir/$native_name
     rm -rf "$native_dir"
-    HOME=/workspace SSDEV_PROJECT_DIR=/workspace SSDEV_MODE=project \
+    mkdir -p "$native_dir"
+    cd /tmp
+    HOME=/workspace SSDEV_PROJECT_DIR="$native_dir" SSDEV_MODE=project \
       /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-overlap-error
     status=$?
     test "$status" -ne 0
     test ! -e "$native_file"
     grep -F "refusing to write" /tmp/context-overlap-error >/dev/null
+    HOME=/workspace/. SSDEV_PROJECT_DIR="$native_dir" SSDEV_MODE=project \
+      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-overlap-error
+    status=$?
+    test "$status" -ne 0
+    test ! -e "$native_file"
+    grep -F "refusing to write" /tmp/context-overlap-error >/dev/null
+    output=$(HOME=/workspace/. SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint \
+      sh -c "printf %s \"\$HOME\"")
+    test "$output" = /workspace/.
+    test -f "$native_file"
   ' || fail 'context overlap smoke failed'
 
   persistent="$tmp_dir/context-persistent-$agent-$platform_id"
