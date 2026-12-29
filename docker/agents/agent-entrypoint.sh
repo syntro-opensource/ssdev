@@ -30,6 +30,12 @@ esac
 assert_safe_home() {
   local home=$1 current= part home_root
   local -a parts
+  case $home in
+    *$'\n'*)
+      printf 'ssdev: refusing newline in HOME\n' >&2
+      return 1
+      ;;
+  esac
   if ! home_root=$(realpath -s -- "$home"); then
     printf 'ssdev: cannot inspect HOME: %s\n' "$home" >&2
     return 1
@@ -56,55 +62,81 @@ assert_safe_home() {
 }
 
 context_personal_offset() {
-  # Args: native file; generated heading; current and legacy end markers.
-  # Prints the byte offset where the personal suffix starts.
+  # Args: native file; current mode; other mode; current and legacy end markers.
+  # Prints personal offset, delimiter flag, block count, and first mode.
   node -e '
     const fs = require("fs");
-    const [file, heading, ...markers] = process.argv.slice(1);
+    const [file, currentMode, otherMode, ...markers] = process.argv.slice(1);
     const data = fs.readFileSync(file);
-    const start = Buffer.from(`${heading}\n`);
-    if (!data.subarray(0, start.length).equals(start)) process.exit(1);
-    let best;
-    for (const marker of markers) {
-      const markerBytes = Buffer.from(marker);
-      let markerAt = data.indexOf(markerBytes, start.length - 1);
-      while (markerAt >= 0) {
-        if (data[markerAt + markerBytes.length] === 10) {
-          const afterMarker = markerAt + markerBytes.length + 1;
-          let personalAt;
-          if (afterMarker === data.length) {
-            personalAt = data.length;
-          } else if (data.subarray(afterMarker, afterMarker + 2).equals(Buffer.from("\n\n"))) {
-            personalAt = afterMarker + 2;
-          } else {
-            markerAt = data.indexOf(markerBytes, markerAt + 1);
-            continue;
+    const headings = [currentMode, otherMode].map(mode => ({
+      mode,
+      bytes: Buffer.from(`# ssdev ${mode} environment\n`),
+    }));
+    const markerBytes = markers.map(marker => Buffer.from(marker));
+    const newlinePair = Buffer.from("\n\n");
+
+    function blockEnd(from) {
+      let best;
+      for (const marker of markerBytes) {
+        let markerAt = data.indexOf(marker, from);
+        while (markerAt >= 0) {
+          if (data[markerAt + marker.length] === 10) {
+            const afterMarker = markerAt + marker.length + 1;
+            let personalAt;
+            let delimiter = false;
+            if (afterMarker === data.length) {
+              personalAt = data.length;
+            } else if (data.subarray(afterMarker, afterMarker + 2).equals(newlinePair)) {
+              personalAt = afterMarker + 2;
+              delimiter = true;
+            } else {
+              markerAt = data.indexOf(marker, markerAt + 1);
+              continue;
+            }
+            if (!best || markerAt < best.markerAt) {
+              best = { markerAt, personalAt, delimiter };
+            }
+            break;
           }
-          if (!best || markerAt < best.markerAt) best = { markerAt, personalAt };
-          break;
+          markerAt = data.indexOf(marker, markerAt + 1);
         }
-        markerAt = data.indexOf(markerBytes, markerAt + 1);
       }
+      return best;
     }
-    if (!best) process.exit(1);
-    process.stdout.write(String(best.personalAt));
-  ' "$1" "$2" "$3" "$4"
+
+    let offset = 0;
+    let blocks = 0;
+    let delimiter = false;
+    let firstMode;
+    for (;;) {
+      const heading = headings.find(item =>
+        data.subarray(offset, offset + item.bytes.length).equals(item.bytes));
+      if (!heading) break;
+      const end = blockEnd(offset + heading.bytes.length);
+      if (!end) break;
+      if (blocks === 0) firstMode = heading.mode;
+      blocks += 1;
+      offset = end.personalAt;
+      delimiter = end.delimiter;
+      if (!delimiter || offset === data.length) break;
+    }
+    if (blocks === 0) process.exit(1);
+    process.stdout.write(`${offset} ${delimiter ? 1 : 0} ${blocks} ${firstMode}`);
+  ' "$1" "$2" "$3" "$4" "$5"
 }
 
 # Install one mode's static instructions without following native symlinks.
 prepare_context() {
   local agent=$1 mode=$2 home=$3
-  local context_file other_context_file native_dir native_file relative current part
-  local context_size other_size other_prefix_size skip_personal protected protected_root
-  local other_mode previous_mode personal_offset native_size
+  local context_file native_dir native_file relative current part
+  local context_size protected protected_root
+  local other_mode merge_info personal_offset had_delimiter block_count first_mode native_size
   local -a parts
   context_file=/opt/ssdev/agent-instructions/$agent/$mode.md
   if [[ $mode == project ]]; then
     other_mode=module
-    other_context_file=/opt/ssdev/agent-instructions/$agent/module.md
   else
     other_mode=project
-    other_context_file=/opt/ssdev/agent-instructions/$agent/project.md
   fi
   # Normalize only this local view; the executed command keeps its original HOME.
   home=$(realpath -s -- "$home")
@@ -197,46 +229,27 @@ prepare_context() {
   context_temp=$(mktemp "$native_dir/.ssdev-context.XXXXXX")
   cat -- "$context_file" > "$context_temp"
   if [[ -e $native_file ]]; then
-    skip_personal=0
-    # Recognize either mode's previous output in fresh and existing copies.
     if cmp -s -- "$context_file" "$native_file"; then
       return 0
     fi
-    printf '\n\n' >> "$context_temp"
     context_size=$(wc -c < "$context_file")
-    if cmp -s -n "$((context_size + 2))" <(cat -- "$context_file"; printf '\n\n') -- "$native_file"; then
-      return 0
-    fi
-    if [[ -f $other_context_file && ! -L $other_context_file && -r $other_context_file ]]; then
-      if cmp -s -- "$other_context_file" "$native_file"; then
-        cat -- "$context_file" > "$context_temp"
-        skip_personal=1
-      else
-        other_size=$(wc -c < "$other_context_file")
-        other_prefix_size=$((other_size + 2))
-        if cmp -s -n "$other_prefix_size" <(cat -- "$other_context_file"; printf '\n\n') -- "$native_file"; then
-          tail -c "+$((other_prefix_size + 1))" -- "$native_file" >> "$context_temp"
-          skip_personal=1
+    # Pre-marker images end the generated block with this trust sentence.
+    if merge_info=$(context_personal_offset "$native_file" "$mode" "$other_mode" \
+      '<!-- ssdev:generated-context-end -->' "no guarantee is made about the model's actual input or behaviour."); then
+      read -r personal_offset had_delimiter block_count first_mode <<< "$merge_info"
+      native_size=$(wc -c < "$native_file")
+      if [[ $block_count == 1 && $first_mode == "$mode" ]] &&
+        cmp -s -n "$((context_size + 2))" <(cat -- "$context_file"; printf '\n\n') -- "$native_file"; then
+        return 0
+      fi
+      if [[ $personal_offset -lt $native_size || $had_delimiter == 1 ]]; then
+        printf '\n\n' >> "$context_temp"
+        if [[ $personal_offset -lt $native_size ]]; then
+          tail -c "+$((personal_offset + 1))" -- "$native_file" >> "$context_temp"
         fi
       fi
-    fi
-    if [[ $skip_personal == 0 ]]; then
-      # Pre-marker images end the generated block with this trust sentence.
-      for previous_mode in "$mode" "$other_mode"; do
-        if personal_offset=$(context_personal_offset "$native_file" "# ssdev $previous_mode environment" \
-          '<!-- ssdev:generated-context-end -->' "no guarantee is made about the model's actual input or behaviour."); then
-          native_size=$(wc -c < "$native_file")
-          if [[ $personal_offset == "$native_size" ]]; then
-            cat -- "$context_file" > "$context_temp"
-          else
-            tail -c "+$((personal_offset + 1))" -- "$native_file" >> "$context_temp"
-          fi
-          skip_personal=1
-          break
-        fi
-      done
-    fi
-    if [[ $skip_personal == 0 ]]; then
+    else
+      printf '\n\n' >> "$context_temp"
       cat -- "$native_file" >> "$context_temp"
     fi
   fi

@@ -692,18 +692,23 @@ check_context() {
   upgrade_source="$tmp_dir/context-upgrade-$agent-$platform_id"
   mkdir -p "$upgrade_source"
   printf '## Personal suffix\n\nkeep upgrade bytes' > "$upgrade_source/personal-suffix"
-  for upgrade_kind in legacy current; do
+  for upgrade_kind in legacy current duplicate; do
     run_container --rm --platform "$platform" --entrypoint cat "$image" \
       "/opt/ssdev/agent-instructions/$agent/module.md" > "$upgrade_source/$personal_name"
-    if [[ $upgrade_kind == legacy ]]; then
+    if [[ $upgrade_kind == duplicate ]]; then
+      printf '\n\n' >> "$upgrade_source/$personal_name"
+      run_container --rm --platform "$platform" --entrypoint cat "$image" \
+        "/opt/ssdev/agent-instructions/$agent/module.md" >> "$upgrade_source/$personal_name"
+    elif [[ $upgrade_kind == legacy ]]; then
       sed -e '/^<!-- ssdev:generated-context-end -->$/d' \
         -e 's/Composer does not install/Legacy Composer does not install/' \
         "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
+      mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
     else
       sed 's/Composer does not install/Updated Composer does not install/' \
         "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
+      mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
     fi
-    mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
     printf '\n\n' >> "$upgrade_source/$personal_name"
     cat "$upgrade_source/personal-suffix" >> "$upgrade_source/$personal_name"
     run_container --rm --platform "$platform" \
@@ -777,7 +782,7 @@ check_context() {
   '
 
   run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
-    set -u
+    set -eu
     case $SSDEV_AGENT_NAME in
       pi) native_dir=$HOME/.pi/agent; native_file=$native_dir/AGENTS.md ;;
       copilot) native_dir=$HOME/.copilot; native_file=$native_dir/copilot-instructions.md ;;
@@ -789,16 +794,18 @@ check_context() {
     rm -rf "$native_dir"
     mkdir -p "$native_dir"
     cd /tmp
-    HOME=/workspace SSDEV_PROJECT_DIR="$native_dir" SSDEV_MODE=project \
-      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-overlap-error
-    status=$?
-    test "$status" -ne 0
+    if HOME=/workspace SSDEV_PROJECT_DIR="$native_dir" SSDEV_MODE=project \
+      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-overlap-error; then
+      echo "protected path was writable" >&2
+      exit 1
+    fi
     test ! -e "$native_file"
     grep -F "refusing to write" /tmp/context-overlap-error >/dev/null
-    HOME=/workspace/. SSDEV_PROJECT_DIR="$native_dir" SSDEV_MODE=project \
-      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-overlap-error
-    status=$?
-    test "$status" -ne 0
+    if HOME=/workspace/. SSDEV_PROJECT_DIR="$native_dir" SSDEV_MODE=project \
+      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-overlap-error; then
+      echo "dotted HOME bypassed protected path checks" >&2
+      exit 1
+    fi
     test ! -e "$native_file"
     grep -F "refusing to write" /tmp/context-overlap-error >/dev/null
     output=$(HOME=/workspace/. SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint \
@@ -853,6 +860,19 @@ check_context() {
     fi
     test ! -e "$HOME/context-home-target/$relative_native_dir/$native_name"
     grep -F "symlinked HOME" /tmp/context-home-error >/dev/null
+    newline=$(printf "\n_")
+    newline=${newline%_}
+    newline_home="$HOME/context-newline-"$newline
+    rm -rf "$newline_home" "$HOME/context-newline-target"
+    mkdir -p "$newline_home" "$HOME/context-newline-target"
+    ln -s "$HOME/context-newline-target" "$newline_home/sub"
+    if HOME="$newline_home/sub" SSDEV_MODE=project \
+      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-home-error; then
+      echo "newline HOME bypassed symlink checks" >&2
+      exit 1
+    fi
+    test -z "$(find "$HOME/context-newline-target" -type f -print -quit)"
+    grep -F "newline" /tmp/context-home-error >/dev/null
   '
 
   run_container --rm --platform "$platform" \
