@@ -41,23 +41,20 @@ The base image contains `/usr/local/bin/ssdev-agent-entrypoint` and the
 `/usr/local/bin/ssdev-agent-config-copy.js` helper. Each agent image sets
 `SSDEV_AGENT_NAME` and uses the entrypoint with its native default command.
 Each image also copies only its own `project.md` and `module.md` pair into
-`/opt/ssdev/agent-instructions/<agent>/`. After the optional configuration copy,
+`/opt/ssdev/agent-instructions/<agent>/`. After the fresh configuration copy,
 the entrypoint selects solely by `SSDEV_MODE` and installs the selected static
 file in the agent's native instruction path before `exec "$@"`. It prepends the
-static text and two newlines to personal content without changing those bytes,
-validates hashed current blocks and known legacy blocks for upgrade-safe
-replacement, uses a temporary regular file and atomic replacement, reuses the configuration
-helper's mount-point inspection, rejects symlinked `HOME` components and
-symlink or non-regular destinations, and preserves a usable original `HOME`
-for `exec` (or exports the selected fallback). Unset, empty, and unknown modes
-skip this step. A
-custom or older image must provide the corresponding entrypoint, context merge
-helper, context manifest, and file pair. When changing static instruction text,
-add its body hash to `context-manifest.json`; unknown blocks are preserved rather
-than deleted.
+static text and two newlines to personal content without inspecting or changing
+those bytes, then uses a temporary regular file and atomic replacement. With no
+source mount, it copies an empty temporary tree so repeated launches cannot
+accumulate context. The #215 helper supplies mount-point, symlink and
+protected-path checks; native file symlinks and non-regular destinations are
+rejected. A usable original `HOME` is preserved for `exec` (or exports the
+selected fallback). Unset, empty, and unknown modes skip context preparation. A
+custom or older image must provide the corresponding entrypoint, #215
+configuration copy helper, and file pair.
 When `/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
-selected tree into the agent's native home before context preparation; without
-the mount it still prepares context for a recognized mode. The helper uses Node's non-dereferencing
+selected tree into the agent's native home before context preparation. The helper uses Node's non-dereferencing
 recursive copy, validates complete relative symlink chains, skips unsupported
 links with stderr warnings, and makes the copied tree owner-writable without
 removing execute bits. It installs the copy only after a successful preparation.

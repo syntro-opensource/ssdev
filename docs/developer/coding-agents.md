@@ -200,7 +200,7 @@ normalize to an existing target; valid internal links and chains are preserved.
 ## Mode-specific native instructions
 
 Current ssdev agent images contain independent `project.md` and `module.md`
-files under `/opt/ssdev/agent-instructions/<agent>/`. After the optional native
+files under `/opt/ssdev/agent-instructions/<agent>/`. After the fresh native
 configuration copy and before `exec "$@"`, the entrypoint uses only
 `SSDEV_MODE` to select context:
 
@@ -218,25 +218,23 @@ The native destinations are:
 | GitHub Copilot CLI | `$HOME/.copilot/copilot-instructions.md` |
 | OpenCode | `$HOME/.config/opencode/AGENTS.md` |
 
-The ssdev text is installed once. If the fresh copy contains personal
+The entrypoint always uses a fresh #215 copy. If that copy contains personal
 instructions, the result is the ssdev text, two newline characters, then the
-original personal content byte-for-byte. No heading, marker, or wrapper is
-added to the personal part, and previous output is never appended. A hashed end
-marker validates later generated blocks before replacement. Known legacy blocks
-and known legacy module dependency variants are also recognized; marker-like
-personal Markdown is preserved. Only the disposable native file is changed;
-persistent mount points, symlinked `HOME` components, symlinked or non-regular
-destinations, and read or write failures
-stop before the command with a diagnostic and non-zero status. A usable
-original `HOME` is preserved for the executed command; if ssdev must select a
-fallback, the command receives that same fallback. No other `SSDEV_*` variable
-is required for this preparation.
+original personal content byte-for-byte. Personal Markdown is never parsed or
+filtered, even when it exactly matches an ssdev file. With no source mount, an
+empty fresh copy is used, so repeated launches install only the selected static
+text and never append previous output. Only the disposable native file is
+changed. The copy and replacement reject persistent mounts, symlinked or
+non-regular destinations, and read or write failures with a diagnostic and
+non-zero status. A usable original `HOME` is preserved for the executed command;
+if ssdev must select a fallback, the command receives that same fallback. No
+other `SSDEV_*` variable is required for this preparation.
 
 For direct Docker use, pass `-e SSDEV_MODE=project` or `-e SSDEV_MODE=module`
 to enable injection. Without a recognized mode, the command runs unchanged.
-A custom or older image needs its corresponding entrypoint, context merge helper,
-context manifest, and both files at the path above to offer this feature; ssdev
-does not generate them at runtime.
+A custom or older image needs its corresponding entrypoint, #215 configuration
+copy helper, and both files at the path above to offer this feature; ssdev does
+not generate them at runtime.
 
 The CLI owns native trust, discovery, precedence, and permissions. Configure
 project trust in native settings or supply your own arguments, including Pi's

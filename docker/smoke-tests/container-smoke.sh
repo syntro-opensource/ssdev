@@ -628,7 +628,7 @@ check_context() {
   local source="$tmp_dir/context-$agent-$platform_id"
   local project="$tmp_dir/context-project-$agent-$platform_id"
   local personal_name expected_personal io_output io_status
-  local persistent native_target persistent_name relative_native_dir output old_source upgrade_source
+  local persistent native_target persistent_name output exact_source symlink_source mode
   mkdir -p "$source" "$project"
   case $agent in
     pi|opencode) personal_name=AGENTS.md ;;
@@ -664,17 +664,15 @@ check_context() {
   cmp "$expected_personal" "$source/$personal_name"
   grep -qx 'project sentinel' "$project/sentinel"
 
-  old_source="$tmp_dir/context-old-$agent-$platform_id"
-  mkdir -p "$old_source"
-  run_container --rm --platform "$platform" --entrypoint cat "$image" \
-    "/opt/ssdev/agent-instructions/$agent/project.md" > "$old_source/$personal_name"
-  printf '\n\n' >> "$old_source/$personal_name"
-  printf '## Personal suffix\n\n- [x] keep this' > "$old_source/personal-suffix"
-  cat "$old_source/personal-suffix" >> "$old_source/$personal_name"
-  run_container --rm --platform "$platform" \
-    -e SSDEV_MODE=module \
-    -v "$old_source:/opt/ssdev/user-config:ro" \
-    "$image" sh -c '
+  # An exact ssdev file in the personal copy is data, not generated metadata.
+  for mode in project module; do
+    exact_source="$tmp_dir/context-exact-$agent-$mode-$platform_id"
+    mkdir -p "$exact_source"
+    run_container --rm --platform "$platform" --entrypoint cat "$image" \
+      "/opt/ssdev/agent-instructions/$agent/$mode.md" > "$exact_source/$personal_name"
+    run_container --rm --platform "$platform" -e SSDEV_MODE="$mode" \
+      -v "$exact_source:/opt/ssdev/user-config:ro" \
+      --entrypoint bash "$image" -c '
       set -eu
       case $SSDEV_AGENT_NAME in
         pi) destination=$HOME/.pi/agent/AGENTS.md ;;
@@ -683,52 +681,14 @@ check_context() {
       esac
       expected=$(mktemp)
       trap "rm -f \"$expected\"" EXIT
-      cat "/opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md" > "$expected"
+      cat "/opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/$SSDEV_MODE.md" > "$expected"
       printf "\n\n" >> "$expected"
-      cat /opt/ssdev/user-config/personal-suffix >> "$expected"
+      cat "/opt/ssdev/user-config/$1" >> "$expected"
+      /usr/local/bin/ssdev-agent-entrypoint true
       cmp "$expected" "$destination"
-    '
-
-  upgrade_source="$tmp_dir/context-upgrade-$agent-$platform_id"
-  mkdir -p "$upgrade_source"
-  printf '## Personal suffix\n\nkeep upgrade bytes' > "$upgrade_source/personal-suffix"
-  for upgrade_kind in legacy current duplicate; do
-    run_container --rm --platform "$platform" --entrypoint cat "$image" \
-      "/opt/ssdev/agent-instructions/$agent/module.md" > "$upgrade_source/$personal_name"
-    if [[ $upgrade_kind == duplicate ]]; then
-      printf '\n\n' >> "$upgrade_source/$personal_name"
-      run_container --rm --platform "$platform" --entrypoint cat "$image" \
-        "/opt/ssdev/agent-instructions/$agent/module.md" >> "$upgrade_source/$personal_name"
-    elif [[ $upgrade_kind == legacy ]]; then
-      sed -e '/^<!-- ssdev:generated-context-end /d' \
-        -e 's/Composer does not install/OLD Composer does not install/' \
-        "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
-      mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
-    else
-      sed -e '/^<!-- ssdev:generated-context-end /d' \
-        "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
-      printf '<!-- ssdev:generated-context-end -->\n' >> "$upgrade_source/legacy"
-      mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
-    fi
-    printf '\n\n' >> "$upgrade_source/$personal_name"
-    cat "$upgrade_source/personal-suffix" >> "$upgrade_source/$personal_name"
-    run_container --rm --platform "$platform" \
-      -e SSDEV_MODE=module \
-      -v "$upgrade_source:/opt/ssdev/user-config:ro" \
-      "$image" sh -c '
-        set -eu
-        case $SSDEV_AGENT_NAME in
-          pi) destination=$HOME/.pi/agent/AGENTS.md ;;
-          copilot) destination=$HOME/.copilot/copilot-instructions.md ;;
-          opencode) destination=$HOME/.config/opencode/AGENTS.md ;;
-        esac
-        expected=$(mktemp)
-        trap "rm -f \"$expected\"" EXIT
-        cat "/opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md" > "$expected"
-        printf "\n\n" >> "$expected"
-        cat /opt/ssdev/user-config/personal-suffix >> "$expected"
-        cmp "$expected" "$destination"
-      '
+      /usr/local/bin/ssdev-agent-entrypoint true
+      cmp "$expected" "$destination"
+    ' sh "$personal_name"
   done
 
   run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
@@ -754,25 +714,28 @@ check_context() {
     cmp /opt/ssdev/agent-instructions/$SSDEV_AGENT_NAME/module.md "$native_file"
   '
 
+  symlink_source="$tmp_dir/context-symlink-$agent-$platform_id"
+  mkdir -p "$symlink_source"
+  printf 'do not change' > "$symlink_source/target.md"
+  ln -s target.md "$symlink_source/$personal_name"
+  if run_container --rm --platform "$platform" \
+    -e SSDEV_MODE=project \
+    -v "$symlink_source:/opt/ssdev/user-config:ro" \
+    "$image" true; then
+    fail 'context replaced a symlinked native instruction file'
+  fi
+  grep -qx 'do not change' "$symlink_source/target.md" \
+    || fail 'context changed a symlink target'
+
   run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
     set -eu
     case $SSDEV_AGENT_NAME in
-      pi) native_dir=$HOME/.pi/agent; native_file=$native_dir/AGENTS.md ;;
-      copilot) native_dir=$HOME/.copilot; native_file=$native_dir/copilot-instructions.md ;;
-      opencode) native_dir=$HOME/.config/opencode; native_file=$native_dir/AGENTS.md ;;
+      pi) native_dir=$HOME/.pi/agent ;;
+      copilot) native_dir=$HOME/.copilot ;;
+      opencode) native_dir=$HOME/.config/opencode ;;
     esac
     rm -rf "$native_dir"
-    mkdir -p "$native_dir"
-    printf "do not change" > "$HOME/context-target"
-    ln -s "$HOME/context-target" "$native_file"
-    if SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-error; then
-      echo "symlinked native instructions were replaced" >&2
-      exit 1
-    fi
-    test "$(cat "$HOME/context-target")" = "do not change"
-    grep -F "symlink" /tmp/context-error >/dev/null
-    rm -rf "$native_dir"
-    mkdir -p "$HOME/context-target-dir"
+    mkdir -p "$(dirname "$native_dir")" "$HOME/context-target-dir"
     ln -s "$HOME/context-target-dir" "$native_dir"
     if SSDEV_MODE=project /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-error; then
       echo "symlinked native directory was followed" >&2
@@ -842,39 +805,6 @@ check_context() {
   fi
   grep -qx 'host sentinel' "$persistent/$persistent_name" \
     || fail 'context changed a bind-mounted host file'
-
-  run_container --rm --platform "$platform" --entrypoint bash "$image" -c '
-    set -eu
-    case $SSDEV_AGENT_NAME in
-      pi) native_dir=$HOME/.pi/agent; native_name=AGENTS.md ;;
-      copilot) native_dir=$HOME/.copilot; native_name=copilot-instructions.md ;;
-      opencode) native_dir=$HOME/.config/opencode; native_name=AGENTS.md ;;
-    esac
-    relative_native_dir=${native_dir#"$HOME"/}
-    rm -rf "$HOME/context-home-target" "$HOME/context-home-link"
-    mkdir -p "$HOME/context-home-target"
-    ln -s "$HOME/context-home-target" "$HOME/context-home-link"
-    if HOME="$HOME/context-home-link" SSDEV_MODE=project \
-      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-home-error; then
-      echo "symlinked HOME was accepted" >&2
-      exit 1
-    fi
-    test ! -e "$HOME/context-home-target/$relative_native_dir/$native_name"
-    grep -F "symlinked HOME" /tmp/context-home-error >/dev/null
-    newline=$(printf "\n_")
-    newline=${newline%_}
-    newline_home="$HOME/context-newline-"$newline
-    rm -rf "$newline_home" "$HOME/context-newline-target"
-    mkdir -p "$newline_home" "$HOME/context-newline-target"
-    ln -s "$HOME/context-newline-target" "$newline_home/sub"
-    if HOME="$newline_home/sub" SSDEV_MODE=project \
-      /usr/local/bin/ssdev-agent-entrypoint true 2>/tmp/context-home-error; then
-      echo "newline HOME bypassed symlink checks" >&2
-      exit 1
-    fi
-    test -z "$(find "$HOME/context-newline-target" -type f -print -quit)"
-    grep -F "newline" /tmp/context-home-error >/dev/null
-  '
 
   run_container --rm --platform "$platform" \
     -v "$source:/opt/ssdev/user-config:ro" \

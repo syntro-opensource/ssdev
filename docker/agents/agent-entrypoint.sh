@@ -26,124 +26,24 @@ case $agent in
     ;;
 esac
 
-# Args: home; returns 0 for an absolute path without dot-dot or symlink components.
-assert_safe_home() {
-  local home=$1 current= part home_root
-  local -a parts
-  case $home in
-    *$'\n'*)
-      printf 'ssdev: refusing newline in HOME\n' >&2
-      return 1
-      ;;
-  esac
-  if ! home_root=$(realpath -s -- "$home"); then
-    printf 'ssdev: cannot inspect HOME: %s\n' "$home" >&2
-    return 1
-  fi
-  if [[ $home_root == / ]]; then
-    printf 'ssdev: refusing to use filesystem root as HOME\n' >&2
-    return 1
-  fi
-  IFS='/' read -r -a parts <<< "${home#/}"
-  for part in "${parts[@]}"; do
-    case $part in
-      ''|.) continue ;;
-      ..)
-        printf 'ssdev: refusing dot-dot HOME component: %s\n' "$home" >&2
-        return 1
-        ;;
-    esac
-    current=$current/$part
-    if [[ -L $current ]]; then
-      printf 'ssdev: refusing symlinked HOME component: %s\n' "$current" >&2
-      return 1
-    fi
-  done
-}
-
-# Install one mode's static instructions without following native symlinks.
+# Install static instructions into the fresh copy made by #215.
 prepare_context() {
-  local agent=$1 mode=$2 home=$3
-  local context_file native_dir native_file relative current part
-  local protected protected_root
-  local -a parts
+  local agent=$1 mode=$2 native_dir=$3
+  local context_file native_file context_temp
   context_file=/opt/ssdev/agent-instructions/$agent/$mode.md
-  # Normalize only this local view; the executed command keeps its original HOME.
-  home=$(realpath -s -- "$home")
+  case $agent in
+    pi) native_file=$native_dir/AGENTS.md ;;
+    copilot) native_file=$native_dir/copilot-instructions.md ;;
+    opencode) native_file=$native_dir/AGENTS.md ;;
+  esac
+  if [[ ! -d $native_dir || -L $native_dir ]]; then
+    printf 'ssdev: native instruction directory is not a real directory: %s\n' "$native_dir" >&2
+    return 1
+  fi
   if [[ ! -f $context_file || -L $context_file || ! -r $context_file ]]; then
     printf 'ssdev: cannot read %s %s instructions: %s\n' "$agent" "$mode" "$context_file" >&2
     return 1
   fi
-  if ! command -v cmp >/dev/null 2>&1; then
-    printf 'ssdev: cannot prepare instructions without cmp\n' >&2
-    return 1
-  fi
-  case $agent in
-    pi)
-      native_dir=$home/.pi/agent
-      native_file=$native_dir/AGENTS.md
-      ;;
-    copilot)
-      native_dir=$home/.copilot
-      native_file=$native_dir/copilot-instructions.md
-      ;;
-    opencode)
-      native_dir=$home/.config/opencode
-      native_file=$native_dir/AGENTS.md
-      ;;
-  esac
-
-  # Existing paths are optional write-safety boundaries, not prerequisites.
-  for protected in "${PWD:-}" "${SSDEV_PROJECT_DIR:-}" "${SSDEV_APP_DIR:-}" \
-    "${SSDEV_VENDOR_DIR:-}" "${SSDEV_BIN_DIR:-}" "$source_dir"; do
-    [[ -n $protected && $protected == /* && -d $protected ]] || continue
-    if ! protected_root=$(CDPATH= cd -P -- "$protected" && pwd); then
-      printf 'ssdev: cannot inspect protected path: %s\n' "$protected" >&2
-      return 1
-    fi
-    if [[ $protected_root == / || $native_dir == "$protected_root" \
-      || $native_dir == "$protected_root"/* || $protected_root == "$native_dir" \
-      || $protected_root == "$native_dir"/* ]]; then
-      printf 'ssdev: refusing to write instructions inside or above %s\n' "$protected_root" >&2
-      return 1
-    fi
-  done
-
-  # Reuse #215's fail-closed mount inspection before creating anything.
-  if ! node -e '
-    try {
-      const { assertNoPersistentMounts } = require("/usr/local/bin/ssdev-agent-config-copy.js");
-      assertNoPersistentMounts(process.argv[1]);
-    } catch (error) {
-      process.stderr.write(`ssdev: ${error.message}\n`);
-      process.exit(1);
-    }
-  ' "$native_file"; then
-    return 1
-  fi
-
-  relative=${native_dir#"$home"/}
-  if [[ $relative == "$native_dir" || -z $relative ]]; then
-    printf 'ssdev: native instruction directory is outside HOME: %s\n' "$native_dir" >&2
-    return 1
-  fi
-  current=$home
-  IFS='/' read -r -a parts <<< "$relative"
-  for part in "${parts[@]}"; do
-    current=$current/$part
-    if [[ -L $current ]]; then
-      printf 'ssdev: refusing to write through symlink: %s\n' "$current" >&2
-      return 1
-    fi
-    if [[ -e $current && ! -d $current ]]; then
-      printf 'ssdev: native instruction path is not a directory: %s\n' "$current" >&2
-      return 1
-    fi
-    if [[ ! -d $current ]] && ! mkdir -- "$current"; then
-      printf 'ssdev: could not create native instruction directory: %s\n' "$current" >&2
-      return 1
-    fi
-  done
   if [[ -L $native_file ]]; then
     printf 'ssdev: refusing to write through symlink: %s\n' "$native_file" >&2
     return 1
@@ -157,12 +57,10 @@ prepare_context() {
     return 1
   fi
   context_temp=$(mktemp "$native_dir/.ssdev-context.XXXXXX")
-  if ! node /usr/local/bin/ssdev-agent-context.js "$context_file" "$native_file" \
-    "$context_temp" /opt/ssdev/agent-instructions/context-manifest.json; then
-    return 1
-  fi
-  if [[ -e $native_file ]] && cmp -s -- "$context_temp" "$native_file"; then
-    return 0
+  cat -- "$context_file" > "$context_temp"
+  if [[ -e $native_file ]]; then
+    printf '\n\n' >> "$context_temp"
+    cat -- "$native_file" >> "$context_temp"
   fi
   mv -fT -- "$context_temp" "$native_file"
 }
@@ -170,6 +68,9 @@ prepare_context() {
 source_dir=${SSDEV_USER_CONFIG_DIR:-/opt/ssdev/user-config}
 mode=${SSDEV_MODE:-}
 home_fallback=0
+empty_source=
+trap 'if [[ -n $empty_source ]]; then rm -rf -- "$empty_source"; fi' EXIT
+
 staging_state=$(node -e '
   const fs = require("fs");
   try {
@@ -187,6 +88,10 @@ if [[ $staging_state == present && ( ! -d $source_dir || -L $source_dir ) ]]; th
   printf 'ssdev: user configuration staging path is not a real directory: %s\n' "$source_dir" >&2
   exit 1
 fi
+if [[ $staging_state == missing && $mode != project && $mode != module ]]; then
+  exec -- "$@"
+fi
+
 if [[ $staging_state == present || $mode == project || $mode == module ]]; then
   home=${HOME:-}
   if [[ -z $home || $home != /* || ! -d $home || ! -w $home ]]; then
@@ -201,12 +106,22 @@ if [[ $staging_state == present || $mode == project || $mode == module ]]; then
     printf 'ssdev: no writable home directory for %s\n' "$agent" >&2
     exit 1
   fi
-  if ! assert_safe_home "$home"; then
-    exit 1
+  if [[ $staging_state == missing ]]; then
+    empty_source=$(mktemp -d)
+    source_dir=$empty_source
   fi
-
-  if [[ $staging_state == present ]]; then
-    node /usr/local/bin/ssdev-agent-config-copy.js "$agent" "$source_dir" "$home" || exit 1
+  native_dir=$(node -e '
+    try {
+      const { copyUserConfig } = require("/usr/local/bin/ssdev-agent-config-copy.js");
+      process.stdout.write(copyUserConfig(process.argv[1], process.argv[2], process.argv[3]));
+    } catch (error) {
+      process.stderr.write(`ssdev: ${error.message}\n`);
+      process.exit(1);
+    }
+  ' "$agent" "$source_dir" "$home") || exit 1
+  if [[ -n $empty_source ]]; then
+    rm -rf -- "$empty_source"
+    empty_source=
   fi
   if [[ $mode == project || $mode == module ]]; then
     (
@@ -214,7 +129,7 @@ if [[ $staging_state == present || $mode == project || $mode == module ]]; then
       context_temp=
       trap 'if [[ -n $context_temp ]]; then rm -f -- "$context_temp"; fi' EXIT
       trap 'printf "ssdev: could not prepare native instructions\n" >&2' ERR
-      prepare_context "$agent" "$mode" "$home"
+      prepare_context "$agent" "$mode" "$native_dir"
     )
   fi
 fi
