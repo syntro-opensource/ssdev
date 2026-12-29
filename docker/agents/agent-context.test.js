@@ -88,6 +88,14 @@ test('does not hang on a marker before a heading', () => {
   );
 });
 
+test('replaces a known block followed directly by personal text', () => {
+  const note = Buffer.from('Personal note');
+  const native = Buffer.concat([currentProject, note]);
+  expect(merge(currentProject, native)).toEqual(
+    Buffer.concat([currentProject, newlinePair, note]),
+  );
+});
+
 test('preserves an empty personal suffix delimiter', () => {
   const native = Buffer.concat([currentModule, newlinePair]);
   expect(merge(currentModule, native)).toEqual(native);

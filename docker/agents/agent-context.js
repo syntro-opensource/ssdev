@@ -51,14 +51,14 @@ function nextHeading(data, from) {
  * Read the delimiter following a generated block.
  * @param {Buffer} data native file bytes
  * @param {number} end first byte after the block
- * @return {{delimiter: boolean, personalStart: number}|null} delimiter details
+ * @return {{delimiter: boolean, personalStart: number}} delimiter details
  */
 function delimiterAt(data, end) {
   if (end === data.length) return { delimiter: false, personalStart: end };
   if (data.subarray(end, end + 2).equals(NEWLINE_PAIR)) {
     return { delimiter: true, personalStart: end + 2 };
   }
-  return null;
+  return { delimiter: false, personalStart: end };
 }
 
 /**
@@ -143,7 +143,7 @@ function parseBlockAt(data, start, mode, manifest) {
   }
 
   if (candidates.length === 0) return null;
-  candidates.sort((left, right) => left.end - right.end);
+  candidates.sort((left, right) => right.end - left.end);
   return candidates[0];
 }
 
