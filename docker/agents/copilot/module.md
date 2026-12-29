@@ -38,4 +38,4 @@ Docker and Docker Compose are unavailable inside the agent container. The extern
 Work exclusively in the mounted checkout. Do not create, switch to, or remove Git worktrees inside the container. The webserver, database, and browser environment belong to this checkout. A different worktree needs its own externally created ssdev instance. Linked Git metadata may be unavailable; do not repair or recreate it. Leave other Git operations to the project, developer, and agent.
 
 Use the CLI's native project-trust settings or supply your own arguments. Do not edit Copilot instruction-directory settings. ssdev adds no flags, configures no providers, and does not enumerate MCP tools. Native discovery, precedence, permissions, and user overrides remain under the CLI's control; no guarantee is made about the model's actual input or behaviour.
-<!-- ssdev:generated-context-end -->
+<!-- ssdev:generated-context-end sha256:574c12655dbde2e6546c14adcab2dd41b9f7d8c494060dcbc4aa197a8f820dfb -->

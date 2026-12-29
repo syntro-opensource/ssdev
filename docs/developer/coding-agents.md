@@ -221,11 +221,12 @@ The native destinations are:
 The ssdev text is installed once. If the fresh copy contains personal
 instructions, the result is the ssdev text, two newline characters, then the
 original personal content byte-for-byte. No heading, marker, or wrapper is
-added to the personal part, and previous output is never appended. A stable end
-marker lets later image upgrades replace the ssdev block without treating it as
-personal content; older blocks are recognized by their existing final trust
-paragraph. Only the disposable native file is changed; persistent mount points,
-symlinked `HOME` components, symlinked or non-regular destinations, and read or write failures
+added to the personal part, and previous output is never appended. A hashed end
+marker validates later generated blocks before replacement. Known legacy blocks
+and known legacy module dependency variants are also recognized; marker-like
+personal Markdown is preserved. Only the disposable native file is changed;
+persistent mount points, symlinked `HOME` components, symlinked or non-regular
+destinations, and read or write failures
 stop before the command with a diagnostic and non-zero status. A usable
 original `HOME` is preserved for the executed command; if ssdev must select a
 fallback, the command receives that same fallback. No other `SSDEV_*` variable
@@ -233,8 +234,9 @@ is required for this preparation.
 
 For direct Docker use, pass `-e SSDEV_MODE=project` or `-e SSDEV_MODE=module`
 to enable injection. Without a recognized mode, the command runs unchanged.
-A custom or older image needs its corresponding entrypoint and both files at
-the path above to offer this feature; ssdev does not generate them at runtime.
+A custom or older image needs its corresponding entrypoint, context merge helper,
+context manifest, and both files at the path above to offer this feature; ssdev
+does not generate them at runtime.
 
 The CLI owns native trust, discovery, precedence, and permissions. Configure
 project trust in native settings or supply your own arguments, including Pi's

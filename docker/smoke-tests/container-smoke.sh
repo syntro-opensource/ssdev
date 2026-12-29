@@ -700,13 +700,14 @@ check_context() {
       run_container --rm --platform "$platform" --entrypoint cat "$image" \
         "/opt/ssdev/agent-instructions/$agent/module.md" >> "$upgrade_source/$personal_name"
     elif [[ $upgrade_kind == legacy ]]; then
-      sed -e '/^<!-- ssdev:generated-context-end -->$/d' \
-        -e 's/Composer does not install/Legacy Composer does not install/' \
+      sed -e '/^<!-- ssdev:generated-context-end /d' \
+        -e 's/Composer does not install/OLD Composer does not install/' \
         "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
       mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
     else
-      sed 's/Composer does not install/Updated Composer does not install/' \
+      sed -e '/^<!-- ssdev:generated-context-end /d' \
         "$upgrade_source/$personal_name" > "$upgrade_source/legacy"
+      printf '<!-- ssdev:generated-context-end -->\n' >> "$upgrade_source/legacy"
       mv "$upgrade_source/legacy" "$upgrade_source/$personal_name"
     fi
     printf '\n\n' >> "$upgrade_source/$personal_name"
