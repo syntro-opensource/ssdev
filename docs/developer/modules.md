@@ -134,9 +134,11 @@ files from Git distribution archives.
 ## Dependencies
 
 Regular module dependencies belong in the module's `require` section. Composer
-resolves them through the installed module. `ssdev.module-deps` is for tools or
-other environment-only packages that should be installed as `require-dev` in the
-generated Silverstripe instance. For example, PHPStan can be added there:
+resolves them through the installed module. A module development dependency
+must be declared in **both** the module `composer.json` under `require-dev` and
+the module `package.json` under `ssdev.module-deps`, with consistent version
+constraints. The latter installs it as `require-dev` in the generated
+Silverstripe application. For example, PHPStan can be added there:
 
 ```json
 {
@@ -176,10 +178,13 @@ otherwise be compatible. In that case Composer may fail to resolve the local
 module. This is particularly relevant when developing Silverstripe core modules.
 ssdev does not automatically infer a version for transitively required modules.
 
-The module's own `require-dev`, `autoload-dev`, Composer scripts, repositories,
-and other root-only Composer configuration are not inherited. Use
-`ssdev.module-deps` for development tools. The update command performs a full
-Composer update, so other packages may also move within their permitted version
+The managed application does not automatically inherit the module's `require-dev`,
+`autoload-dev`, Composer scripts, repositories, or other root-only Composer
+configuration. After changing either declaration, update **both** lists with
+consistent constraints. Run `ssdev update-module-deps` to synchronize
+`ssdev.module-deps` into the managed application; Composer reads the module's
+`composer.json` requirements itself. The update command performs a full Composer
+update, so other packages may also move within their permitted version
 constraints. Normal startup does not run Composer install or update.
 
 ## Workflow

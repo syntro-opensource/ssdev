@@ -8,6 +8,8 @@ LABEL org.opencontainers.image.source="https://github.com/syntro-opensource/ssde
 ARG OPENCODE_VERSION=2.6.7
 
 USER root
+COPY docker/agents/opencode/project.md /opt/ssdev/agent-instructions/opencode/project.md
+COPY docker/agents/opencode/module.md /opt/ssdev/agent-instructions/opencode/module.md
 RUN npm install -g @opencode/cli@${OPENCODE_VERSION} \
  && npm cache clean --force \
  && chown -R agent:agent /home/agent

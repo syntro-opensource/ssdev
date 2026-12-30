@@ -189,13 +189,64 @@ and repository Copilot profiles remain in the mounted checkout and retain native
 discovery. Personal `skills/` directories and Copilot `agents/` profiles are
 copied only for their selected agent. The CLI owns discovery, validation,
 precedence, trust, and tool approval; ssdev does not parse native commands or
-add trust flags. No context files are generated or merged by this copy step.
+add trust flags. The copy step itself does not generate context files.
 
 Before replacing a runtime copy, ssdev inspects the destination, its existing
 ancestors, and nested entries for mount points. A persistent mount or a failed
 inspection aborts replacement without deleting existing files. Relative links
 with missing intermediate directories are unsupported even when `..` would
 normalize to an existing target; valid internal links and chains are preserved.
+
+## Mode-specific native instructions
+
+Current ssdev agent images contain independent `project.md` and `module.md`
+files under `/opt/ssdev/agent-instructions/<agent>/`. After the fresh native
+configuration copy and before `exec "$@"`, the entrypoint uses only
+`SSDEV_MODE` to select context:
+
+| `SSDEV_MODE` | Action |
+| --- | --- |
+| `project` | Install `project.md`. |
+| `module` | Install `module.md`. |
+| Unset, empty, or unknown | Skip context preparation and run the original command. |
+
+The native destinations are:
+
+| Agent | Native instruction file |
+| --- | --- |
+| Pi | `$HOME/.pi/agent/AGENTS.md` |
+| GitHub Copilot CLI | `$HOME/.copilot/copilot-instructions.md` |
+| OpenCode | `$HOME/.config/opencode/AGENTS.md` |
+
+The entrypoint always uses a fresh #215 copy. If that copy contains personal
+instructions, the result is the ssdev text, two newline characters, then the
+original personal content byte-for-byte. Personal Markdown is never parsed or
+filtered, even when it exactly matches an ssdev file. With no source mount, an
+empty fresh copy is used, so repeated launches install only the selected static
+text and never append previous output. Only the disposable native file is
+changed. The copy and replacement reject persistent mounts, symlinked or
+non-regular destinations, and read or write failures with a diagnostic and
+non-zero status. A usable original `HOME` is preserved for the executed command;
+if ssdev must select a fallback, the command receives that same fallback. No
+other `SSDEV_*` variable is required for this preparation.
+
+For direct Docker use, pass `-e SSDEV_MODE=project` or `-e SSDEV_MODE=module`
+to enable injection. Without a recognized mode, the command runs unchanged.
+When injection is enabled without a mounted configuration source, the entrypoint
+prepares a fresh empty native configuration directory. Configuration files
+preinstalled in that directory are removed. Custom images must provide their
+configuration through the supported read-only `/opt/ssdev/user-config` mount.
+A custom or older image needs its corresponding entrypoint, #215 configuration
+copy helper, and both files at the path above to offer this feature; ssdev does
+not generate them at runtime.
+
+The CLI owns native trust, discovery, precedence, and permissions. Configure
+project trust in native settings or supply your own arguments, including Pi's
+`--approve` where desired. Leave Pi's `SYSTEM.md`, `APPEND_SYSTEM.md`, and trust
+store alone; do not edit OpenCode JSON or Copilot instruction-directory
+settings. ssdev adds no flags, configures no providers, and does not enumerate
+MCP tools. User overrides may suppress instructions, and no guarantee is made
+about the model's actual input or behaviour.
 
 ## Development environment and Composer tools
 

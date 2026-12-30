@@ -2,7 +2,14 @@
 
 Use agent mode when running multiple worktrees on the same machine. It works in both project and module modes, assigns available web server and database ports on `127.0.0.1`, and uses a stable, separate Compose project and volumes for each real working-directory path. Parallel checkouts with identical directory names remain isolated, and instances owned by another directory are rejected. Fixed `ports-host` and `ports-db` settings and service port overrides are replaced in agent mode. Agent mode requires Docker Compose 2.24.4 or newer for the `!override` merge tag.
 
-Git worktrees are supported for instance isolation, but coding agents do not receive a worktree's external `.git` metadata. Use a regular checkout for Git commands inside the agent; ssdev warns when it detects this layout.
+Git worktrees are supported for instance isolation, but coding agents must work
+exclusively in the mounted checkout. Do not create, switch to, or remove
+worktrees inside the agent container. The webserver, database, and browser
+environment belong to that checkout; a different worktree needs its own
+externally created ssdev instance. A worktree's external `.git` metadata is not
+mounted, so linked Git metadata may be unavailable. Do not repair or recreate
+it. Leave other Git operations to the project, developer, and agent; ssdev
+warns when it detects this layout.
 
 ```sh
 ssdev up --agent

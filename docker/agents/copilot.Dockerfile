@@ -8,6 +8,8 @@ LABEL org.opencontainers.image.source="https://github.com/syntro-opensource/ssde
 ARG COPILOT_VERSION=1.0.129
 
 USER root
+COPY docker/agents/copilot/project.md /opt/ssdev/agent-instructions/copilot/project.md
+COPY docker/agents/copilot/module.md /opt/ssdev/agent-instructions/copilot/module.md
 RUN npm install -g @github/copilot@${COPILOT_VERSION} \
  && npm cache clean --force \
  && chown -R agent:agent /home/agent

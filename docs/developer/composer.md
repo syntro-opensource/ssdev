@@ -38,13 +38,16 @@ the mounted `/workspace/module` checkout, without access to the host Docker
 socket. It is unavailable in project mode.
 
 Additional environment-only tools and compatibility dependencies belong in
-`ssdev.module-deps` in the module repository's `package.json`. They are generated
-as `require-dev` dependencies of the managed instance. Additions, removals, and
-constraint changes are synchronized by `update-module-deps`, which performs a
-full `composer update` and may update other packages within their allowed
-constraints. Normal startup does not update dependencies.
+`ssdev.module-deps` in the module repository's `package.json`. Declare each
+module development dependency in both that list and the module `composer.json`
+under `require-dev`, with consistent constraints, and update both after changes.
+`update-module-deps` synchronizes `ssdev.module-deps` as `require-dev`
+configuration in the managed instance and performs a full `composer update`; it
+may update other packages within their allowed constraints. Composer reads the
+module's `composer.json` requirements itself. Normal startup does not update
+dependencies.
 
-The module's `require-dev`, `autoload-dev`, root `scripts`, and other root-only
-Composer settings are not copied into the generated instance. See
+The module's `autoload-dev`, root `scripts`, and other root-only Composer
+settings are not copied into the generated instance. See
 [module development](modules.md#dependencies) for configuration, restrictions
 on runtime requirement overlaps, and local package version limitations.
