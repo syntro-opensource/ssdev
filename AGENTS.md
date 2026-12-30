@@ -35,7 +35,14 @@ Never cut: validation at trust boundaries, error handling that prevents data los
 
 
 ## Documentation
+### Naming and Commenting Ettiquette
+#### Functions and their Descriptions
+Keep names straightforward and descriptive. Be concise, but avoid abbreviations unless they are self-explanatory.
+Each function / method should have a docblock describing its input and result or output.
+#### Line Comments
+Use comments only to add context or explain choices that cannot be expressed through thoughtful naming, structure or the context of operations. Keep in mind that comments will most commonly be used by another developer, user, or yourself down the line, but…
 
+### Markdown Documentation
 Documentation is necessary, both for Using and developing this tool. `ssdev` has two documentation-roots and
 the `README.md` file:
 
@@ -44,4 +51,18 @@ the `README.md` file:
 | `/docs/developer/` | This documentation is intended for human readers. It is supposed to describe how to use this tool in a project. It **must** be well structured, easy to understand and focused on the important information. |
 | `/docs/agents/`    | This documentation directory is intended to store information about the tools workings for other agents to continue development. Information here can be densely packed, but should be split into files by topic.     |
 | `/README.md`       | This document is the first contact with this module for everyone. It should be treated as such and concisely list features, quick setup instructions and Links to the developer documentation.                                 |
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked as GitHub issues in `syntro-opensource/ssdev`, using the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Uses the default labels `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context layout: root `GLOSSARY.md` and `docs/adr/` when present. See `docs/agents/domain.md`.
 
