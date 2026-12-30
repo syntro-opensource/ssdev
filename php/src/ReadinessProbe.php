@@ -102,14 +102,14 @@ final class ReadinessProbe
     public static function dispatch(array $arguments): array
     {
         $probe = $arguments[0] ?? '';
-        $value = $arguments[1] ?? '';
+        $target = $arguments[1] ?? '';
         switch ($probe) {
             case 'http':
-                return self::http((int) $value);
+                return self::http((int) $target);
             case 'database':
-                return self::database((int) $value);
+                return self::database((int) $target);
             case 'provisioning':
-                return self::provisioning($value === '' ? self::DEFAULT_ROOT : $value);
+                return self::provisioning($target === '' ? self::DEFAULT_ROOT : $target);
             default:
                 throw new InvalidArgumentException('Unknown readiness probe: ' . $probe);
         }

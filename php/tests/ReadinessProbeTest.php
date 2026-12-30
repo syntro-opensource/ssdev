@@ -325,6 +325,10 @@ PHP;
                 ['output' => 'error', 'exitCode' => 3],
                 ReadinessProbe::provisioning($root)
             );
+            self::assertSame(
+                ['output' => 'error', 'exitCode' => 3],
+                ReadinessProbe::dispatch(['provisioning', $root])
+            );
         } finally {
             chmod($lock, 0644);
             $this->removeFixture($root);
@@ -339,9 +343,10 @@ PHP;
      */
     private function runInlineEntry(array $arguments): array
     {
+        $files = [__DIR__ . '/../src/ReadinessProbe.php', __DIR__ . '/../bin/readiness-probe.php'];
         $source = '';
-        foreach (['ReadinessProbe.php', 'ReadinessProbeEntry.php'] as $file) {
-            $contents = file_get_contents(__DIR__ . '/../src/' . $file);
+        foreach ($files as $file) {
+            $contents = file_get_contents($file);
             self::assertNotFalse($contents);
             $source .= preg_replace('/^<\?php\s*/', '', $contents) . "\n";
         }

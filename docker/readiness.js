@@ -232,7 +232,7 @@ async function probeDocker(args, options) {
 
 const READINESS_PROBE_SOURCE = [
   path.join(__dirname, '..', 'php', 'src', 'ReadinessProbe.php'),
-  path.join(__dirname, '..', 'php', 'src', 'ReadinessProbeEntry.php'),
+  path.join(__dirname, '..', 'php', 'bin', 'readiness-probe.php'),
 ].map((file) => fs.readFileSync(file, 'utf8').replace(/^<\?php\s*/, '')).join('\n');
 
 async function provisioningState(container, options) {
