@@ -63,7 +63,7 @@ test('runs the configured host image as the invoking user with writable Composer
   expect(result.args).toContain('COMPOSER_HOME=/tmp/ssdev-composer');
   expect(result.args).toContain(`${root}:/workspace/module`);
   expect(result.args[imageIndex + 1]).toBe('sh');
-  expect(result.args[imageIndex + 2]).toBe('-c');
+  expect(result.args[imageIndex + 2]).toBe('-ec');
   expect(result.args[imageIndex + 3]).toContain('mkdir -p "$HOME" "$COMPOSER_HOME"');
   expect(result.args[imageIndex + 3]).toContain('composer install --no-interaction --prefer-dist');
   expect(result.args[imageIndex + 3]).toContain('composer "$@"');
