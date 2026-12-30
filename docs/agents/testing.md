@@ -16,7 +16,7 @@ npx jest cli.test.js --runInBand
 
 ## PHP tests and coding standards
 
-The test PHP version is the `test` field in `docker/php-versions.json` (currently 8.2) and must be one of `versions`. CI preparation validates the matrix and exports it; PHPUnit, PHP lint, and PHPCS jobs consume that version. Local npm scripts read the same field and run in the matching host image:
+The test PHP version is the `test` field in `docker/php-versions.json` (currently 8.2) and must be one of `versions`. CI preparation validates the matrix and exports it; PHPUnit, PHP lint, and PHPCS jobs consume that version. Local npm scripts read the same field and run in the matching host image through `docker/php-tool.sh`, which uses the invoking user's UID/GID and writable `HOME` and `COMPOSER_HOME` directories so bind-mounted files keep host ownership on Linux and macOS:
 
 ```sh
 npm run phpunit

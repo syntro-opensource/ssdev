@@ -231,6 +231,26 @@
       }
     },
     {
+      "name": "merges numeric dotted dependency overrides",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/base": "^1" }
+          }
+        }
+      },
+      "overrides": {
+        "moduleDepsDotted": { "0": "^1" }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/base": "^1", "0": "^1" },
+        "preserveModuleApp": false
+      }
+    },
+    {
       "name": "explicit null module deps become an empty object",
       "package": {
         "present": true,
@@ -346,6 +366,85 @@
         "recipe": "silverstripe/installer:^6",
         "moduleDeps": {},
         "moduleApp": "cli/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "rejects non-breaking-space package recipe",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": "\u00a0" }
+        }
+      },
+      "error": "ssdev.recipe must be a non-empty string."
+    },
+    {
+      "name": "rejects ideographic-space package recipe",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": "\u3000" }
+        }
+      },
+      "error": "ssdev.recipe must be a non-empty string."
+    },
+    {
+      "name": "rejects non-breaking-space module app",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-app": "\u00a0" }
+        }
+      },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    },
+    {
+      "name": "rejects non-breaking-space module dependency name",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "\u00a0": "^1" }
+          }
+        }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "rejects non-breaking-space module dependency constraint",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/package": "\u00a0" }
+          }
+        }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "preserves non-breaking whitespace around valid package values",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "recipe": "\u00a0example/package:^1\u00a0",
+            "module-deps": { "\u00a0example/package\u00a0": "\u00a0^1\u00a0" },
+            "module-app": "\u00a0development/app\u00a0"
+          }
+        }
+      },
+      "expected": {
+        "recipe": "\u00a0example/package:^1\u00a0",
+        "moduleDeps": { "\u00a0example/package\u00a0": "\u00a0^1\u00a0" },
+        "moduleApp": "\u00a0development/app\u00a0",
         "preserveModuleApp": false
       }
     },
@@ -666,6 +765,17 @@
       "options": { "command": "agent", "commandIndex": 4 },
       "expected": {
         "moduleDepsDotted": { "a": "^3", "b": "^2" }
+      }
+    },
+    {
+      "name": "collects numeric dotted dependency overrides",
+      "rawArgs": [
+        "--module-deps.0=^1",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "expected": {
+        "moduleDepsDotted": { "0": "^1" }
       }
     },
     {

@@ -51,7 +51,8 @@ final class ModuleConfig
         $validated = [];
         foreach ($entries as $name => $constraint) {
             $name = (string) $name;
-            if (trim($name) === '' || !is_string($constraint) || trim($constraint) === '') {
+            if (self::trimJsWhitespace($name) === '' || !is_string($constraint)
+                || self::trimJsWhitespace($constraint) === '') {
                 throw new InvalidArgumentException(
                     'Each ssdev.module-deps entry must have a package name and non-empty string constraint.'
                 );
@@ -70,7 +71,7 @@ final class ModuleConfig
      */
     public static function validateModuleApp(mixed $moduleApp): string
     {
-        if (!is_string($moduleApp) || trim($moduleApp) === '') {
+        if (!is_string($moduleApp) || self::trimJsWhitespace($moduleApp) === '') {
             throw new InvalidArgumentException(
                 'ssdev.module-app must be a non-empty relative path within the module repository.'
             );
@@ -180,7 +181,7 @@ final class ModuleConfig
             $overrides[$key] = $key === 'moduleDeps' ? self::validateModuleDeps($value) : $value;
         }
         $dotted = self::dottedModuleDeps($globalArgs);
-        if (count($dotted) > 0) {
+        if (count(get_object_vars($dotted)) > 0) {
             $overrides['moduleDepsDotted'] = self::validateModuleDeps($dotted);
         }
         return $overrides;
@@ -223,7 +224,7 @@ final class ModuleConfig
         if (!self::isTruthy($recipe)) {
             $recipe = self::DEFAULT_MODULE_RECIPE;
         }
-        if (!is_string($recipe) || trim($recipe) === '') {
+        if (!is_string($recipe) || self::trimJsWhitespace($recipe) === '') {
             throw new InvalidArgumentException('ssdev.recipe must be a non-empty string.');
         }
 
@@ -451,12 +452,12 @@ final class ModuleConfig
      * Collect dotted module dependency overrides from argument tokens.
      *
      * @param array<int, string> $optionArgs Argument tokens before the command.
-     * @return array<string, string> Dependency overrides keyed by package name.
+     * @return stdClass Dependency overrides keyed by package name.
      */
-    private static function dottedModuleDeps(array $optionArgs): array
+    private static function dottedModuleDeps(array $optionArgs): stdClass
     {
         $prefix = '--module-deps.';
-        $overrides = [];
+        $overrides = new stdClass();
         foreach ($optionArgs as $index => $argument) {
             if (!is_string($argument) || !str_starts_with($argument, $prefix)) {
                 continue;
@@ -471,9 +472,25 @@ final class ModuleConfig
                 $value = substr($assignment, $separator + 1);
             }
             if ($name !== '' && $value !== null && !str_starts_with((string) $value, '--')) {
-                $overrides[$name] = (string) $value;
+                $overrides->{$name} = (string) $value;
             }
         }
         return $overrides;
+    }
+
+    /**
+     * Trim JavaScript whitespace characters for validation parity.
+     *
+     * @param string $value Value to trim.
+     * @return string Value without leading or trailing JavaScript whitespace.
+     */
+    private static function trimJsWhitespace(string $value): string
+    {
+        $trimmed = preg_replace(
+            '/^[\p{Z}\x{0009}-\x{000D}\x{FEFF}]+|[\p{Z}\x{0009}-\x{000D}\x{FEFF}]+$/u',
+            '',
+            $value
+        );
+        return $trimmed ?? $value;
     }
 }

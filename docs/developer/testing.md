@@ -95,7 +95,10 @@ public visibility steps. The authoritative PHP build matrix is
 
 The repository's own PHP utilities and PHPUnit tests use the `test` PHP version in
 [`docker/php-versions.json`](../../docker/php-versions.json). Run them locally with
-`npm run phpunit`, `npm run phpcs`, or `npm run phpcbf`; each npm script starts the
-matching host image. After a local `composer install`, use `composer test`,
-`composer phpcs`, or `composer phpcbf` directly, for example
-`composer test -- --filter ModuleConfigTest` for a focused PHPUnit run.
+`npm run phpunit`, `npm run phpcs`, or `npm run phpcbf`; each npm script uses
+`docker/php-tool.sh` to start the matching host image as the invoking user, with
+writable `HOME` and `COMPOSER_HOME` directories so the bind-mounted checkout and
+generated files keep host ownership on Linux and macOS. After a local
+`composer install`, use `composer test`, `composer phpcs`, or `composer phpcbf`
+directly, for example `composer test -- --filter ModuleConfigTest` for a focused
+PHPUnit run.
