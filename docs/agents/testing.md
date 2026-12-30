@@ -14,19 +14,25 @@ npx jest cli.test.js --runInBand
 
 `package.json` configures Jest as the test runner.
 
-## PHP coding standards
+## PHP tests and coding standards
 
-Run PHPCS from the repository root with:
+The test PHP version is the `test` field in `docker/php-versions.json` (currently 8.2) and must be one of `versions`. CI preparation validates the matrix and exports it; PHPUnit, PHP lint, and PHPCS jobs consume that version. Local npm scripts read the same field and run in the matching host image:
 
 ```sh
+npm run phpunit
 npm run phpcs
-```
-
-The npm script starts the default development container directly with Docker. Composer installs the development dependencies and PHPCS uses the repository's `phpcs.xml`; no running ssdev instance is required. GitHub Actions instead uses `shivammathur/setup-php` with PHP 8.4 and Composer, installs from `composer.lock`, and runs PHPCS directly. To apply the fixable formatting corrections, run:
-
-```sh
 npm run phpcbf
 ```
+
+Composer scripts `composer test`, `composer phpcs`, and `composer phpcbf` run PHPUnit, PHPCS, and PHPCBF directly after `composer install`. PHPUnit 11 uses `phpunit.xml`; source lives under `php/src` (`Ssdev\`) and tests under `php/tests` (`Ssdev\Tests\`). Run one test with:
+
+```sh
+composer test -- --filter ModuleConfigTest
+```
+
+PHPCS and PHPCBF target the structured `php/` tree with `phpcs.xml`. GitHub Actions uses `shivammathur/setup-php` with the prepared test version, installs from `composer.lock`, and runs the tools directly.
+
+Shared module configuration fixtures live in `php/tests/fixtures/module-config.json`. `php/tests/ModuleConfigTest.php` verifies the PHP resolver, and `commands/moduleConfig.test.js` verifies the JavaScript resolver and compares both implementations through `php/tests/support/moduleConfigBridge.php`.
 
 ## Test organization
 

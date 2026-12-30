@@ -2,6 +2,29 @@ name: Tests
 on:
   - push
 jobs:
+  prepare:
+    name: 🐘 Prepare PHP test version
+    runs-on: ubuntu-latest
+    outputs:
+      test_php_version: ${{ steps.matrix.outputs.test_php_version }}
+    steps:
+    - uses: actions/checkout@v7
+    - name: Validate and export the central matrix
+      id: matrix
+      run: |
+        set -euo pipefail
+        jq -e '
+          . as $matrix
+          | ($matrix.default | test("^[0-9]+\\.[0-9]+$"))
+          and ($matrix.test | type == "string")
+          and ($matrix.test | test("^[0-9]+\\.[0-9]+$"))
+          and ($matrix.versions | length > 0)
+          and ($matrix.versions | all(test("^[0-9]+\\.[0-9]+$")))
+          and (($matrix.versions | unique | length) == ($matrix.versions | length))
+          and ($matrix.versions | index($matrix.default) != null)
+          and ($matrix.versions | index($matrix.test) != null)
+        ' docker/php-versions.json >/dev/null
+        echo "test_php_version=$(jq -r '.test' docker/php-versions.json)" >> "$GITHUB_OUTPUT"
   lint:
     name: 🔮 Lint
     runs-on: ubuntu-latest
@@ -16,35 +39,54 @@ jobs:
     - run: npx eslint ./ --max-warnings=0
   php-lint:
     name: 🐘 PHP syntax
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
     - uses: shivammathur/setup-php@v2
       with:
-        php-version: '8.4'
+        php-version: ${{ needs.prepare.outputs.test_php_version }}
         coverage: none
-    - run: php -l commands/moduleProvisioning.php
-  phpcs:
-    name: 🔍 PHPCS
+    - run: find php commands -name '*.php' -print0 | xargs -0 -n1 php -l
+  phpunit:
+    name: 🧪 PHPUnit
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
     - uses: shivammathur/setup-php@v2
       with:
-        php-version: '8.4'
+        php-version: ${{ needs.prepare.outputs.test_php_version }}
         coverage: none
         tools: composer
     - run: composer install --no-interaction --prefer-dist
-    - run: vendor/bin/phpcs --standard=phpcs.xml commands/moduleProvisioning.php
-  jest:
-    name: 🤹‍♂️ Jest
+    - run: vendor/bin/phpunit
+  phpcs:
+    name: 🔍 PHPCS
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v7
-    # Setup .npmrc file to publish to npm
+    - uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ needs.prepare.outputs.test_php_version }}
+        coverage: none
+        tools: composer
+    - run: composer install --no-interaction --prefer-dist
+    - run: vendor/bin/phpcs --standard=phpcs.xml php
+  jest:
+    name: 🤹‍♂️ Jest
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
     - uses: actions/setup-node@v7
       with:
         node-version: 26
         registry-url: 'https://registry.npmjs.org'
+    - uses: shivammathur/setup-php@v2
+      with:
+        php-version: ${{ needs.prepare.outputs.test_php_version }}
+        coverage: none
     - run: npm install
     - run: npx jest
