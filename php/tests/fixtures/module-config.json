@@ -444,6 +444,36 @@
       "error": "ssdev.module-deps must be an object of package names to version constraints."
     },
     {
+      "name": "rejects JSON null module deps string in package configuration",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-deps": "null" }
+        }
+      },
+      "error": "Cannot convert undefined or null to object"
+    },
+    {
+      "name": "rejects null fallback when package.json is missing",
+      "package": { "present": false },
+      "fallback": null,
+      "error": "Cannot convert undefined or null to object"
+    },
+    {
+      "name": "ignores null fallback when package.json exists",
+      "package": {
+        "present": true,
+        "json": { "name": "module-test" }
+      },
+      "fallback": null,
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": false
+      }
+    },
+    {
       "name": "rejects module deps entry with empty constraint",
       "package": {
         "present": true,
@@ -526,6 +556,12 @@
       "name": "reports malformed package.json",
       "package": { "present": true, "raw": "{broken" },
       "errorPrefix": "Could not parse {packagePath}: "
+    },
+    {
+      "name": "reports malformed package.json with normalized module root",
+      "package": { "present": true, "raw": "{broken" },
+      "moduleRootSuffix": "/./",
+      "errorPrefix": "Could not parse {packagePath}: "
     }
   ],
   "cliOverrides": [
@@ -606,6 +642,16 @@
       ],
       "options": { "command": "agent", "commandIndex": 2 },
       "expected": { "moduleApp": "agent" }
+    },
+    {
+      "name": "treats null command index as an empty global argument list",
+      "rawArgs": [
+        "--recipe",
+        "example/a:^1",
+        "run"
+      ],
+      "options": { "command": "run", "commandIndex": null },
+      "expected": {}
     },
     {
       "name": "collects dotted dependency overrides",

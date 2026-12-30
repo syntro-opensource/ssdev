@@ -150,6 +150,7 @@ final class ModuleConfigTest extends TestCase
         $directory = sys_get_temp_dir() . '/ssdev-module-config-' . bin2hex(random_bytes(8));
         mkdir($directory);
         $packagePath = $directory . '/package.json';
+        $moduleRoot = $directory . ($fixture->moduleRootSuffix ?? '');
         if ($fixture->package->present) {
             if (property_exists($fixture->package, 'json')) {
                 $contents = json_encode(
@@ -171,7 +172,7 @@ final class ModuleConfigTest extends TestCase
         $result = null;
         $error = null;
         try {
-            $result = ModuleConfig::resolveModuleConfig($directory, $options);
+            $result = ModuleConfig::resolveModuleConfig($moduleRoot, $options);
         } catch (Throwable $caught) {
             $error = $caught;
         } finally {

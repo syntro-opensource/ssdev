@@ -19,7 +19,7 @@ try {
         $response['result'] = ModuleConfig::resolveModuleConfig($request->moduleRoot, $options);
     } elseif ($request->operation === 'cliOverrides') {
         $options = $request->options ?? new stdClass();
-        $response['result'] = ModuleConfig::cliOverrides($request->rawArgs, $options);
+        $response['result'] = (object) ModuleConfig::cliOverrides($request->rawArgs, $options);
     } elseif ($request->operation === 'configFromArgs') {
         $response['result'] = ModuleConfig::configFromArgs($request->args);
     } else {

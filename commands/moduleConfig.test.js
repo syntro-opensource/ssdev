@@ -57,14 +57,15 @@ function assertOutcome(actual, fixture, packagePath) {
 }
 
 function resolveFixture(fixture, operation, directory) {
-  const packagePath = path.join(directory, 'package.json');
+  const moduleRoot = directory + (fixture.moduleRootSuffix || '');
+  const packagePath = path.join(moduleRoot, 'package.json');
   const options = {};
   if (fixture.overrides !== undefined) options.overrides = fixture.overrides;
   if (fixture.fallback !== undefined) options.fallback = fixture.fallback;
-  const js = outcome(() => resolveModuleConfig(directory, options));
+  const js = outcome(() => resolveModuleConfig(moduleRoot, options));
   const php = phpAvailable ? phpOutcome({
     operation,
-    moduleRoot: directory,
+    moduleRoot,
     options,
   }) : null;
   return { packagePath, js, php };
@@ -81,13 +82,9 @@ describe('module configuration fixtures', () => {
         assertOutcome(js, fixture, packagePath);
         if (phpAvailable) {
           assertOutcome(php, fixture, packagePath);
-          if (fixture.errorPrefix) {
-            expect(php.error.startsWith(fixture.errorPrefix.replace('{packagePath}', packagePath)))
-              .toBe(true);
-          } else if (fixture.error) {
-            expect(php.error).toBe(js.error);
-          } else {
-            expect(php.result).toEqual(js.result);
+          if (!fixture.errorPrefix) {
+            if (fixture.error) expect(php.error).toBe(js.error);
+            else expect(php.result).toEqual(js.result);
           }
         }
       } finally {

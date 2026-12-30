@@ -5,6 +5,7 @@ namespace Ssdev;
 use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
+use TypeError;
 use stdClass;
 
 /**
@@ -26,14 +27,17 @@ final class ModuleConfig
      */
     public static function validateModuleDeps(mixed $moduleDeps): stdClass
     {
+        if ($moduleDeps === null) {
+            return new stdClass();
+        }
         if (is_string($moduleDeps)) {
             $decoded = json_decode($moduleDeps, false);
             if (json_last_error() === JSON_ERROR_NONE) {
+                if ($decoded === null) {
+                    throw new TypeError('Cannot convert undefined or null to object');
+                }
                 $moduleDeps = $decoded;
             }
-        }
-        if ($moduleDeps === null) {
-            return new stdClass();
         }
         if (is_object($moduleDeps)) {
             $entries = get_object_vars($moduleDeps);
@@ -153,9 +157,8 @@ final class ModuleConfig
         ];
         $doubleDash = array_search('--', $rawArgs, true);
         $optionArgs = $doubleDash === false ? $rawArgs : array_slice($rawArgs, 0, $doubleDash);
-        $suppliedIndex = self::ownValue($options, 'commandIndex');
-        if ($suppliedIndex !== null) {
-            $commandIndex = (int) $suppliedIndex;
+        if (self::hasOwn($options, 'commandIndex')) {
+            $commandIndex = self::ownValue($options, 'commandIndex');
         } else {
             $command = self::ownValue($options, 'command');
             if (self::isTruthy($command)) {
@@ -165,7 +168,9 @@ final class ModuleConfig
                 $commandIndex = -1;
             }
         }
-        $globalArgs = $commandIndex === -1 ? $optionArgs : array_slice($optionArgs, 0, $commandIndex);
+        $globalArgs = $commandIndex === -1 || $commandIndex === -1.0
+            ? $optionArgs
+            : array_slice($optionArgs, 0, (int) $commandIndex);
         $overrides = [];
         foreach ($names as $option => $key) {
             $value = self::rawOptionValue($globalArgs, $option);
@@ -193,7 +198,7 @@ final class ModuleConfig
     public static function resolveModuleConfig(string $moduleRoot, mixed $options = []): array
     {
         $overrides = self::ownValue($options, 'overrides');
-        $fallback = self::ownValue($options, 'fallback');
+        $fallback = self::hasOwn($options, 'fallback') ? self::ownValue($options, 'fallback') : [];
         $packageConfig = self::readPackage($moduleRoot);
         $fileConfig = $packageConfig['ssdev'];
         $explicit = self::toArray($overrides);
@@ -238,7 +243,7 @@ final class ModuleConfig
         }
         if (self::hasOwn($explicit, 'moduleDepsDotted')) {
             $dotted = self::validateModuleDeps(self::ownValue($explicit, 'moduleDepsDotted'));
-            $moduleDeps = (object) array_merge(
+            $moduleDeps = (object) array_replace(
                 get_object_vars($moduleDeps),
                 get_object_vars($dotted)
             );
@@ -277,11 +282,26 @@ final class ModuleConfig
      */
     private static function packagePath(string $moduleRoot): string
     {
-        if ($moduleRoot === '') {
-            return 'package.json';
+        $joined = $moduleRoot === '' ? 'package.json' : $moduleRoot . '/package.json';
+        $absolute = str_starts_with($joined, '/');
+        $segments = [];
+        foreach (explode('/', $joined) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                $last = end($segments);
+                if ($last !== false && $last !== '..') {
+                    array_pop($segments);
+                } elseif (!$absolute) {
+                    $segments[] = '..';
+                }
+                continue;
+            }
+            $segments[] = $segment;
         }
-        $root = rtrim($moduleRoot, '/');
-        return $root === '' ? '/package.json' : $root . '/package.json';
+        $normalized = implode('/', $segments);
+        return $absolute ? '/' . $normalized : $normalized;
     }
 
     /**
@@ -386,6 +406,9 @@ final class ModuleConfig
         if ($packageExists && self::hasOwn($fileConfig, $fileKey)) {
             $found = true;
             return self::ownValue($fileConfig, $fileKey);
+        }
+        if (!$packageExists && $fallback === null) {
+            throw new TypeError('Cannot convert undefined or null to object');
         }
         if (!$packageExists && self::hasOwn($fallback, $key)) {
             $found = true;
