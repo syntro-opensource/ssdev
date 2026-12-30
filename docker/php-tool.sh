@@ -17,7 +17,7 @@ exec docker run --rm \
   -v "${PWD}:/workspace/module" \
   -w /workspace/module \
   "$image" \
-  sh -c '
+  sh -ec '
     mkdir -p "$HOME" "$COMPOSER_HOME"
     composer install --no-interaction --prefer-dist
     composer "$@"
