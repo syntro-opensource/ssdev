@@ -30,7 +30,9 @@ recorded image digests before regular-tag promotion. See
   changes to the effective `SSDEV_APP_DIR` and replaces itself with the target
   using `pcntl_exec`, so the target inherits the effective `PWD`, controlling
   terminal, job control, and native signals/statuses without a child-process or
-  signal-forwarding layer. `SSDEV_PROJECT_DIR` and the caller's directory remain
+  signal-forwarding layer. PHP ZTS builds (PHP 8.6 images) keep `chdir()` virtual,
+  so the proxy's `pcntl_exec` target is a `/bin/sh` shim that performs the real
+  `cd` and `exec`s the target in the same process. `SSDEV_PROJECT_DIR` and the caller's directory remain
   unchanged; the proxy handles URL, help, unsupported-command errors, and module
   updater delegation without Docker access.
 - `docker/withComposeConfig.js` handles instance discovery, Compose project selection, agent-mode overrides, and temporary-file cleanup.
