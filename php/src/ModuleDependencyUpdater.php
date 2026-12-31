@@ -36,10 +36,9 @@ final class ModuleDependencyUpdater
      *
      * @param list<string>         $arguments   Command arguments without the script name.
      * @param array<string,string> $environment Process environment values.
-     * @param callable|null        $provision   Optional provisioning callback for tests.
      * @return int Process exit status.
      */
-    public static function run(array $arguments, array $environment, ?callable $provision = null): int
+    public static function run(array $arguments, array $environment): int
     {
         if (($environment['SSDEV_MODULE_MODE'] ?? null) !== '1') {
             return self::fail('available only for agents started by ssdev in module mode');
