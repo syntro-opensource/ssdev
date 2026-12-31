@@ -13,8 +13,9 @@ use Throwable;
 /**
  * Provision or update the module-mode Silverstripe instance inside the host container.
  *
- * The first argument is a base64-encoded JSON payload containing the action,
- * recipe, module dependencies, and optional development app path. The managed
+ * The payload contains the action, recipe, module dependencies, and optional
+ * development app path; it is provided in-process or as the base64-encoded
+ * first CLI argument. The managed
  * instance and its completion marker live in the persistent runtime volume; the
  * module repository is mounted separately and is not modified by this script.
  * An existing installation is reused for the "ensure" action, while "update"
@@ -976,6 +977,7 @@ final class ModuleProvisioning
     }
 }
 
+// The class file also serves as the directly executed agent helper.
 if (($_SERVER['SCRIPT_FILENAME'] ?? '') !== '' && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
     ModuleProvisioning::provisionModule();
 }
