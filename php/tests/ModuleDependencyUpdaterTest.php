@@ -96,13 +96,15 @@ final class ModuleDependencyUpdaterTest extends TestCase
      *
      * @param array<string,string> $environment Process environment.
      * @param list<string>         $arguments   Additional CLI arguments.
+     * @param string               $input       Data supplied to the process STDIN.
      * @return array{status: int, stdout: string, stderr: string} Process result.
      */
-    private function runUpdater(array $environment, array $arguments = []): array
+    private function runUpdater(array $environment, array $arguments = [], string $input = ''): array
     {
         return $this->runProcess(
             [PHP_BINARY, __DIR__ . '/../bin/module-dependency-updater.php', ...$arguments],
-            $environment
+            $environment,
+            $input
         );
     }
 
@@ -111,9 +113,10 @@ final class ModuleDependencyUpdaterTest extends TestCase
      *
      * @param list<string>         $command Executable and arguments.
      * @param array<string,string> $env     Process environment.
+     * @param string               $input   Data supplied to the process STDIN.
      * @return array{status: int, stdout: string, stderr: string} Process result.
      */
-    private function runProcess(array $command, array $env): array
+    private function runProcess(array $command, array $env, string $input = ''): array
     {
         $pipes = [];
         $process = proc_open(
@@ -124,6 +127,9 @@ final class ModuleDependencyUpdaterTest extends TestCase
             $env
         );
         self::assertIsResource($process);
+        if ($input !== '') {
+            fwrite($pipes[0], $input);
+        }
         fclose($pipes[0]);
         $stdout = stream_get_contents($pipes[1]);
         $stderr = stream_get_contents($pipes[2]);
@@ -437,6 +443,33 @@ final class ModuleDependencyUpdaterTest extends TestCase
         self::assertSame(1, $result['status']);
         self::assertStringContainsString('The Silverstripe instance is not initialized', $result['stderr']);
         self::assertFileDoesNotExist($fixture['log']);
+    }
+
+    /**
+     * Verify Composer cannot consume the calling agent's STDIN through the updater.
+     *
+     * @return void
+     */
+    public function testPreventsComposerFromConsumingCallerStdin(): void
+    {
+        $fixture = $this->fixture(null, implode("\n", [
+            '#!/bin/sh',
+            'case "$1" in',
+            '  update) cat > "$SSDEV_TEST_STDIN_FILE" ;;',
+            '  vendor-expose) : ;;',
+            '  *) exit 82 ;;',
+            'esac',
+        ]));
+        $stdinFile = $fixture['directory'] . '/composer-stdin';
+
+        $result = $this->runUpdater(
+            $this->environment($fixture, ['SSDEV_TEST_STDIN_FILE' => $stdinFile]),
+            [],
+            'supplied-stdin-data'
+        );
+
+        self::assertSame(0, $result['status'], $result['stderr']);
+        self::assertSame('', file_get_contents($stdinFile));
     }
 
     /**

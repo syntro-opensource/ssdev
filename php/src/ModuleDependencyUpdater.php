@@ -51,7 +51,7 @@ final class ModuleDependencyUpdater
             $previousHome = getenv('COMPOSER_HOME');
             putenv('COMPOSER_HOME=' . self::composerHome($environment));
             try {
-                ModuleProvisioning::provision($payload);
+                ModuleProvisioning::provision($payload, true);
             } finally {
                 if ($previousHome === false) {
                     putenv('COMPOSER_HOME');

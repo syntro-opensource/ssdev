@@ -32,17 +32,19 @@ final class ModuleProvisioning
     private $appTarget = null;
     private $module;
     private $moduleName;
+    private $ignoreStdin;
 
     /**
      * Provision or update the managed instance from a decoded payload.
      *
-     * @param array<string, mixed> $payload Provisioning options.
+     * @param array<string, mixed> $payload     Provisioning options.
+     * @param bool                 $ignoreStdin Whether child commands receive EOF instead of STDIN.
      * @return void
      * @throws RuntimeException If provisioning cannot be completed.
      */
-    public static function provision(array $payload): void
+    public static function provision(array $payload, bool $ignoreStdin = false): void
     {
-        (new self($payload))->run();
+        (new self($payload, $ignoreStdin))->run();
     }
 
     /**
@@ -62,11 +64,13 @@ final class ModuleProvisioning
     /**
      * Create a provisioning runner from the decoded payload.
      *
-     * @param array<string, mixed> $payload Provisioning options.
+     * @param array<string, mixed> $payload     Provisioning options.
+     * @param bool                 $ignoreStdin Whether child commands receive EOF instead of STDIN.
      */
-    private function __construct(array $payload)
+    private function __construct(array $payload, bool $ignoreStdin = false)
     {
         $this->payload = $payload;
+        $this->ignoreStdin = $ignoreStdin;
         $this->root = $payload['root'] ?? '/var/www/html';
         $this->marker = $this->root . '/.ssdev-initialized';
         $this->moduleManifest = $payload['moduleManifest'] ?? '/workspace/module/composer.json';
@@ -362,7 +366,8 @@ final class ModuleProvisioning
      */
     private function runCommand(array $command, ?string $workingDirectory = null): void
     {
-        $process = proc_open($command, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $workingDirectory);
+        $stdin = $this->ignoreStdin ? ['file', '/dev/null', 'r'] : STDIN;
+        $process = proc_open($command, [0 => $stdin, 1 => STDOUT, 2 => STDERR], $pipes, $workingDirectory);
         if (!is_resource($process)) {
             throw new RuntimeException('Unable to start: ' . implode(' ', $command));
         }
