@@ -221,7 +221,11 @@ final class ModuleProvisioningTest extends TestCase
      */
     private function removeTree(string $path): void
     {
-        if (is_link($path) || is_file($path)) {
+        if (is_link($path)) {
+            @unlink($path);
+            return;
+        }
+        if (is_file($path)) {
             @chmod($path, 0600);
             @unlink($path);
             return;
@@ -335,8 +339,10 @@ final class ModuleProvisioningTest extends TestCase
             'root' => $fixture['root'],
             'moduleManifest' => $fixture['moduleRoot'] . '/composer.json',
             'moduleDeps' => [],
+            'moduleApp' => 'development/app',
         ]);
-        self::assertFileExists($fixture['root'] . '/.ssdev-initialized');
+        self::assertTrue(is_link($fixture['link']));
+        self::assertSame($fixture['moduleRoot'] . '/development/app', readlink($fixture['link']));
     }
 
     /**
@@ -352,12 +358,53 @@ final class ModuleProvisioningTest extends TestCase
             'root' => $fixture['root'],
             'moduleManifest' => $fixture['moduleRoot'] . '/composer.json',
             'moduleDeps' => new stdClass(),
+            'moduleApp' => 'development/app',
         ], JSON_THROW_ON_ERROR));
         $result = $this->runProcess(
             [PHP_BINARY, __DIR__ . '/../src/ModuleProvisioning.php', $payload],
             $this->environment($fixture['bin'])
         );
         self::assertSame(0, $result['status'], $result['stderr']);
+        self::assertTrue(is_link($fixture['link']));
+        self::assertSame($fixture['moduleRoot'] . '/development/app', readlink($fixture['link']));
+    }
+
+    /**
+     * Verify cleanup unlinks symlinks without changing their targets.
+     *
+     * @return void
+     */
+    public function testRemoveTreeUnlinksSymlinksWithoutChangingTargets(): void
+    {
+        $fixture = $this->createDirectory('ssdev-remove-tree');
+        $outside = $this->createDirectory('ssdev-remove-tree-target');
+        $nested = $outside . '/nested';
+        $targetFile = $nested . '/file.txt';
+        mkdir($nested);
+        file_put_contents($targetFile, 'keep');
+        chmod($targetFile, 0400);
+        chmod($nested, 0500);
+        chmod($outside, 0500);
+        symlink($outside, $fixture . '/linked-directory');
+        symlink($targetFile, $fixture . '/linked-file');
+        $before = [
+            $this->mode($outside, 07777),
+            $this->mode($nested, 07777),
+            $this->mode($targetFile, 07777),
+        ];
+
+        $this->removeTree($fixture);
+
+        self::assertDirectoryDoesNotExist($fixture);
+        self::assertDirectoryExists($outside);
+        self::assertDirectoryExists($nested);
+        self::assertFileExists($targetFile);
+        self::assertSame('keep', file_get_contents($targetFile));
+        self::assertSame($before, [
+            $this->mode($outside, 07777),
+            $this->mode($nested, 07777),
+            $this->mode($targetFile, 07777),
+        ]);
     }
 
     /**
