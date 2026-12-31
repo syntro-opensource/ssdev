@@ -181,7 +181,9 @@ function probeHttp(url, options) {
       resolve(reachable);
     };
     // This timer covers connection setup and headers, not just socket inactivity.
-    timer = setTimeout(() => done(false), timeout);
+    // Node timers can fire 1 ms early, letting the next check start past a shared deadline.
+    const timerDelay = options.deadline === undefined ? timeout : timeout + 1;
+    timer = setTimeout(() => done(false), timerDelay);
     try {
       request = http.request(url, { method: 'GET', agent: false }, (response) => {
         // Any valid response headers prove reachability; do not consume the body.

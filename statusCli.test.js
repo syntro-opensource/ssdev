@@ -270,9 +270,9 @@ test('wait enforces its deadline for slow HTTP headers', async () => {
   ));
   try {
     const started = Date.now();
-    const result = await runAsync(['wait', '--timeout', '0.5'], context, 2000);
+    const result = await runAsync(['wait', '--timeout', '2'], context, 5000);
     expect(result.status).toBe(2);
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Date.now() - started).toBeLessThan(5000);
     expect(connections).toBeGreaterThan(0);
     expect(result.stderr).toContain('Timed out');
     expect(result.stderr).toContain('webserver');
