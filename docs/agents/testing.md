@@ -16,7 +16,7 @@ npx jest cli.test.js --runInBand
 
 ## PHP tests and coding standards
 
-The test PHP version is the `test` field in `docker/php-versions.json` (currently 8.2) and must be one of `versions`. CI preparation validates the matrix and exports it; PHPUnit, PHP lint, and PHPCS jobs consume that version. Local npm scripts read the same field and run in the matching host image through `docker/php-tool.sh`, which uses the invoking user's UID/GID and writable `HOME` and `COMPOSER_HOME` directories so bind-mounted files keep host ownership on Linux and macOS:
+The test PHP version is the `test` field in `docker/php-versions.json` (currently 8.2) and must be one of `versions`. CI preparation validates the matrix and exports it; PHP lint, PHPUnit, and PHPCS jobs consume that version. Local npm scripts read the same field and run in the matching host image through `docker/php-tool.sh`, which uses the invoking user's UID/GID and writable `HOME` and `COMPOSER_HOME` directories so bind-mounted files keep host ownership on Linux and macOS:
 
 ```sh
 npm run phpunit
@@ -24,13 +24,19 @@ npm run phpcs
 npm run phpcbf
 ```
 
-Composer scripts `composer test`, `composer phpcs`, and `composer phpcbf` run PHPUnit, PHPCS, and PHPCBF directly after `composer install`. PHPUnit 11 uses `phpunit.xml`; source lives under `php/src` (`Ssdev\`) and tests under `php/tests` (`Ssdev\Tests\`). Run one test with:
+Composer scripts `composer test`, `composer phpcs`, and `composer phpcbf` run PHPUnit, PHPCS, and PHPCBF directly after `composer install`. PHPUnit 11 uses `phpunit.xml`; source lives under `php/src` (`Ssdev\`) and tests under `php/tests` (`Ssdev\Tests\`). The host image includes `pcntl`, which the container proxy tests require. Run one test with:
 
 ```sh
 composer test -- --filter ModuleConfigTest
 ```
 
-PHPCS and PHPCBF target the structured `php/` tree with `phpcs.xml`. GitHub Actions uses `shivammathur/setup-php` with the prepared test version, installs from `composer.lock`, and runs the tools directly.
+PHPCS and PHPCBF target the structured `php/` tree with `phpcs.xml`. PHP lint runs against the same test version:
+
+```sh
+find php commands -name '*.php' -print0 | xargs -0 -n1 php -l
+```
+
+GitHub Actions uses `shivammathur/setup-php` with the prepared test version, installs from `composer.lock`, and runs the tools directly. The PHPUnit job explicitly enables the `pcntl` extension.
 
 Shared module configuration fixtures live in `php/tests/fixtures/module-config.json`. `php/tests/ModuleConfigTest.php` verifies the PHP resolver, and `commands/moduleConfig.test.js` verifies the JavaScript resolver and compares both implementations through `php/tests/support/moduleConfigBridge.php`.
 

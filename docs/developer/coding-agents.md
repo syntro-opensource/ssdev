@@ -326,6 +326,12 @@ so the `phpstan` example needs no absolute path. The proxy’s
 existing updater, which uses the module manifest and configuration captured at
 agent launch; host-side global options are not parsed inside the container.
 
+Container utilities are PHP-only and structured under `php/src` (`Ssdev\`
+classes) and `php/bin` (executable entry points); the shared agent image bakes
+the tree at `/opt/ssdev/php` and exposes the public container commands
+`/usr/local/bin/ssdev` and `/usr/local/bin/ssdev-update-module-deps`. See
+[ADR-0001](../adr/0001-php-only-container-utilities.md).
+
 The proxy is the PHP executable `php/bin/container-proxy.php` backed by
 `Ssdev\ContainerProxy`, baked at `/opt/ssdev/php` and exposed through
 `/usr/local/bin/ssdev`. `run` and `exec` validate the arguments and environment,
@@ -363,12 +369,15 @@ Silverstripe resources directory for the non-root agent without following
 resource symlinks, changing unrelated asset permissions, or removing the managed
 `dev-app` link. Agent preparation rejects a resources directory that resolves to
 `public/assets` and refuses a symlinked `public` directory before recursive
-permission changes. The structured PHP helper tree is baked into the agent image at
-`/opt/ssdev/php` and exposed through `/usr/local/bin/ssdev-update-module-deps`.
-In module mode, ssdev live-mounts the host `php/` tree read-only over
-`/opt/ssdev/php` so updates do not depend on a mutable image tag; project-mode
-agents use the baked tree. This replaces the previous individual provisioner,
-configuration, and updater helper mounts.
+permission changes. The structured PHP container utility tree is baked into the agent image at
+`/opt/ssdev/php` and exposed through `/usr/local/bin/ssdev` and
+`/usr/local/bin/ssdev-update-module-deps`, both symlinked to their entry points
+under `/opt/ssdev/php/bin`. In module mode, ssdev live-mounts the host `php/`
+tree read-only over `/opt/ssdev/php` so proxy and updater changes follow the
+installed ssdev version instead of relying on a mutable image tag; project-mode
+agents use the baked tree. This replaces the previous individual mounts at
+`/opt/ssdev/moduleProvisioning.php`, `/opt/ssdev/moduleConfig.js`, and
+`/usr/local/bin/ssdev-update-module-deps`.
 
 The command refuses to run in project mode. The host-side
 `ssdev update-module-deps` command remains available separately. On Linux the

@@ -88,12 +88,14 @@ create it.
 
 Shared tools remain Node.js 24/npm, Python 3/pip/venv, `uv`/`uvx` 0.14.0,
 Playwright 1.66.1 with Chromium and Xvfb, GitHub CLI 2.108.0, Git, ripgrep, jq,
-make, curl/wget, OpenSSH client, zip/unzip, and the structured PHP helper tree at
-`/opt/ssdev/php` (with `/usr/local/bin/ssdev` symlinked to
+make, curl/wget, OpenSSH client, zip/unzip, and the structured PHP container
+utility tree at `/opt/ssdev/php` (`php/src` classes and `php/bin` entry points),
+with `/usr/local/bin/ssdev` symlinked to
 `/opt/ssdev/php/bin/container-proxy.php` and
 `/usr/local/bin/ssdev-update-module-deps` symlinked to
-`/opt/ssdev/php/bin/module-dependency-updater.php`). The host image installs the
-`pcntl` extension so host and agent PHP extension metadata stay aligned. Node.js
+`/opt/ssdev/php/bin/module-dependency-updater.php`. The host image installs the
+`pcntl` extension so host and agent PHP extension metadata stay aligned and the
+proxy can use `pcntl_exec`. See [ADR-0001](../adr/0001-php-only-container-utilities.md). Node.js
 is installed from NodeSource on the inherited Debian base; distribution PHP
 packages are not installed, so the host's inherited PHP extension set remains
 authoritative. The pinned agent versions are Pi 1.11.0,
@@ -118,7 +120,7 @@ explicit versions when needed.
 
 Use isolated local tags and pass each exact parent reference to the child build.
 The repository root is the context for agent builds because they copy ssdev's
-structured PHP helper tree:
+structured PHP container utility tree:
 
 ```sh
 HOST=ssdev-local/silverstripe-dev:sha-local-8.4-apache
