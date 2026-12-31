@@ -135,7 +135,7 @@ check_host() {
     run_php_metadata "$platform" "$image" "$metadata"
     check_php_version "$metadata" "$expected"
     local extension
-    for extension in bcmath mysqli pdo pdo_mysql intl ldap gd soap tidy xsl zip exif gmp mbstring opcache; do
+    for extension in bcmath mysqli pdo pdo_mysql intl ldap gd soap tidy xsl zip exif gmp mbstring pcntl opcache; do
       if ! jq -e --arg extension "$extension" '
         .extensions | map(ascii_downcase | gsub("^zend "; "")) | index($extension) != null
       ' "$metadata" >/dev/null; then
@@ -218,12 +218,16 @@ ssh -V >/dev/null 2>&1
 zip -v >/dev/null
 unzip -v >/dev/null
 test -x /usr/local/bin/ssdev
-bash -n /usr/local/bin/ssdev
+test -L /usr/local/bin/ssdev
+test "$(readlink /usr/local/bin/ssdev)" = /opt/ssdev/php/bin/container-proxy.php
+test -f /opt/ssdev/php/src/ContainerProxy.php
+test -x /opt/ssdev/php/bin/container-proxy.php
+php -r 'if (!extension_loaded("pcntl")) exit(1);'
+php -l /opt/ssdev/php/bin/container-proxy.php >/dev/null
 test -x /usr/local/bin/ssdev-agent-entrypoint
 bash -n /usr/local/bin/ssdev-agent-entrypoint
 node --check /usr/local/bin/ssdev-agent-config-copy.js
-test -f /usr/local/bin/ssdev.js
-node --check /usr/local/bin/ssdev.js
+test ! -e /usr/local/bin/ssdev.js
 SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps
 test -L /usr/local/bin/ssdev-update-module-deps

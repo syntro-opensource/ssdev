@@ -59,6 +59,7 @@ jobs:
         php-version: ${{ needs.prepare.outputs.test_php_version }}
         coverage: none
         tools: composer
+        extensions: pcntl
     - run: composer install --no-interaction --prefer-dist
     - run: vendor/bin/phpunit
   phpcs:

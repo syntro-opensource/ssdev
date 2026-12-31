@@ -4,9 +4,9 @@
 
 `docker/silverstripe-dev/` provides the PHP/Apache/Composer host image.
 `docker/agents/base.Dockerfile` inherits that exact image and adds shared agent
-tooling, including the container-internal `ssdev` proxy at
-`/usr/local/bin/ssdev` and the structured PHP helper tree under `/opt/ssdev/php`
-with `/usr/local/bin/ssdev-update-module-deps` symlinked to its updater entry;
+tooling, including the structured PHP helper tree under `/opt/ssdev/php` with
+`/usr/local/bin/ssdev` symlinked to the container proxy entry and
+`/usr/local/bin/ssdev-update-module-deps` symlinked to its updater entry;
 the Pi, Copilot CLI, and OpenCode Dockerfiles inherit the shared base.
 `docker/php-versions.json` is the single build matrix and the source of the
 configured test PHP version, and `.github/workflows/docker-images.yml` coordinates builds, smoke tests, and GHCR tags.
@@ -24,11 +24,15 @@ recorded image digests before regular-tag promotion. See
   existing mode-specific `working_dir` is unchanged. After optional native
   configuration copying, the Bash entrypoint selects static project/module
   instructions solely by `SSDEV_MODE` and prepares the disposable native file
-  without following symlinks. It uses `cd -P` and `exec -- "$@"`, so the target
-  inherits the effective `PWD`,
-  controlling terminal, job control, and native signals/statuses without a
-  child-process or signal-forwarding layer. `SSDEV_PROJECT_DIR` and the caller's
-  directory remain unchanged; the Node helper only handles URL, help, and errors.
+  without following symlinks. The container-internal proxy is
+  `Ssdev\ContainerProxy` in `php/src/ContainerProxy.php` with
+  `php/bin/container-proxy.php` as its executable entry. For `run` and `exec`, it
+  changes to the effective `SSDEV_APP_DIR` and replaces itself with the target
+  using `pcntl_exec`, so the target inherits the effective `PWD`, controlling
+  terminal, job control, and native signals/statuses without a child-process or
+  signal-forwarding layer. `SSDEV_PROJECT_DIR` and the caller's directory remain
+  unchanged; the proxy handles URL, help, unsupported-command errors, and module
+  updater delegation without Docker access.
 - `docker/withComposeConfig.js` handles instance discovery, Compose project selection, agent-mode overrides, and temporary-file cleanup.
 - `docker/execComposeWithTTY/` spawns `docker compose`, inherits standard streams, and can return exit codes and signals to the CLI.
 - `docker/instance.js` finds instances through Compose ownership/mode labels and the real working-directory path, ignores unrelated Compose projects before ambiguity checks, rejects another directory's project, then inspects published ports and formats URLs. Labels distinguish user/agent instances from project/module development mode. When mode metadata is absent, the previous project-name detection determines agent mode while ownership and canonical path are still validated; unlabeled legacy projects also require their effective Compose name to match. An ownership marker alone never implies agent mode.

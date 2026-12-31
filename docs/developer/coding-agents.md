@@ -326,10 +326,14 @@ so the `phpstan` example needs no absolute path. The proxy’s
 existing updater, which uses the module manifest and configuration captured at
 agent launch; host-side global options are not parsed inside the container.
 
-`run` and `exec` use Bash `exec -- "$@"` after `cd -P`, without reconstructing
-or evaluating a shell command string. Arguments, environment variables, standard
-input, output, error, controlling terminal, job control, exit statuses, and
-native signals are preserved without a child-process or signal-forwarding layer.
+The proxy is the PHP executable `php/bin/container-proxy.php` backed by
+`Ssdev\ContainerProxy`, baked at `/opt/ssdev/php` and exposed through
+`/usr/local/bin/ssdev`. `run` and `exec` validate the arguments and environment,
+change to the effective `SSDEV_APP_DIR`, and replace the proxy process with the
+requested command using `pcntl_exec`, without reconstructing or evaluating a
+shell command string. Arguments, environment variables, standard input, output,
+error, controlling terminal, job control, exit statuses, and native signals are
+preserved without a child-process or signal-forwarding layer.
 Commands run as the existing non-root agent user, and the caller's working
 directory is unchanged. The child's `PWD` is set to the effective `SSDEV_APP_DIR`, while
 `SSDEV_PROJECT_DIR` and all other ssdev environment variables are preserved. In

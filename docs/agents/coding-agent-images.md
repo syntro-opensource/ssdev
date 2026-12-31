@@ -88,12 +88,15 @@ create it.
 
 Shared tools remain Node.js 24/npm, Python 3/pip/venv, `uv`/`uvx` 0.14.0,
 Playwright 1.66.1 with Chromium and Xvfb, GitHub CLI 2.108.0, Git, ripgrep, jq,
-make, curl/wget, OpenSSH client, zip/unzip, the structured PHP helper tree at
-`/opt/ssdev/php` (with `/usr/local/bin/ssdev-update-module-deps` symlinked to
-`/opt/ssdev/php/bin/module-dependency-updater.php`), and the container-internal
-`ssdev` command proxy. Node.js is installed from NodeSource on the inherited Debian base;
-distribution PHP packages are not installed, so the host's inherited PHP
-extension set remains authoritative. The pinned agent versions are Pi 1.11.0,
+make, curl/wget, OpenSSH client, zip/unzip, and the structured PHP helper tree at
+`/opt/ssdev/php` (with `/usr/local/bin/ssdev` symlinked to
+`/opt/ssdev/php/bin/container-proxy.php` and
+`/usr/local/bin/ssdev-update-module-deps` symlinked to
+`/opt/ssdev/php/bin/module-dependency-updater.php`). The host image installs the
+`pcntl` extension so host and agent PHP extension metadata stay aligned. Node.js
+is installed from NodeSource on the inherited Debian base; distribution PHP
+packages are not installed, so the host's inherited PHP extension set remains
+authoritative. The pinned agent versions are Pi 1.11.0,
 Copilot CLI 1.0.129, and OpenCode 2.6.7. Credentials are supplied at runtime,
 never baked into images.
 
