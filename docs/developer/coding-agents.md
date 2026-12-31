@@ -359,8 +359,12 @@ Silverstripe resources directory for the non-root agent without following
 resource symlinks, changing unrelated asset permissions, or removing the managed
 `dev-app` link. Agent preparation rejects a resources directory that resolves to
 `public/assets` and refuses a symlinked `public` directory before recursive
-permission changes. The current provisioner and configuration helper are mounted read-only at
-runtime, so updates do not depend on a mutable image tag.
+permission changes. The structured PHP helper tree is baked into the agent image at
+`/opt/ssdev/php` and exposed through `/usr/local/bin/ssdev-update-module-deps`.
+In module mode, ssdev live-mounts the host `php/` tree read-only over
+`/opt/ssdev/php` so updates do not depend on a mutable image tag; project-mode
+agents use the baked tree. This replaces the previous individual provisioner,
+configuration, and updater helper mounts.
 
 The command refuses to run in project mode. The host-side
 `ssdev update-module-deps` command remains available separately. On Linux the

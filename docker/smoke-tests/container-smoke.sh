@@ -226,9 +226,23 @@ test -f /usr/local/bin/ssdev.js
 node --check /usr/local/bin/ssdev.js
 SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps
-node --check /usr/local/bin/ssdev-update-module-deps
-test -f /opt/ssdev/moduleProvisioning.php
-test -f /opt/ssdev/moduleConfig.js
+test -L /usr/local/bin/ssdev-update-module-deps
+test "$(readlink /usr/local/bin/ssdev-update-module-deps)" = /opt/ssdev/php/bin/module-dependency-updater.php
+test -f /opt/ssdev/php/src/ModuleConfig.php
+test -f /opt/ssdev/php/src/ModuleProvisioning.php
+test -f /opt/ssdev/php/src/ModuleDependencyUpdater.php
+test -f /opt/ssdev/php/bin/module-dependency-updater.php
+test -x /opt/ssdev/php/bin/module-dependency-updater.php
+for helper in /opt/ssdev/php/src/*.php /opt/ssdev/php/bin/*.php; do
+  php -l "$helper" >/dev/null
+done
+test ! -e /opt/ssdev/moduleProvisioning.php
+test ! -e /opt/ssdev/moduleConfig.js
+if SSDEV_MODULE_MODE=0 ssdev-update-module-deps >/tmp/ssdev-proxy-error 2>&1; then
+  echo 'project-mode updater unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -F 'only for agents started by ssdev in module mode' /tmp/ssdev-proxy-error >/dev/null
 test ! -S /var/run/docker.sock
 composer --version >/dev/null
 EOF

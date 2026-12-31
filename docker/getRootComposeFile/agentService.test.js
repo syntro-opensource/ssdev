@@ -103,7 +103,7 @@ test('rejects a root Linux host instead of starting an agent with unwritable bin
   }
 });
 
-test('provides current module configuration and read-only provisioning helpers', () => {
+test('provides current module configuration and a read-only PHP helper tree', () => {
   const service = agentService({
     ...args,
     mode: 'module',
@@ -113,7 +113,6 @@ test('provides current module configuration and read-only provisioning helpers',
     'module-app': 'development/app',
     agentOverrides: { recipe: 'example/cli-recipe:^3' },
   });
-  const commands = path.join(__dirname, '..', '..', 'commands');
   const php = path.join(__dirname, '..', '..', 'php');
   expect(JSON.parse(service.environment.SSDEV_MODULE_CONFIG)).toEqual({
     recipe: 'example/recipe:^1',
@@ -123,26 +122,17 @@ test('provides current module configuration and read-only provisioning helpers',
   expect(JSON.parse(service.environment.SSDEV_MODULE_CLI_OVERRIDES)).toEqual({
     recipe: 'example/cli-recipe:^3',
   });
-  expect(service.volumes).toEqual(expect.arrayContaining([
-    {
-      type: 'bind',
-      source: path.join(php, 'src', 'ModuleProvisioning.php'),
-      target: '/opt/ssdev/moduleProvisioning.php',
-      read_only: true,
-    },
-    {
-      type: 'bind',
-      source: path.join(commands, 'moduleConfig.js'),
-      target: '/opt/ssdev/moduleConfig.js',
-      read_only: true,
-    },
-    {
-      type: 'bind',
-      source: path.join(__dirname, '..', '..', 'docker', 'agents', 'ssdev-update-module-deps.js'),
-      target: '/usr/local/bin/ssdev-update-module-deps',
-      read_only: true,
-    },
-  ]));
+  expect(service.volumes).toContainEqual({
+    type: 'bind',
+    source: php,
+    target: '/opt/ssdev/php',
+    read_only: true,
+  });
+  expect(service.volumes.filter((volume) => [
+    '/opt/ssdev/moduleProvisioning.php',
+    '/opt/ssdev/moduleConfig.js',
+    '/usr/local/bin/ssdev-update-module-deps',
+  ].includes(volume.target))).toEqual([]);
 });
 
 test('uses custom agent repositories and explicit tags verbatim', () => {

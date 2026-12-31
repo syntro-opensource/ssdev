@@ -39,9 +39,7 @@ function agentService(args) {
     SSDEV_AGENT_NAME: args.codingAgent,
   };
   if (moduleMode) {
-    const commands = path.join(__dirname, '..', '..', 'commands');
     const php = path.join(__dirname, '..', '..', 'php');
-    const agents = path.join(__dirname, '..', 'agents');
     service.environment = {
       ...service.environment,
       SSDEV_MODULE_MODE: '1',
@@ -53,20 +51,8 @@ function agentService(args) {
       ...service.volumes,
       {
         type: 'bind',
-        source: path.join(php, 'src', 'ModuleProvisioning.php'),
-        target: '/opt/ssdev/moduleProvisioning.php',
-        read_only: true,
-      },
-      {
-        type: 'bind',
-        source: path.join(commands, 'moduleConfig.js'),
-        target: '/opt/ssdev/moduleConfig.js',
-        read_only: true,
-      },
-      {
-        type: 'bind',
-        source: path.join(agents, 'ssdev-update-module-deps.js'),
-        target: '/usr/local/bin/ssdev-update-module-deps',
+        source: php,
+        target: '/opt/ssdev/php',
         read_only: true,
       },
     ];

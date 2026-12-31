@@ -76,10 +76,11 @@ update_module_deps() {
     printf 'ssdev: update-module-deps requires SSDEV_MODULE_MODE=1 in a module-mode agent container\n' >&2
     exit 1
   fi
-  if [[ -f $script_dir/ssdev-update-module-deps ]]; then
-    exec -- "$script_dir/ssdev-update-module-deps"
+  if [[ ! -f $script_dir/ssdev-update-module-deps ]]; then
+    printf 'ssdev: update-module-deps updater is not available\n' >&2
+    exit 1
   fi
-  exec -- node "$script_dir/ssdev-update-module-deps.js"
+  exec -- "$script_dir/ssdev-update-module-deps"
 }
 
 exec_node() {

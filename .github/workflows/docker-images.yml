@@ -7,8 +7,8 @@ on:
       - 'docker/agents/**'
       - 'docker/php-versions.json'
       - 'docker/smoke-tests/**'
-      - 'php/src/ModuleProvisioning.php'
-      - 'commands/moduleConfig.js'
+      - 'php/src/**'
+      - 'php/bin/**'
       - '.github/workflows/docker-images.yml'
   workflow_dispatch:
   schedule:

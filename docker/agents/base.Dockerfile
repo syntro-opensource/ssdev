@@ -52,14 +52,14 @@ RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
  && node --version \
  && npm --version
 
-COPY php/src/ModuleProvisioning.php /opt/ssdev/moduleProvisioning.php
-COPY commands/moduleConfig.js /opt/ssdev/moduleConfig.js
+COPY php/src /opt/ssdev/php/src
+COPY php/bin /opt/ssdev/php/bin
 COPY docker/agents/ssdev.sh /usr/local/bin/ssdev
 COPY docker/agents/ssdev.js /usr/local/bin/ssdev.js
-COPY docker/agents/ssdev-update-module-deps.js /usr/local/bin/ssdev-update-module-deps
 COPY docker/agents/agent-entrypoint.sh /usr/local/bin/ssdev-agent-entrypoint
 COPY docker/agents/agent-config-copy.js /usr/local/bin/ssdev-agent-config-copy.js
-RUN chmod 0755 /usr/local/bin/ssdev /usr/local/bin/ssdev-update-module-deps /usr/local/bin/ssdev-agent-entrypoint \
+RUN chmod 0755 /usr/local/bin/ssdev /usr/local/bin/ssdev-agent-entrypoint /opt/ssdev/php/bin/module-dependency-updater.php \
+ && ln -s /opt/ssdev/php/bin/module-dependency-updater.php /usr/local/bin/ssdev-update-module-deps \
  && chmod 0644 /usr/local/bin/ssdev-agent-config-copy.js
 
 RUN curl -LsSf https://astral.sh/uv/0.14.0/install.sh | env UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh \
