@@ -1,5 +1,15 @@
 <?php
 
+namespace Ssdev;
+
+use FilesystemIterator;
+use JsonException;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use stdClass;
+use Throwable;
+
 /**
  * Provision or update the module-mode Silverstripe instance inside the host container.
  *
@@ -23,7 +33,19 @@ final class ModuleProvisioning
     private $moduleName;
 
     /**
-     * Decode the payload and start module provisioning.
+     * Provision or update the managed instance from a decoded payload.
+     *
+     * @param array<string, mixed> $payload Provisioning options.
+     * @return void
+     * @throws RuntimeException If provisioning cannot be completed.
+     */
+    public static function provision(array $payload): void
+    {
+        (new self($payload))->run();
+    }
+
+    /**
+     * Decode the CLI payload argument and start module provisioning.
      *
      * @return void
      * @throws JsonException If the payload is not valid JSON.
@@ -33,7 +55,7 @@ final class ModuleProvisioning
     {
         global $argv;
         $payload = (array) json_decode(base64_decode($argv[1] ?? ''), false, 512, JSON_THROW_ON_ERROR);
-        (new self($payload))->run();
+        self::provision($payload);
     }
 
     /**
@@ -954,4 +976,6 @@ final class ModuleProvisioning
     }
 }
 
-ModuleProvisioning::provisionModule();
+if (($_SERVER['SCRIPT_FILENAME'] ?? '') !== '' && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    ModuleProvisioning::provisionModule();
+}

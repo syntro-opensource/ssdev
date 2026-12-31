@@ -1,7 +1,7 @@
-const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const docker = require('./docker');
+const inlinePhpSource = require('./phpSource');
 const {
   findInstance, bindings, webUrl, resolvedDirectory,
 } = require('./instance');
@@ -230,10 +230,10 @@ async function probeDocker(args, options) {
   throw new Error(`Readiness probe returned an unexpected result${result ? `: ${result}` : '.'}`);
 }
 
-const READINESS_PROBE_SOURCE = [
+const READINESS_PROBE_SOURCE = inlinePhpSource([
   path.join(__dirname, '..', 'php', 'src', 'ReadinessProbe.php'),
   path.join(__dirname, '..', 'php', 'bin', 'readiness-probe.php'),
-].map((file) => fs.readFileSync(file, 'utf8').replace(/^<\?php\s*/, '')).join('\n');
+]);
 
 async function provisioningState(container, options) {
   if (!container) return 'pending';

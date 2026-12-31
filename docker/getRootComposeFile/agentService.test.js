@@ -114,6 +114,7 @@ test('provides current module configuration and read-only provisioning helpers',
     agentOverrides: { recipe: 'example/cli-recipe:^3' },
   });
   const commands = path.join(__dirname, '..', '..', 'commands');
+  const php = path.join(__dirname, '..', '..', 'php');
   expect(JSON.parse(service.environment.SSDEV_MODULE_CONFIG)).toEqual({
     recipe: 'example/recipe:^1',
     moduleDeps: { 'example/package': '^2' },
@@ -125,7 +126,7 @@ test('provides current module configuration and read-only provisioning helpers',
   expect(service.volumes).toEqual(expect.arrayContaining([
     {
       type: 'bind',
-      source: path.join(commands, 'moduleProvisioning.php'),
+      source: path.join(php, 'src', 'ModuleProvisioning.php'),
       target: '/opt/ssdev/moduleProvisioning.php',
       read_only: true,
     },

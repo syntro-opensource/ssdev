@@ -36,6 +36,8 @@ Shared module configuration fixtures live in `php/tests/fixtures/module-config.j
 
 `php/tests/ReadinessProbeTest.php` covers the container readiness probes, including HTTP/database reachability, provisioning lock handling, missing manifests, lock creation, error results, and the inline dispatcher output/exit statuses. Host readiness evaluation stays in `docker/readiness.test.js` with fake Docker.
 
+`php/tests/ModuleProvisioningTest.php` covers the PHP-driven provisioning cases, including ensure/update behavior, initialization markers, module dependencies, development app handling, agent preparation, permission preparation, error paths, the inline entry, and the in-process payload entry. Host payload construction and Compose invocation stay in `commands/moduleProvisioning.test.js`.
+
 ## Test organization
 
 - `cli.test.js` spawns the real CLI to cover parsing, package configuration, command wiring, and Docker failures.

@@ -40,6 +40,7 @@ function agentService(args) {
   };
   if (moduleMode) {
     const commands = path.join(__dirname, '..', '..', 'commands');
+    const php = path.join(__dirname, '..', '..', 'php');
     const agents = path.join(__dirname, '..', 'agents');
     service.environment = {
       ...service.environment,
@@ -52,7 +53,7 @@ function agentService(args) {
       ...service.volumes,
       {
         type: 'bind',
-        source: path.join(commands, 'moduleProvisioning.php'),
+        source: path.join(php, 'src', 'ModuleProvisioning.php'),
         target: '/opt/ssdev/moduleProvisioning.php',
         read_only: true,
       },

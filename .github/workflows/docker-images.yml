@@ -7,7 +7,7 @@ on:
       - 'docker/agents/**'
       - 'docker/php-versions.json'
       - 'docker/smoke-tests/**'
-      - 'commands/moduleProvisioning.php'
+      - 'php/src/ModuleProvisioning.php'
       - 'commands/moduleConfig.js'
       - '.github/workflows/docker-images.yml'
   workflow_dispatch:

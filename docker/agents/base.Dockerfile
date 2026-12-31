@@ -52,7 +52,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_24.x | bash - \
  && node --version \
  && npm --version
 
-COPY commands/moduleProvisioning.php /opt/ssdev/moduleProvisioning.php
+COPY php/src/ModuleProvisioning.php /opt/ssdev/moduleProvisioning.php
 COPY commands/moduleConfig.js /opt/ssdev/moduleConfig.js
 COPY docker/agents/ssdev.sh /usr/local/bin/ssdev
 COPY docker/agents/ssdev.js /usr/local/bin/ssdev.js

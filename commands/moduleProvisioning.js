@@ -1,6 +1,6 @@
-const fs = require('fs');
 const path = require('path');
 const execComposeWithTTY = require('../docker/execComposeWithTTY');
+const inlinePhpSource = require('../docker/phpSource');
 const {
   DEFAULT_MODULE_RECIPE,
   validateModuleDeps,
@@ -8,8 +8,10 @@ const {
   readPackage,
 } = require('./moduleConfig');
 
-const PHP_SCRIPT = fs.readFileSync(path.join(__dirname, 'moduleProvisioning.php'), 'utf8')
-  .replace(/^<\?php\s*/, '');
+const PHP_SCRIPT = inlinePhpSource([
+  path.join(__dirname, '..', 'php', 'src', 'ModuleProvisioning.php'),
+  path.join(__dirname, '..', 'php', 'bin', 'module-provisioning.php'),
+]);
 
 function provisioningOptions(config) {
   return {
