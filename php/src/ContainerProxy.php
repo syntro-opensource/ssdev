@@ -168,13 +168,18 @@ HELP;
         }
         // PHP ignores SIGPIPE; restore the default before replacing the process.
         pcntl_signal(SIGPIPE, SIG_DFL);
-        // PHP ZTS builds keep chdir() virtual; the shell performs the real chdir before exec.
-        @pcntl_exec(
-            '/bin/sh',
-            ['-c', 'cd -- "$1" || exit 1; shift; exec "$@"', self::COMMAND, $directory, $resolved['path'], ...$arguments],
-            $environment
-        );
-        return self::fail($command . ': cannot execute command', 126);
+        if (PHP_ZTS) {
+            // PHP ZTS builds keep chdir() virtual; the shell performs the real chdir before exec.
+            @pcntl_exec(
+                '/bin/sh',
+                ['-c', 'cd -- "$1" || exit 1; shift; exec "$@"', self::COMMAND, $directory, $resolved['path'], ...$arguments],
+                $environment
+            );
+        } else {
+            @pcntl_exec($resolved['path'], array_values($arguments), $environment);
+        }
+        $status = pcntl_get_last_error() === PCNTL_ENOENT ? 127 : 126;
+        return self::fail($command . ': cannot execute command', $status);
     }
 
     /**

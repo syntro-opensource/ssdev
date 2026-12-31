@@ -749,6 +749,22 @@ final class ContainerProxyTest extends TestCase
     }
 
     /**
+     * Verify executable scripts with a missing interpreter report status 127.
+     *
+     * @return void
+     */
+    public function testReturns127ForMissingInterpreter(): void
+    {
+        $fixture = $this->fixture();
+        $this->writeExecutable($fixture['appDir'] . '/missing-interpreter', "#!/nonexistent/php\n");
+
+        $result = $this->runProxy($this->proxy, $fixture, ['exec', '--', './missing-interpreter']);
+
+        self::assertSame(127, $result['status'], $result['stderr']);
+        self::assertStringContainsString('missing-interpreter', $result['stderr']);
+    }
+
+    /**
      * Verify non-executable commands report status 126.
      *
      * @return void
