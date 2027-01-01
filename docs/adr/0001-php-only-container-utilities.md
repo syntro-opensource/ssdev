@@ -56,7 +56,7 @@ Utilities have two delivery paths:
   agents use the baked tree and require rebuilding and republishing the shared
   agent base and derived agent images for container utility changes.
 
-The live mount replaces the earlier individual helper mounts at
+The live mount replaces the earlier individual container utility mounts at
 `/opt/ssdev/moduleProvisioning.php`, `/opt/ssdev/moduleConfig.js`, and
 `/usr/local/bin/ssdev-update-module-deps`.
 

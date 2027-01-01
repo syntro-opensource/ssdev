@@ -47,7 +47,7 @@ jobs:
       with:
         php-version: ${{ needs.prepare.outputs.test_php_version }}
         coverage: none
-    - run: find php commands -name '*.php' -print0 | xargs -0 -n1 php -l
+    - run: find php -name '*.php' -print0 | xargs -0 -n1 php -l
   phpunit:
     name: 🧪 PHPUnit
     needs: prepare

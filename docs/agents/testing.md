@@ -30,10 +30,10 @@ Composer scripts `composer test`, `composer phpcs`, and `composer phpcbf` run PH
 composer test -- --filter ModuleConfigTest
 ```
 
-PHPCS and PHPCBF target the structured `php/` tree with `phpcs.xml`. PHP lint runs against the same test version:
+PHPCS and PHPCBF target the structured `php/` tree with `phpcs.xml`. CI runs PHP lint against the configured test version; locally run it with the PHP CLI on your host:
 
 ```sh
-find php commands -name '*.php' -print0 | xargs -0 -n1 php -l
+find php -name '*.php' -print0 | xargs -0 -n1 php -l
 ```
 
 GitHub Actions uses `shivammathur/setup-php` with the prepared test version, installs from `composer.lock`, and runs the tools directly. The PHPUnit job explicitly enables the `pcntl` extension.

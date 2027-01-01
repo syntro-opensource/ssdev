@@ -327,14 +327,15 @@ existing updater, which uses the module manifest and configuration captured at
 agent launch; host-side global options are not parsed inside the container.
 
 Container utilities are PHP-only and structured under `php/src` (`Ssdev\`
-classes) and `php/bin` (executable entry points); the shared agent image bakes
-the tree at `/opt/ssdev/php` and exposes the public container commands
-`/usr/local/bin/ssdev` and `/usr/local/bin/ssdev-update-module-deps`. See
-[ADR-0001](../adr/0001-php-only-container-utilities.md).
+classes) and `php/bin` (executable entry points). Host-invoked utilities such as
+readiness probes and module provisioning are passed inline as PHP source; agent
+utilities are baked into `/opt/ssdev/php` and, in module mode, live-mounted from
+the host `php/` tree. The shared agent image exposes the public container
+commands `/usr/local/bin/ssdev` and `/usr/local/bin/ssdev-update-module-deps`.
+See [ADR-0001](../adr/0001-php-only-container-utilities.md).
 
 The proxy is the PHP executable `php/bin/container-proxy.php` backed by
-`Ssdev\ContainerProxy`, baked at `/opt/ssdev/php` and exposed through
-`/usr/local/bin/ssdev`. `run` and `exec` validate the arguments and environment,
+`Ssdev\ContainerProxy`. `run` and `exec` validate the arguments and environment,
 change to the effective `SSDEV_APP_DIR`, and replace the proxy process with the
 requested command using `pcntl_exec`, without reconstructing or evaluating a
 shell command string. Arguments, environment variables, standard input, output,

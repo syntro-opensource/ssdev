@@ -114,10 +114,10 @@ proxy tests. After a local `composer install`, use `composer test`,
 `composer phpcs`, or `composer phpcbf` directly, for example
 `composer test -- --filter ModuleConfigTest` for a focused PHPUnit run.
 
-Run PHP lint locally with:
+Run PHP lint locally with the PHP CLI on your host:
 
 ```sh
-find php commands -name '*.php' -print0 | xargs -0 -n1 php -l
+find php -name '*.php' -print0 | xargs -0 -n1 php -l
 ```
 
 In CI, `.github/workflows/linter.yml` prepares and validates the matrix, exports
