@@ -22,10 +22,13 @@ recorded image digests before regular-tag promotion. See
 - `commands/index.js` exports the command handlers. Most handlers use `docker/withComposeConfig.js` to discover the current instance and build a Compose configuration.
 - `docker/getRootComposeFile/` creates a temporary base Compose file. `docker/getComposeConfig/index.js` appends the project's optional `docker-compose.yml`. Coding-agent commands add a dedicated `agent` service with mode-specific mounts, working directory, and a `host` dependency; module agents also receive the container-internal dependency updater. Its environment includes `SSDEV_MODE`, project/app/vendor/bin
   paths, and `SSDEV_APP_URL=http://host`, derived from the effective mode; its
-  existing mode-specific `working_dir` is unchanged. After optional native
-  configuration copying, the Bash entrypoint selects static project/module
-  instructions solely by `SSDEV_MODE` and prepares the disposable native file
-  without following symlinks. The container-internal proxy is
+  existing mode-specific `working_dir` is unchanged. The baked
+  `/usr/local/bin/ssdev-agent-entrypoint` shell shim delegates to
+  `Ssdev\AgentEntrypoint` in `php/src/AgentEntrypoint.php`, which uses
+  `Ssdev\AgentConfigCopy` for configuration copying, selects static
+  project/module instructions solely by `SSDEV_MODE`, prepares the disposable
+  native file without following symlinks, and replaces itself with the target
+  command using `pcntl_exec`. The container-internal proxy is
   `Ssdev\ContainerProxy` in `php/src/ContainerProxy.php` with
   `php/bin/container-proxy.php` as its executable entry. For `run` and `exec`, it
   changes to the effective `SSDEV_APP_DIR` and replaces itself with the target

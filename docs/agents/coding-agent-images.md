@@ -37,30 +37,36 @@ with `HOME=/home/agent` and `/workspace` as the default directory.
 
 ### User configuration entrypoint
 
-The base image contains `/usr/local/bin/ssdev-agent-entrypoint` and the
-`/usr/local/bin/ssdev-agent-config-copy.js` helper. Each agent image sets
-`SSDEV_AGENT_NAME` and uses the entrypoint with its native default command.
-Each image also copies only its own `project.md` and `module.md` pair into
-`/opt/ssdev/agent-instructions/<agent>/`. After the fresh configuration copy,
-the entrypoint selects solely by `SSDEV_MODE` and installs the selected static
-file in the agent's native instruction path before `exec "$@"`. It prepends the
-static text and two newlines to personal content without inspecting or changing
-those bytes, then uses a temporary regular file and atomic replacement. With no
-source mount, it copies an empty temporary tree so repeated launches cannot
-accumulate context. When injection is enabled without a mounted configuration
-source, the fresh native configuration directory is empty; preinstalled
-configuration files in that directory are removed. Custom images must provide
-configuration through the supported read-only `/opt/ssdev/user-config` mount.
-The #215 helper supplies mount-point, symlink and protected-path checks; native
-file symlinks and non-regular destinations are rejected. A usable original
-`HOME` is preserved for `exec` (or exports the selected fallback). Unset, empty,
-and unknown modes skip context preparation. A custom or older image must provide
-the corresponding entrypoint, #215 configuration copy helper, and file pair.
-When `/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
-selected tree into the agent's native home before context preparation. The helper uses Node's non-dereferencing
-recursive copy, validates complete relative symlink chains, skips unsupported
-links with stderr warnings, and makes the copied tree owner-writable without
-removing execute bits. It installs the copy only after a successful preparation.
+The base image contains the baked `/usr/local/bin/ssdev-agent-entrypoint`
+shell shim, which delegates all entrypoint behavior to the PHP entrypoint at
+`/opt/ssdev/php/bin/agent-entrypoint.php` (`Ssdev\AgentEntrypoint`). The
+configuration copy is the internal `Ssdev\AgentConfigCopy` class in
+`/opt/ssdev/php/src/AgentConfigCopy.php`; there is no standalone public
+config-copy executable. Each agent image sets `SSDEV_AGENT_NAME` and uses the
+entrypoint with its native default command. Each image also copies only its own
+`project.md` and `module.md` pair into `/opt/ssdev/agent-instructions/<agent>/`.
+After the fresh configuration copy, the entrypoint selects solely by
+`SSDEV_MODE` and installs the selected static file in the agent's native
+instruction path before replacing itself with the target command via
+`pcntl_exec`. It prepends the static text and two newlines to personal content
+without inspecting or changing those bytes, then uses a temporary regular file
+and atomic replacement. With no source mount, it copies an empty temporary tree
+so repeated launches cannot accumulate context. When injection is enabled
+without a mounted configuration source, the fresh native configuration
+directory is empty; preinstalled configuration files in that directory are
+removed. Custom images must provide configuration through the supported
+read-only `/opt/ssdev/user-config` mount. The PHP entrypoint supplies
+mount-point, symlink and protected-path checks; native file symlinks and
+non-regular destinations are rejected. A usable original `HOME` is preserved
+for the target command (or exports the selected fallback). Unset, empty, and
+unknown modes skip context preparation. A custom or older image must provide
+the corresponding entrypoint, PHP container utility tree, and file pair. When
+`/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
+selected tree into the agent's native home before context preparation. The
+utility uses a non-dereferencing recursive copy, validates complete relative
+symlink chains, skips unsupported links with stderr warnings, and makes the
+copied tree owner-writable without removing execute bits. It installs the copy
+only after a successful preparation.
 
 The host-side CLI resolves `SSDEV_CONFIG_DIR` (default `~/.ssdev`) and the
 optional `config.json` `agents.<name>.configDir` setting. It mounts only the
@@ -69,13 +75,14 @@ host sources. Native destinations are `$HOME/.pi/agent`, `$HOME/.copilot`, and
 `$HOME/.config/opencode` for Pi, Copilot CLI, and OpenCode respectively. Linux
 UID/GID overrides therefore use destinations below `/tmp` when `HOME=/tmp`.
 Each container receives a fresh copy, and host files are never synchronized
-back. Native environment variables are not interpreted or changed. The helper
+back. Native environment variables are not interpreted or changed. The utility
 makes the copied tree owner-writable before removing unsupported entries. It
 refuses persistent mounts at the destination, an ancestor, or a nested entry,
 and aborts without deleting existing files when mount inspection fails. Links
-with missing intermediate path components are skipped with a warning. The shell
-entrypoint has one extension point after optional configuration preparation and
-before `exec` for #214, including when no personal configuration is present. See
+with missing intermediate path components are skipped with a warning. The PHP
+entrypoint has one extension point after optional configuration preparation
+and before target execution for #214, including when no personal configuration
+is present. See
 [the developer guide](../developer/coding-agents.md#user-configuration-and-isolated-native-homes)
 for the complete trust boundary and examples.
 

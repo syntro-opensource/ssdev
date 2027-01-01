@@ -201,7 +201,7 @@ normalize to an existing target; valid internal links and chains are preserved.
 
 Current ssdev agent images contain independent `project.md` and `module.md`
 files under `/opt/ssdev/agent-instructions/<agent>/`. After the fresh native
-configuration copy and before `exec "$@"`, the entrypoint uses only
+configuration copy and before target execution, the entrypoint uses only
 `SSDEV_MODE` to select context:
 
 | `SSDEV_MODE` | Action |
@@ -218,7 +218,7 @@ The native destinations are:
 | GitHub Copilot CLI | `$HOME/.copilot/copilot-instructions.md` |
 | OpenCode | `$HOME/.config/opencode/AGENTS.md` |
 
-The entrypoint always uses a fresh #215 copy. If that copy contains personal
+The entrypoint always uses a fresh configuration copy. If that copy contains personal
 instructions, the result is the ssdev text, two newline characters, then the
 original personal content byte-for-byte. Personal Markdown is never parsed or
 filtered, even when it exactly matches an ssdev file. With no source mount, an
@@ -236,9 +236,9 @@ When injection is enabled without a mounted configuration source, the entrypoint
 prepares a fresh empty native configuration directory. Configuration files
 preinstalled in that directory are removed. Custom images must provide their
 configuration through the supported read-only `/opt/ssdev/user-config` mount.
-A custom or older image needs its corresponding entrypoint, #215 configuration
-copy helper, and both files at the path above to offer this feature; ssdev does
-not generate them at runtime.
+A custom or older image needs its corresponding entrypoint, PHP container
+utility tree, and both files at the path above to offer this feature; ssdev
+does not generate them at runtime.
 
 The CLI owns native trust, discovery, precedence, and permissions. Configure
 project trust in native settings or supply your own arguments, including Pi's

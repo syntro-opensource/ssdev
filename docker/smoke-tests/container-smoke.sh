@@ -226,7 +226,15 @@ php -r 'if (!extension_loaded("pcntl")) exit(1);'
 php -l /opt/ssdev/php/bin/container-proxy.php >/dev/null
 test -x /usr/local/bin/ssdev-agent-entrypoint
 bash -n /usr/local/bin/ssdev-agent-entrypoint
-node --check /usr/local/bin/ssdev-agent-config-copy.js
+grep -F '/opt/ssdev/php/bin/agent-entrypoint.php' /usr/local/bin/ssdev-agent-entrypoint >/dev/null
+if grep -Ei 'node|javascript' /usr/local/bin/ssdev-agent-entrypoint >/dev/null; then
+  echo 'agent entrypoint shell shim must not contain Node or JavaScript logic' >&2
+  exit 1
+fi
+test ! -e /usr/local/bin/ssdev-agent-config-copy.js
+test -f /opt/ssdev/php/src/AgentEntrypoint.php
+test -f /opt/ssdev/php/src/AgentConfigCopy.php
+test -x /opt/ssdev/php/bin/agent-entrypoint.php
 test ! -e /usr/local/bin/ssdev.js
 SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps
