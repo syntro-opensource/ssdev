@@ -98,27 +98,23 @@ and `php/bin` (entry points), with tests under `php/tests`. They use the `test`
 PHP version in [`docker/php-versions.json`](../../docker/php-versions.json)
 (currently 8.2), which must be one of `versions`.
 
-Run PHPUnit, PHPCS, and PHPCBF locally with:
+Run PHPUnit, PHPCS, PHPCBF, and PHP lint locally with:
 
 ```sh
 npm run phpunit
 npm run phpcs
 npm run phpcbf
+npm run phplint
 ```
 
 Each npm script uses `docker/php-tool.sh` to start the matching host image as the
 invoking user, with writable `HOME` and `COMPOSER_HOME` directories so the
 bind-mounted checkout and generated files keep host ownership on Linux and
 macOS. The host image includes the `pcntl` extension required by the container
-proxy tests. After a local `composer install`, use `composer test`,
-`composer phpcs`, or `composer phpcbf` directly, for example
+proxy tests. `npm run phplint` lints every PHP file under `php/` and skips
+Composer dependency installation. After a local `composer install`, use
+`composer test`, `composer phpcs`, or `composer phpcbf` directly, for example
 `composer test -- --filter ModuleConfigTest` for a focused PHPUnit run.
-
-Run PHP lint locally with the PHP CLI on your host:
-
-```sh
-find php -name '*.php' -print0 | xargs -0 -n1 php -l
-```
 
 In CI, `.github/workflows/linter.yml` prepares and validates the matrix, exports
 the configured test PHP version, and runs PHP lint, PHPUnit (with `pcntl`), and

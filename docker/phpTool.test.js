@@ -17,6 +17,7 @@ function runWrapper(args, extraEnv = {}) {
   fs.writeFileSync(path.join(bin, 'docker'), `#!/usr/bin/env node
 const fs = require('fs');
 fs.writeFileSync(process.env.SSDEV_TEST_DOCKER_RECORD, JSON.stringify(process.argv.slice(2)));
+process.exit(Number(process.env.SSDEV_TEST_DOCKER_STATUS || 0));
 `, { mode: 0o755 });
   try {
     const result = spawnSync('bash', [wrapper, ...args], {
@@ -43,6 +44,7 @@ test('local PHP npm scripts share one Docker wrapper', () => {
   expect(packageJson.scripts.phpunit).toBe('bash docker/php-tool.sh test');
   expect(packageJson.scripts.phpcs).toBe('bash docker/php-tool.sh phpcs');
   expect(packageJson.scripts.phpcbf).toBe('bash docker/php-tool.sh phpcbf');
+  expect(packageJson.scripts.phplint).toBe('bash docker/php-tool.sh lint');
 });
 
 test('runs the configured host image as the invoking user with writable Composer directories', () => {
@@ -68,4 +70,23 @@ test('runs the configured host image as the invoking user with writable Composer
   expect(result.args[imageIndex + 3]).toContain('composer install --no-interaction --prefer-dist');
   expect(result.args[imageIndex + 3]).toContain('composer "$@"');
   expect(result.args.slice(imageIndex + 4)).toEqual(['sh', 'test', '--filter', 'ModuleConfigTest']);
+});
+
+test('lints PHP files with the configured test image without installing Composer dependencies', () => {
+  const result = runWrapper(['lint']);
+
+  expect(result.status).toBe(0);
+  const image = `ghcr.io/syntro-opensource/ssdev-host:${matrix.test}-apache`;
+  const imageIndex = result.args.indexOf(image);
+  expect(imageIndex).toBeGreaterThan(0);
+  const script = result.args[imageIndex + 3];
+  expect(script).toContain('find php -name "*.php" -print0 | xargs -0 -n1 php -l');
+  expect(script).not.toContain('composer install');
+  expect(result.args.slice(imageIndex + 4)).toEqual(['sh']);
+});
+
+test('propagates PHP lint failures through the wrapper exit status', () => {
+  const result = runWrapper(['lint'], { SSDEV_TEST_DOCKER_STATUS: '255' });
+
+  expect(result.status).toBe(255);
 });

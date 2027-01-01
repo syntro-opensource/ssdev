@@ -11,6 +11,7 @@
     "phpunit": "bash docker/php-tool.sh test",
     "phpcs": "bash docker/php-tool.sh phpcs",
     "phpcbf": "bash docker/php-tool.sh phpcbf",
+    "phplint": "bash docker/php-tool.sh lint",
     "preversion": "git fetch",
     "version": "git-chglog -o CHANGELOG.md --next-tag $npm_config_next && git add -A",
     "postversion": "git add -A",

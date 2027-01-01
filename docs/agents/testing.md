@@ -22,6 +22,7 @@ The test PHP version is the `test` field in `docker/php-versions.json` (currentl
 npm run phpunit
 npm run phpcs
 npm run phpcbf
+npm run phplint
 ```
 
 Composer scripts `composer test`, `composer phpcs`, and `composer phpcbf` run PHPUnit, PHPCS, and PHPCBF directly after `composer install`. PHPUnit 11 uses `phpunit.xml`; source lives under `php/src` (`Ssdev\`) and tests under `php/tests` (`Ssdev\Tests\`). The host image includes `pcntl`, which the container proxy tests require. Run one test with:
@@ -30,11 +31,7 @@ Composer scripts `composer test`, `composer phpcs`, and `composer phpcbf` run PH
 composer test -- --filter ModuleConfigTest
 ```
 
-PHPCS and PHPCBF target the structured `php/` tree with `phpcs.xml`. CI runs PHP lint against the configured test version; locally run it with the PHP CLI on your host:
-
-```sh
-find php -name '*.php' -print0 | xargs -0 -n1 php -l
-```
+PHPCS and PHPCBF target the structured `php/` tree with `phpcs.xml`. `npm run phplint` runs the same `find php -name '*.php' -print0 | xargs -0 -n1 php -l` lint inside the configured test host image, without Composer dependency installation.
 
 GitHub Actions uses `shivammathur/setup-php` with the prepared test version, installs from `composer.lock`, and runs the tools directly. The PHPUnit job explicitly enables the `pcntl` extension.
 

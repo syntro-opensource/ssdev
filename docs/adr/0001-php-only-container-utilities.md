@@ -48,7 +48,8 @@ Utilities have two delivery paths:
   provisioning are read from the checkout by `docker/phpSource.js` and passed
   as concatenated inline PHP source to `php -r` inside the host container.
   No host bind mounts are needed, so the executed code always matches the
-  installed ssdev version. Payloads are passed as base64-encoded JSON.
+  installed ssdev version. Module provisioning passes base64-encoded JSON
+  payloads; readiness probes receive direct CLI arguments.
 - **Baked or live-mounted**: agent containers use the baked `/opt/ssdev/php`
   tree. Module-mode agents additionally live-mount the host `php/` tree
   read-only over `/opt/ssdev/php`, so container utility changes follow the
