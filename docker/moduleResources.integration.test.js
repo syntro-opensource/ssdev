@@ -82,7 +82,7 @@ integration.each(['_resources', 'resources-test'])(
         '-e', 'PATH=/fixture/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
         '-v', `${moduleRoot}:/workspace/module:ro`,
         '-v', `${directory}:/fixture:ro`,
-        '-v', `${path.join(__dirname, '..', 'commands', 'moduleProvisioning.php')}:/provision.php:ro`,
+        '-v', `${path.join(__dirname, '..', 'php', 'src', 'ModuleProvisioning.php')}:/provision.php:ro`,
         hostImage,
         '-c', script, 'sh', update, ensure,
       ], { encoding: 'utf8', timeout: 180000 });
@@ -147,7 +147,7 @@ integration.each(['_resources', 'resources-test'])(
     const mounts = [
       '-v', `${moduleRoot}:/workspace/module:ro`,
       '-v', `${fixture}:/fixture:ro`,
-      '-v', `${path.join(__dirname, '..', 'commands', 'moduleProvisioning.php')}:/provision.php:ro`,
+      '-v', `${path.join(__dirname, '..', 'php', 'src', 'ModuleProvisioning.php')}:/provision.php:ro`,
       '-v', `${volume}:/var/www/html`,
     ];
     const environment = [

@@ -201,7 +201,7 @@ normalize to an existing target; valid internal links and chains are preserved.
 
 Current ssdev agent images contain independent `project.md` and `module.md`
 files under `/opt/ssdev/agent-instructions/<agent>/`. After the fresh native
-configuration copy and before `exec "$@"`, the entrypoint uses only
+configuration copy and before target execution, the entrypoint uses only
 `SSDEV_MODE` to select context:
 
 | `SSDEV_MODE` | Action |
@@ -218,7 +218,7 @@ The native destinations are:
 | GitHub Copilot CLI | `$HOME/.copilot/copilot-instructions.md` |
 | OpenCode | `$HOME/.config/opencode/AGENTS.md` |
 
-The entrypoint always uses a fresh #215 copy. If that copy contains personal
+The entrypoint always uses a fresh configuration copy. If that copy contains personal
 instructions, the result is the ssdev text, two newline characters, then the
 original personal content byte-for-byte. Personal Markdown is never parsed or
 filtered, even when it exactly matches an ssdev file. With no source mount, an
@@ -236,9 +236,9 @@ When injection is enabled without a mounted configuration source, the entrypoint
 prepares a fresh empty native configuration directory. Configuration files
 preinstalled in that directory are removed. Custom images must provide their
 configuration through the supported read-only `/opt/ssdev/user-config` mount.
-A custom or older image needs its corresponding entrypoint, #215 configuration
-copy helper, and both files at the path above to offer this feature; ssdev does
-not generate them at runtime.
+A custom or older image needs its corresponding entrypoint, PHP container
+utility tree, and both files at the path above to offer this feature; ssdev
+does not generate them at runtime.
 
 The CLI owns native trust, discovery, precedence, and permissions. Configure
 project trust in native settings or supply your own arguments, including Pi's
@@ -326,10 +326,21 @@ so the `phpstan` example needs no absolute path. The proxy’s
 existing updater, which uses the module manifest and configuration captured at
 agent launch; host-side global options are not parsed inside the container.
 
-`run` and `exec` use Bash `exec -- "$@"` after `cd -P`, without reconstructing
-or evaluating a shell command string. Arguments, environment variables, standard
-input, output, error, controlling terminal, job control, exit statuses, and
-native signals are preserved without a child-process or signal-forwarding layer.
+Container utilities are PHP-only and structured under `php/src` (`Ssdev\`
+classes) and `php/bin` (executable entry points). Host-invoked utilities such as
+readiness probes and module provisioning are passed inline as PHP source; agent
+utilities are baked into `/opt/ssdev/php` and, in module mode, live-mounted from
+the host `php/` tree. The shared agent image exposes the public container
+commands `/usr/local/bin/ssdev` and `/usr/local/bin/ssdev-update-module-deps`.
+See [ADR-0001](../adr/0001-php-only-container-utilities.md).
+
+The proxy is the PHP executable `php/bin/container-proxy.php` backed by
+`Ssdev\ContainerProxy`. `run` and `exec` validate the arguments and environment,
+change to the effective `SSDEV_APP_DIR`, and replace the proxy process with the
+requested command using `pcntl_exec`, without reconstructing or evaluating a
+shell command string. Arguments, environment variables, standard input, output,
+error, controlling terminal, job control, exit statuses, and native signals are
+preserved without a child-process or signal-forwarding layer.
 Commands run as the existing non-root agent user, and the caller's working
 directory is unchanged. The child's `PWD` is set to the effective `SSDEV_APP_DIR`, while
 `SSDEV_PROJECT_DIR` and all other ssdev environment variables are preserved. In
@@ -359,8 +370,15 @@ Silverstripe resources directory for the non-root agent without following
 resource symlinks, changing unrelated asset permissions, or removing the managed
 `dev-app` link. Agent preparation rejects a resources directory that resolves to
 `public/assets` and refuses a symlinked `public` directory before recursive
-permission changes. The current provisioner and configuration helper are mounted read-only at
-runtime, so updates do not depend on a mutable image tag.
+permission changes. The structured PHP container utility tree is baked into the agent image at
+`/opt/ssdev/php` and exposed through `/usr/local/bin/ssdev` and
+`/usr/local/bin/ssdev-update-module-deps`, both symlinked to their entry points
+under `/opt/ssdev/php/bin`. In module mode, ssdev live-mounts the host `php/`
+tree read-only over `/opt/ssdev/php` so proxy and updater changes follow the
+installed ssdev version instead of relying on a mutable image tag; project-mode
+agents use the baked tree. This replaces the previous individual mounts at
+`/opt/ssdev/moduleProvisioning.php`, `/opt/ssdev/moduleConfig.js`, and
+`/usr/local/bin/ssdev-update-module-deps`.
 
 The command refuses to run in project mode. The host-side
 `ssdev update-module-deps` command remains available separately. On Linux the

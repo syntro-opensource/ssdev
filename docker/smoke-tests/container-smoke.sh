@@ -135,7 +135,7 @@ check_host() {
     run_php_metadata "$platform" "$image" "$metadata"
     check_php_version "$metadata" "$expected"
     local extension
-    for extension in bcmath mysqli pdo pdo_mysql intl ldap gd soap tidy xsl zip exif gmp mbstring opcache; do
+    for extension in bcmath mysqli pdo pdo_mysql intl ldap gd soap tidy xsl zip exif gmp mbstring pcntl opcache; do
       if ! jq -e --arg extension "$extension" '
         .extensions | map(ascii_downcase | gsub("^zend "; "")) | index($extension) != null
       ' "$metadata" >/dev/null; then
@@ -218,17 +218,46 @@ ssh -V >/dev/null 2>&1
 zip -v >/dev/null
 unzip -v >/dev/null
 test -x /usr/local/bin/ssdev
-bash -n /usr/local/bin/ssdev
+test -L /usr/local/bin/ssdev
+test "$(readlink /usr/local/bin/ssdev)" = /opt/ssdev/php/bin/container-proxy.php
+test -f /opt/ssdev/php/src/ContainerProxy.php
+test -x /opt/ssdev/php/bin/container-proxy.php
+php -r 'if (!extension_loaded("pcntl")) exit(1);'
+php -l /opt/ssdev/php/bin/container-proxy.php >/dev/null
 test -x /usr/local/bin/ssdev-agent-entrypoint
 bash -n /usr/local/bin/ssdev-agent-entrypoint
-node --check /usr/local/bin/ssdev-agent-config-copy.js
-test -f /usr/local/bin/ssdev.js
-node --check /usr/local/bin/ssdev.js
+grep -F '/opt/ssdev/php/bin/agent-entrypoint.php' /usr/local/bin/ssdev-agent-entrypoint >/dev/null
+if grep -Ei 'node|javascript' /usr/local/bin/ssdev-agent-entrypoint >/dev/null; then
+  echo 'agent entrypoint shell shim must not contain Node or JavaScript logic' >&2
+  exit 1
+fi
+test ! -e /usr/local/bin/ssdev-agent-config-copy.js
+test -f /opt/ssdev/php/src/AgentEntrypoint.php
+test -f /opt/ssdev/php/src/AgentConfigCopy.php
+test -x /opt/ssdev/php/bin/agent-entrypoint.php
+php -l /opt/ssdev/php/src/AgentEntrypoint.php >/dev/null
+php -l /opt/ssdev/php/src/AgentConfigCopy.php >/dev/null
+php -l /opt/ssdev/php/bin/agent-entrypoint.php >/dev/null
+test ! -e /usr/local/bin/ssdev.js
 SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps
-node --check /usr/local/bin/ssdev-update-module-deps
-test -f /opt/ssdev/moduleProvisioning.php
-test -f /opt/ssdev/moduleConfig.js
+test -L /usr/local/bin/ssdev-update-module-deps
+test "$(readlink /usr/local/bin/ssdev-update-module-deps)" = /opt/ssdev/php/bin/module-dependency-updater.php
+test -f /opt/ssdev/php/src/ModuleConfig.php
+test -f /opt/ssdev/php/src/ModuleProvisioning.php
+test -f /opt/ssdev/php/src/ModuleDependencyUpdater.php
+test -f /opt/ssdev/php/bin/module-dependency-updater.php
+test -x /opt/ssdev/php/bin/module-dependency-updater.php
+for helper in /opt/ssdev/php/src/*.php /opt/ssdev/php/bin/*.php; do
+  php -l "$helper" >/dev/null
+done
+test ! -e /opt/ssdev/moduleProvisioning.php
+test ! -e /opt/ssdev/moduleConfig.js
+if SSDEV_MODULE_MODE=0 ssdev-update-module-deps >/tmp/ssdev-proxy-error 2>&1; then
+  echo 'project-mode updater unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -F 'only for agents started by ssdev in module mode' /tmp/ssdev-proxy-error >/dev/null
 test ! -S /var/run/docker.sock
 composer --version >/dev/null
 EOF

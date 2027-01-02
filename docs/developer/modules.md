@@ -234,7 +234,11 @@ as VS Code with Intelephense cannot resolve framework classes like
 `SilverStripe\ORM\DataObject` from the module checkout alone. Coding agents
 started with `ssdev agent <name>` in module mode also receive the managed
 instance at `/var/www/html` and can run `ssdev-update-module-deps` inside their
-container to update it without host Docker access. Agent preparation clears the
+container to update it without host Docker access. Module-mode agents live-mount
+the host `php/` container utility tree read-only over the baked `/opt/ssdev/php`
+tree; project-mode agents use the baked tree. The public container commands are
+`/usr/local/bin/ssdev` and `/usr/local/bin/ssdev-update-module-deps`, both
+symlinked to entry points under `/opt/ssdev/php/bin`. Agent preparation clears the
 managed root's sticky bit so the non-root agent can replace Composer metadata;
 only managed Composer metadata, `vendor/` paths, and the configured Silverstripe
 resources directory are changed, without following resource symlinks or changing

@@ -37,30 +37,36 @@ with `HOME=/home/agent` and `/workspace` as the default directory.
 
 ### User configuration entrypoint
 
-The base image contains `/usr/local/bin/ssdev-agent-entrypoint` and the
-`/usr/local/bin/ssdev-agent-config-copy.js` helper. Each agent image sets
-`SSDEV_AGENT_NAME` and uses the entrypoint with its native default command.
-Each image also copies only its own `project.md` and `module.md` pair into
-`/opt/ssdev/agent-instructions/<agent>/`. After the fresh configuration copy,
-the entrypoint selects solely by `SSDEV_MODE` and installs the selected static
-file in the agent's native instruction path before `exec "$@"`. It prepends the
-static text and two newlines to personal content without inspecting or changing
-those bytes, then uses a temporary regular file and atomic replacement. With no
-source mount, it copies an empty temporary tree so repeated launches cannot
-accumulate context. When injection is enabled without a mounted configuration
-source, the fresh native configuration directory is empty; preinstalled
-configuration files in that directory are removed. Custom images must provide
-configuration through the supported read-only `/opt/ssdev/user-config` mount.
-The #215 helper supplies mount-point, symlink and protected-path checks; native
-file symlinks and non-regular destinations are rejected. A usable original
-`HOME` is preserved for `exec` (or exports the selected fallback). Unset, empty,
-and unknown modes skip context preparation. A custom or older image must provide
-the corresponding entrypoint, #215 configuration copy helper, and file pair.
-When `/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
-selected tree into the agent's native home before context preparation. The helper uses Node's non-dereferencing
-recursive copy, validates complete relative symlink chains, skips unsupported
-links with stderr warnings, and makes the copied tree owner-writable without
-removing execute bits. It installs the copy only after a successful preparation.
+The base image contains the baked `/usr/local/bin/ssdev-agent-entrypoint`
+shell shim, which delegates all entrypoint behavior to the PHP entrypoint at
+`/opt/ssdev/php/bin/agent-entrypoint.php` (`Ssdev\AgentEntrypoint`). The
+configuration copy is the internal `Ssdev\AgentConfigCopy` class in
+`/opt/ssdev/php/src/AgentConfigCopy.php`; there is no standalone public
+config-copy executable. Each agent image sets `SSDEV_AGENT_NAME` and uses the
+entrypoint with its native default command. Each image also copies only its own
+`project.md` and `module.md` pair into `/opt/ssdev/agent-instructions/<agent>/`.
+After the fresh configuration copy, the entrypoint selects solely by
+`SSDEV_MODE` and installs the selected static file in the agent's native
+instruction path before replacing itself with the target command via
+`pcntl_exec`. It prepends the static text and two newlines to personal content
+without inspecting or changing those bytes, then uses a temporary regular file
+and atomic replacement. With no source mount, it copies an empty temporary tree
+so repeated launches cannot accumulate context. When injection is enabled
+without a mounted configuration source, the fresh native configuration
+directory is empty; preinstalled configuration files in that directory are
+removed. Custom images must provide configuration through the supported
+read-only `/opt/ssdev/user-config` mount. The PHP entrypoint supplies
+mount-point, symlink and protected-path checks; native file symlinks and
+non-regular destinations are rejected. A usable original `HOME` is preserved
+for the target command (or exports the selected fallback). Unset, empty, and
+unknown modes skip context preparation. A custom or older image must provide
+the corresponding entrypoint, PHP container utility tree, and file pair. When
+`/opt/ssdev/user-config` is mounted read-only, the entrypoint copies that
+selected tree into the agent's native home before context preparation. The
+utility uses a non-dereferencing recursive copy, validates complete relative
+symlink chains, skips unsupported links with stderr warnings, and makes the
+copied tree owner-writable without removing execute bits. It installs the copy
+only after a successful preparation.
 
 The host-side CLI resolves `SSDEV_CONFIG_DIR` (default `~/.ssdev`) and the
 optional `config.json` `agents.<name>.configDir` setting. It mounts only the
@@ -69,13 +75,14 @@ host sources. Native destinations are `$HOME/.pi/agent`, `$HOME/.copilot`, and
 `$HOME/.config/opencode` for Pi, Copilot CLI, and OpenCode respectively. Linux
 UID/GID overrides therefore use destinations below `/tmp` when `HOME=/tmp`.
 Each container receives a fresh copy, and host files are never synchronized
-back. Native environment variables are not interpreted or changed. The helper
+back. Native environment variables are not interpreted or changed. The utility
 makes the copied tree owner-writable before removing unsupported entries. It
 refuses persistent mounts at the destination, an ancestor, or a nested entry,
 and aborts without deleting existing files when mount inspection fails. Links
-with missing intermediate path components are skipped with a warning. The shell
-entrypoint has one extension point after optional configuration preparation and
-before `exec` for #214, including when no personal configuration is present. See
+with missing intermediate path components are skipped with a warning. The PHP
+entrypoint has one extension point after optional configuration preparation
+and before target execution for #214, including when no personal configuration
+is present. See
 [the developer guide](../developer/coding-agents.md#user-configuration-and-isolated-native-homes)
 for the complete trust boundary and examples.
 
@@ -88,10 +95,17 @@ create it.
 
 Shared tools remain Node.js 24/npm, Python 3/pip/venv, `uv`/`uvx` 0.14.0,
 Playwright 1.66.1 with Chromium and Xvfb, GitHub CLI 2.108.0, Git, ripgrep, jq,
-make, curl/wget, OpenSSH client, zip/unzip, the existing ssdev provisioning
-helpers, and the container-internal `ssdev` command proxy. Node.js is installed from NodeSource on the inherited Debian base;
-distribution PHP packages are not installed, so the host's inherited PHP
-extension set remains authoritative. The pinned agent versions are Pi 1.11.0,
+make, curl/wget, OpenSSH client, zip/unzip, and the structured PHP container
+utility tree at `/opt/ssdev/php` (`php/src` classes and `php/bin` entry points),
+with `/usr/local/bin/ssdev` symlinked to
+`/opt/ssdev/php/bin/container-proxy.php` and
+`/usr/local/bin/ssdev-update-module-deps` symlinked to
+`/opt/ssdev/php/bin/module-dependency-updater.php`. The host image installs the
+`pcntl` extension so host and agent PHP extension metadata stay aligned and the
+proxy can use `pcntl_exec`. See [ADR-0001](../adr/0001-php-only-container-utilities.md). Node.js
+is installed from NodeSource on the inherited Debian base; distribution PHP
+packages are not installed, so the host's inherited PHP extension set remains
+authoritative. The pinned agent versions are Pi 1.11.0,
 Copilot CLI 1.0.129, and OpenCode 2.6.7. Credentials are supplied at runtime,
 never baked into images.
 
@@ -113,7 +127,7 @@ explicit versions when needed.
 
 Use isolated local tags and pass each exact parent reference to the child build.
 The repository root is the context for agent builds because they copy ssdev's
-provisioning helpers:
+structured PHP container utility tree:
 
 ```sh
 HOST=ssdev-local/silverstripe-dev:sha-local-8.4-apache

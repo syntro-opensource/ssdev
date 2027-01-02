@@ -55,4 +55,5 @@ The host-side commands above remain unchanged.
 - [Executing tests](testing.md): PHPUnit, PHPStan, and other tools.
 - [Agent mode and parallel worktrees](agent-mode.md): isolated environments.
 - [Coding agent containers](coding-agents.md): isolated Pi, Copilot, and OpenCode images.
+- [PHP-only container utilities (ADR)](../adr/0001-php-only-container-utilities.md): container utility layout and delivery model.
 - [Operating system prerequisites](os/): macOS, Linux, and Windows notes.

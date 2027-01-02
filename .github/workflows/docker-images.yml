@@ -7,8 +7,8 @@ on:
       - 'docker/agents/**'
       - 'docker/php-versions.json'
       - 'docker/smoke-tests/**'
-      - 'commands/moduleProvisioning.php'
-      - 'commands/moduleConfig.js'
+      - 'php/src/**'
+      - 'php/bin/**'
       - '.github/workflows/docker-images.yml'
   workflow_dispatch:
   schedule:
@@ -28,6 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      test_php_version: ${{ steps.matrix.outputs.test_php_version }}
     steps:
       - uses: actions/checkout@v7
       - name: Validate and export the central matrix
@@ -37,12 +38,16 @@ jobs:
           jq -e '
             . as $matrix
             | ($matrix.default | test("^[0-9]+\\.[0-9]+$"))
+            and ($matrix.test | type == "string")
+            and ($matrix.test | test("^[0-9]+\\.[0-9]+$"))
             and ($matrix.versions | length > 0)
             and ($matrix.versions | all(test("^[0-9]+\\.[0-9]+$")))
             and (($matrix.versions | unique | length) == ($matrix.versions | length))
             and ($matrix.versions | index($matrix.default) != null)
+            and ($matrix.versions | index($matrix.test) != null)
           ' docker/php-versions.json >/dev/null
           echo "matrix=$(jq -c '.versions' docker/php-versions.json)" >> "$GITHUB_OUTPUT"
+          echo "test_php_version=$(jq -r '.test' docker/php-versions.json)" >> "$GITHUB_OUTPUT"
 
   images:
     name: PHP ${{ matrix.php_version }} ${{ matrix.architecture.name }} container hierarchy

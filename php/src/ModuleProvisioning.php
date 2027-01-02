@@ -1,10 +1,21 @@
 <?php
 
+namespace Ssdev;
+
+use FilesystemIterator;
+use JsonException;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use stdClass;
+use Throwable;
+
 /**
  * Provision or update the module-mode Silverstripe instance inside the host container.
  *
- * The first argument is a base64-encoded JSON payload containing the action,
- * recipe, module dependencies, and optional development app path. The managed
+ * The payload contains the action, recipe, module dependencies, and optional
+ * development app path; it is provided in-process or as the base64-encoded
+ * first CLI argument. The managed
  * instance and its completion marker live in the persistent runtime volume; the
  * module repository is mounted separately and is not modified by this script.
  * An existing installation is reused for the "ensure" action, while "update"
@@ -21,9 +32,23 @@ final class ModuleProvisioning
     private $appTarget = null;
     private $module;
     private $moduleName;
+    private $ignoreStdin;
 
     /**
-     * Decode the payload and start module provisioning.
+     * Provision or update the managed instance from a decoded payload.
+     *
+     * @param array<string, mixed> $payload     Provisioning options.
+     * @param bool                 $ignoreStdin Whether child commands receive EOF instead of STDIN.
+     * @return void
+     * @throws RuntimeException If provisioning cannot be completed.
+     */
+    public static function provision(array $payload, bool $ignoreStdin = false): void
+    {
+        (new self($payload, $ignoreStdin))->run();
+    }
+
+    /**
+     * Decode the CLI payload argument and start module provisioning.
      *
      * @return void
      * @throws JsonException If the payload is not valid JSON.
@@ -33,17 +58,19 @@ final class ModuleProvisioning
     {
         global $argv;
         $payload = (array) json_decode(base64_decode($argv[1] ?? ''), false, 512, JSON_THROW_ON_ERROR);
-        (new self($payload))->run();
+        self::provision($payload);
     }
 
     /**
      * Create a provisioning runner from the decoded payload.
      *
-     * @param array<string, mixed> $payload Provisioning options.
+     * @param array<string, mixed> $payload     Provisioning options.
+     * @param bool                 $ignoreStdin Whether child commands receive EOF instead of STDIN.
      */
-    private function __construct(array $payload)
+    private function __construct(array $payload, bool $ignoreStdin = false)
     {
         $this->payload = $payload;
+        $this->ignoreStdin = $ignoreStdin;
         $this->root = $payload['root'] ?? '/var/www/html';
         $this->marker = $this->root . '/.ssdev-initialized';
         $this->moduleManifest = $payload['moduleManifest'] ?? '/workspace/module/composer.json';
@@ -339,7 +366,8 @@ final class ModuleProvisioning
      */
     private function runCommand(array $command, ?string $workingDirectory = null): void
     {
-        $process = proc_open($command, [0 => STDIN, 1 => STDOUT, 2 => STDERR], $pipes, $workingDirectory);
+        $stdin = $this->ignoreStdin ? ['file', '/dev/null', 'r'] : STDIN;
+        $process = proc_open($command, [0 => $stdin, 1 => STDOUT, 2 => STDERR], $pipes, $workingDirectory);
         if (!is_resource($process)) {
             throw new RuntimeException('Unable to start: ' . implode(' ', $command));
         }
@@ -954,4 +982,7 @@ final class ModuleProvisioning
     }
 }
 
-ModuleProvisioning::provisionModule();
+// The class file also serves as the directly executed agent helper.
+if (($_SERVER['SCRIPT_FILENAME'] ?? '') !== '' && realpath($_SERVER['SCRIPT_FILENAME']) === realpath(__FILE__)) {
+    ModuleProvisioning::provisionModule();
+}

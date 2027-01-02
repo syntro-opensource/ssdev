@@ -1,0 +1,920 @@
+{
+  "resolve": [
+    {
+      "name": "defaults without package.json",
+      "package": { "present": false },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": true
+      }
+    },
+    {
+      "name": "reads recipe, dependencies and module app from package.json",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "recipe": "silverstripe/installer:^6",
+            "module-deps": {
+              "phpunit/phpunit": "^11",
+              "example/package": "^2"
+            },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {
+          "phpunit/phpunit": "^11",
+          "example/package": "^2"
+        },
+        "moduleApp": "development/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "package without ssdev configuration uses defaults",
+      "package": {
+        "present": true,
+        "json": { "name": "module-test" }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "package with empty ssdev configuration uses defaults",
+      "package": {
+        "present": true,
+        "json": { "name": "module-test", "ssdev": {} }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "uses fallback when package.json is missing",
+      "package": { "present": false },
+      "fallback": {
+        "recipe": "example/fallback:^1",
+        "moduleDeps": { "example/fallback": "^1" },
+        "moduleApp": "fallback/app"
+      },
+      "expected": {
+        "recipe": "example/fallback:^1",
+        "moduleDeps": { "example/fallback": "^1" },
+        "moduleApp": "fallback/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "fallback without module app preserves the managed app link",
+      "package": { "present": false },
+      "fallback": {
+        "recipe": "example/fallback:^1",
+        "moduleDeps": { "example/fallback": "^1" }
+      },
+      "expected": {
+        "recipe": "example/fallback:^1",
+        "moduleDeps": { "example/fallback": "^1" },
+        "preserveModuleApp": true
+      }
+    },
+    {
+      "name": "ignores fallback when package.json exists",
+      "package": {
+        "present": true,
+        "json": { "name": "module-test", "ssdev": {} }
+      },
+      "fallback": {
+        "recipe": "example/fallback:^1",
+        "moduleDeps": { "example/fallback": "^1" },
+        "moduleApp": "fallback/app"
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "explicit overrides take precedence over package configuration",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "recipe": "silverstripe/installer:^6",
+            "module-deps": { "example/package": "^2" },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "overrides": {
+        "recipe": "example/cli:^4",
+        "moduleDeps": { "example/cli": "^5" },
+        "moduleApp": "cli/app"
+      },
+      "expected": {
+        "recipe": "example/cli:^4",
+        "moduleDeps": { "example/cli": "^5" },
+        "moduleApp": "cli/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "normalizes hyphenated explicit override keys",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "recipe": "silverstripe/installer:^6",
+            "module-deps": { "example/package": "^2" },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "overrides": {
+        "module-deps": { "example/alias": "^2" },
+        "module-app": "alias/app"
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/alias": "^2" },
+        "moduleApp": "alias/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "camel-case explicit overrides win over hyphenated aliases",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/package": "^2" },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "overrides": {
+        "moduleDeps": { "example/camel": "^3" },
+        "module-deps": { "example/hyphen": "^4" },
+        "moduleApp": "camel/app",
+        "module-app": "hyphen/app"
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/camel": "^3" },
+        "moduleApp": "camel/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "merges dotted dependency overrides with package dependencies",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": {
+              "phpunit/phpunit": "^11",
+              "example/package": "^2"
+            },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "overrides": {
+        "moduleDepsDotted": {
+          "example/package": "^9",
+          "example/new": "^1"
+        }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {
+          "phpunit/phpunit": "^11",
+          "example/package": "^9",
+          "example/new": "^1"
+        },
+        "moduleApp": "development/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "dotted overrides replace existing dependencies",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/base": "^1" }
+          }
+        }
+      },
+      "overrides": {
+        "moduleDepsDotted": { "example/base": "^2" }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/base": "^2" },
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "merges numeric dotted dependency overrides",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/base": "^1" }
+          }
+        }
+      },
+      "overrides": {
+        "moduleDepsDotted": { "0": "^1" }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/base": "^1", "0": "^1" },
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "explicit null module deps become an empty object",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/package": "^2" },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "overrides": { "moduleDeps": null },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "moduleApp": "development/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "package null module deps become an empty object",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-deps": null }
+        }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "parses package module deps stored as a JSON string",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": "{\"example/string\":\"^1\"}"
+          }
+        }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/string": "^1" },
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "empty package recipe falls back to the default",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": "" }
+        }
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "empty explicit recipe falls back to the default",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "recipe": "example/package:^1",
+            "module-deps": { "example/package": "^2" },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "overrides": { "recipe": "" },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/package": "^2" },
+        "moduleApp": "development/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "explicit empty module deps object overrides package deps",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/package": "^2" },
+            "module-app": "development/app"
+          }
+        }
+      },
+      "overrides": { "moduleDeps": {} },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "moduleApp": "development/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "explicit module app without package.json disables preservation",
+      "package": { "present": false },
+      "overrides": { "moduleApp": "cli/app" },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "moduleApp": "cli/app",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "rejects non-breaking-space package recipe",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": "\u00a0" }
+        }
+      },
+      "error": "ssdev.recipe must be a non-empty string."
+    },
+    {
+      "name": "rejects ideographic-space package recipe",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": "\u3000" }
+        }
+      },
+      "error": "ssdev.recipe must be a non-empty string."
+    },
+    {
+      "name": "rejects non-breaking-space module app",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-app": "\u00a0" }
+        }
+      },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    },
+    {
+      "name": "rejects non-breaking-space module dependency name",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "\u00a0": "^1" }
+          }
+        }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "rejects non-breaking-space module dependency constraint",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/package": "\u00a0" }
+          }
+        }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "preserves non-breaking whitespace around valid package values",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "recipe": "\u00a0example/package:^1\u00a0",
+            "module-deps": { "\u00a0example/package\u00a0": "\u00a0^1\u00a0" },
+            "module-app": "\u00a0development/app\u00a0"
+          }
+        }
+      },
+      "expected": {
+        "recipe": "\u00a0example/package:^1\u00a0",
+        "moduleDeps": { "\u00a0example/package\u00a0": "\u00a0^1\u00a0" },
+        "moduleApp": "\u00a0development/app\u00a0",
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "rejects whitespace package recipe",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": "   " }
+        }
+      },
+      "error": "ssdev.recipe must be a non-empty string."
+    },
+    {
+      "name": "rejects non-string package recipe",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": 42 }
+        }
+      },
+      "error": "ssdev.recipe must be a non-empty string."
+    },
+    {
+      "name": "rejects array package recipe",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "recipe": [] }
+        }
+      },
+      "error": "ssdev.recipe must be a non-empty string."
+    },
+    {
+      "name": "rejects empty module app",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-app": "" }
+        }
+      },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    },
+    {
+      "name": "rejects null module app",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-app": null }
+        }
+      },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    },
+    {
+      "name": "rejects non-string module app",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-app": 42 }
+        }
+      },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    },
+    {
+      "name": "rejects null fallback module app when package.json is missing",
+      "package": { "present": false },
+      "fallback": { "moduleApp": null },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    },
+    {
+      "name": "rejects array module deps in package configuration",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-deps": [] }
+        }
+      },
+      "error": "ssdev.module-deps must be an object of package names to version constraints."
+    },
+    {
+      "name": "rejects invalid JSON module deps string in package configuration",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-deps": "not-json" }
+        }
+      },
+      "error": "ssdev.module-deps must be an object of package names to version constraints."
+    },
+    {
+      "name": "rejects JSON null module deps string in package configuration",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": { "module-deps": "null" }
+        }
+      },
+      "error": "Cannot convert undefined or null to object"
+    },
+    {
+      "name": "rejects null fallback when package.json is missing",
+      "package": { "present": false },
+      "fallback": null,
+      "error": "Cannot convert undefined or null to object"
+    },
+    {
+      "name": "ignores null fallback when package.json exists",
+      "package": {
+        "present": true,
+        "json": { "name": "module-test" }
+      },
+      "fallback": null,
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {},
+        "preserveModuleApp": false
+      }
+    },
+    {
+      "name": "rejects module deps entry with empty constraint",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/package": " " }
+          }
+        }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "rejects module deps entry with non-string constraint",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { "example/package": 42 }
+          }
+        }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "rejects module deps entry with empty package name",
+      "package": {
+        "present": true,
+        "json": {
+          "name": "module-test",
+          "ssdev": {
+            "module-deps": { " ": "^1" }
+          }
+        }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "rejects array explicit module deps",
+      "package": { "present": false },
+      "overrides": { "moduleDeps": [] },
+      "error": "ssdev.module-deps must be an object of package names to version constraints."
+    },
+    {
+      "name": "rejects invalid dotted dependency override",
+      "package": { "present": false },
+      "overrides": {
+        "moduleDepsDotted": { "example/x": "" }
+      },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "rejects array package.json",
+      "package": { "present": true, "raw": "[]" },
+      "error": "{packagePath} must contain a JSON object."
+    },
+    {
+      "name": "rejects null package.json",
+      "package": { "present": true, "raw": "null" },
+      "error": "{packagePath} must contain a JSON object."
+    },
+    {
+      "name": "rejects null ssdev configuration",
+      "package": {
+        "present": true,
+        "json": { "name": "module-test", "ssdev": null }
+      },
+      "error": "ssdev configuration in package.json must be an object."
+    },
+    {
+      "name": "rejects array ssdev configuration",
+      "package": {
+        "present": true,
+        "json": { "name": "module-test", "ssdev": [] }
+      },
+      "error": "ssdev configuration in package.json must be an object."
+    },
+    {
+      "name": "reports malformed package.json",
+      "package": { "present": true, "raw": "{broken" },
+      "errorPrefix": "Could not parse {packagePath}: "
+    },
+    {
+      "name": "reports malformed package.json with normalized module root",
+      "package": { "present": true, "raw": "{broken" },
+      "moduleRootSuffix": "/./",
+      "errorPrefix": "Could not parse {packagePath}: "
+    }
+  ],
+  "cliOverrides": [
+    {
+      "name": "reads global options before the command",
+      "rawArgs": [
+        "--recipe",
+        "example/cli:^1",
+        "--module-deps",
+        "{\"example/cli\":\"^2\"}",
+        "--module-app",
+        "cli/app",
+        "agent",
+        "pi"
+      ],
+      "options": { "command": "agent" },
+      "expected": {
+        "recipe": "example/cli:^1",
+        "moduleDeps": { "example/cli": "^2" },
+        "moduleApp": "cli/app"
+      }
+    },
+    {
+      "name": "supports equals syntax and keeps the last value",
+      "rawArgs": [
+        "--recipe=example/a:^1",
+        "--recipe",
+        "example/b:^2",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "expected": { "recipe": "example/b:^2" }
+    },
+    {
+      "name": "skips options without values",
+      "rawArgs": [
+        "--recipe",
+        "--module-deps",
+        "{\"example/a\":\"^1\"}",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "expected": { "moduleDeps": { "example/a": "^1" } }
+    },
+    {
+      "name": "ignores options after the double dash",
+      "rawArgs": [
+        "--recipe",
+        "example/a:^1",
+        "run",
+        "--",
+        "--recipe",
+        "example/b:^2"
+      ],
+      "options": { "command": "run" },
+      "expected": { "recipe": "example/a:^1" }
+    },
+    {
+      "name": "ignores options after the command",
+      "rawArgs": [
+        "--recipe",
+        "example/global:^1",
+        "agent",
+        "pi",
+        "--recipe",
+        "example/native:^2"
+      ],
+      "options": { "command": "agent" },
+      "expected": { "recipe": "example/global:^1" }
+    },
+    {
+      "name": "uses an explicit command index when an option value matches the command",
+      "rawArgs": [
+        "--module-app",
+        "agent",
+        "agent",
+        "pi"
+      ],
+      "options": { "command": "agent", "commandIndex": 2 },
+      "expected": { "moduleApp": "agent" }
+    },
+    {
+      "name": "treats null command index as an empty global argument list",
+      "rawArgs": [
+        "--recipe",
+        "example/a:^1",
+        "run"
+      ],
+      "options": { "command": "run", "commandIndex": null },
+      "expected": {}
+    },
+    {
+      "name": "collects dotted dependency overrides",
+      "rawArgs": [
+        "--module-deps.a=^1",
+        "--module-deps.b",
+        "^2",
+        "--module-deps.a=^3",
+        "agent",
+        "pi"
+      ],
+      "options": { "command": "agent", "commandIndex": 4 },
+      "expected": {
+        "moduleDepsDotted": { "a": "^3", "b": "^2" }
+      }
+    },
+    {
+      "name": "collects numeric dotted dependency overrides",
+      "rawArgs": [
+        "--module-deps.0=^1",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "expected": {
+        "moduleDepsDotted": { "0": "^1" }
+      }
+    },
+    {
+      "name": "ignores dotted dependency overrides after the command",
+      "rawArgs": [
+        "--module-deps.a=^1",
+        "agent",
+        "pi",
+        "--module-deps.b=^2",
+        "--",
+        "--module-deps.c=^3"
+      ],
+      "options": { "command": "agent", "commandIndex": 1 },
+      "expected": {
+        "moduleDepsDotted": { "a": "^1" }
+      }
+    },
+    {
+      "name": "rejects dotted dependency overrides with empty constraints",
+      "rawArgs": [
+        "--module-deps.a=",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "error": "Each ssdev.module-deps entry must have a package name and non-empty string constraint."
+    },
+    {
+      "name": "rejects invalid JSON module deps",
+      "rawArgs": [
+        "--module-deps",
+        "not-json",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "error": "ssdev.module-deps must be an object of package names to version constraints."
+    },
+    {
+      "name": "rejects array module deps",
+      "rawArgs": [
+        "--module-deps",
+        "[]",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "error": "ssdev.module-deps must be an object of package names to version constraints."
+    },
+    {
+      "name": "preserves empty module app for later validation",
+      "rawArgs": [
+        "--module-app=",
+        "run"
+      ],
+      "options": { "command": "run" },
+      "expected": { "moduleApp": "" }
+    },
+    {
+      "name": "works without a command option",
+      "rawArgs": [
+        "--recipe",
+        "example/a:^1",
+        "--module-deps",
+        "{\"example/a\":\"^1\"}"
+      ],
+      "expected": {
+        "recipe": "example/a:^1",
+        "moduleDeps": { "example/a": "^1" }
+      }
+    },
+    {
+      "name": "keeps an earlier value when a trailing option has no value",
+      "rawArgs": [
+        "--recipe=example/a:^1",
+        "--recipe"
+      ],
+      "expected": { "recipe": "example/a:^1" }
+    }
+  ],
+  "configFromArgs": [
+    {
+      "name": "defaults empty arguments",
+      "args": {},
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {}
+      }
+    },
+    {
+      "name": "reads recipe, dependencies and module app",
+      "args": {
+        "recipe": "example/recipe:^1",
+        "module-deps": { "example/a": "^1" },
+        "module-app": "dev/app"
+      },
+      "expected": {
+        "recipe": "example/recipe:^1",
+        "moduleDeps": { "example/a": "^1" },
+        "moduleApp": "dev/app"
+      }
+    },
+    {
+      "name": "parses JSON string dependencies",
+      "args": {
+        "module-deps": "{\"example/a\":\"^1\"}"
+      },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": { "example/a": "^1" }
+      }
+    },
+    {
+      "name": "defaults empty recipe",
+      "args": { "recipe": "" },
+      "expected": {
+        "recipe": "silverstripe/installer:^6",
+        "moduleDeps": {}
+      }
+    },
+    {
+      "name": "does not validate recipe whitespace in configFromArgs",
+      "args": { "recipe": "   " },
+      "expected": {
+        "recipe": "   ",
+        "moduleDeps": {}
+      }
+    },
+    {
+      "name": "rejects array dependencies",
+      "args": { "module-deps": [] },
+      "error": "ssdev.module-deps must be an object of package names to version constraints."
+    },
+    {
+      "name": "rejects null module app",
+      "args": { "module-app": null },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    },
+    {
+      "name": "rejects empty module app",
+      "args": { "module-app": "" },
+      "error": "ssdev.module-app must be a non-empty relative path within the module repository."
+    }
+  ]
+}

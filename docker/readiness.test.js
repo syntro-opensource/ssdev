@@ -8,7 +8,7 @@ jest.mock('child_process', () => ({ execFile: jest.fn() }));
 
 const {
   inspectEnvironment, waitForEnvironment, validateTimeout, terminalError,
-  probeHttp, PROVISIONING_PROBE, selectContainers, failedServices, lifecycleState, remainingTimeout,
+  probeHttp, selectContainers, failedServices, lifecycleState, remainingTimeout,
 } = require('./readiness');
 const agentProjectName = require('./agentProjectName');
 
@@ -85,19 +85,21 @@ function mockEnvironment(options = {}) {
       return;
     }
     if (args[0] === 'exec') {
-      const script = args[args.length - 1];
-      if (script === PROVISIONING_PROBE) {
+      const probe = args[args.indexOf('-r') + 2];
+      if (probe === 'provisioning') {
         if (options.provisioning === 'pending' || options.provisioning === 'incomplete') {
           callbackFailure(callback, options.provisioning);
         } else callbackResult(callback, 'ready');
-      } else if (script.includes('fsockopen("database"')) {
+      } else if (probe === 'database') {
         databaseAttempts += 1;
         if (databaseAttempts <= (options.databaseFailures || 0)) callbackFailure(callback, 'unavailable');
         else callbackResult(callback, 'ready');
-      } else {
+      } else if (probe === 'http') {
         webAttempts += 1;
         if (webAttempts <= (options.webFailures || 0)) callbackFailure(callback, 'unavailable');
         else callbackResult(callback, 'ready');
+      } else {
+        callbackFailure(callback, '', `unexpected probe: ${args.join(' ')}`);
       }
       return;
     }
@@ -134,6 +136,20 @@ test.each([
   });
   expect(childProcess.execFile.mock.calls.every(([, args]) => ['ps', 'inspect', 'exec'].includes(args[0]))).toBe(true);
   expect(childProcess.execFile.mock.calls.some(([, args]) => args.includes('up') || args.includes('run'))).toBe(false);
+});
+
+test('invokes readiness probes as inline PHP source without host mounts', async () => {
+  mockEnvironment({ mode: 'module' });
+
+  await inspectEnvironment();
+
+  const execCalls = childProcess.execFile.mock.calls.filter(([, args]) => args[0] === 'exec');
+  expect(execCalls.length).toBeGreaterThan(0);
+  execCalls.forEach(([, args]) => {
+    expect(args.slice(0, 4)).toEqual(['exec', expect.any(String), 'php', '-r']);
+    expect(args[4]).toContain('final class ReadinessProbe');
+    expect(args[4]).toContain('ReadinessProbe::dispatch');
+  });
 });
 
 test('uses the effective mode for legacy instances without a mode label', async () => {

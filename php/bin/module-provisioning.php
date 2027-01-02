@@ -1,0 +1,3 @@
+<?php
+
+\Ssdev\ModuleProvisioning::provisionModule();

@@ -1,5 +1,7 @@
 const http = require('http');
+const path = require('path');
 const docker = require('./docker');
+const inlinePhpSource = require('./phpSource');
 const {
   findInstance, bindings, webUrl, resolvedDirectory,
 } = require('./instance');
@@ -179,7 +181,9 @@ function probeHttp(url, options) {
       resolve(reachable);
     };
     // This timer covers connection setup and headers, not just socket inactivity.
-    timer = setTimeout(() => done(false), timeout);
+    // Node timers can fire 1 ms early, letting the next check start past a shared deadline.
+    const timerDelay = options.deadline === undefined ? timeout : timeout + 1;
+    timer = setTimeout(() => done(false), timerDelay);
     try {
       request = http.request(url, { method: 'GET', agent: false }, (response) => {
         // Any valid response headers prove reachability; do not consume the body.
@@ -228,38 +232,18 @@ async function probeDocker(args, options) {
   throw new Error(`Readiness probe returned an unexpected result${result ? `: ${result}` : '.'}`);
 }
 
-function httpProbe(port) {
-  return `$socket = @fsockopen("127.0.0.1", ${port}, $errorNumber, $errorMessage, 1);`
-    + ' if (!$socket) { echo "unavailable"; exit(1); }'
-    + ' @fwrite($socket, "GET / HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n");'
-    + ' $line = @fgets($socket); fclose($socket);'
-    + ' if ($line && strpos($line, "HTTP/") === 0) { echo "ready"; exit(0); }'
-    + ' echo "unavailable"; exit(1);';
-}
-
-function databaseProbe(port) {
-  return `$socket = @fsockopen("database", ${port}, $errorNumber, $errorMessage, 1);`
-    + ' if (!$socket) { echo "unavailable"; exit(1); }'
-    + ' fclose($socket); echo "ready";';
-}
-
-const PROVISIONING_PROBE = '$root = "/var/www/html";'
-  + '$lockPath = $root . "/.ssdev-provision.lock"; $lock = null;'
-  + 'if (is_file($lockPath)) { $lock = @fopen($lockPath, "r");'
-  + ' if ($lock === false) { echo "error"; exit(3); }'
-  + ' if (!flock($lock, LOCK_SH | LOCK_NB)) { fclose($lock); echo "pending"; exit(1); } }'
-  + '$result = "ready"; $exitCode = 0;'
-  + 'try { $required = [".ssdev-initialized", ".ssdev-base-composer.json", "composer.json", "vendor/autoload.php"];'
-  + ' $missing = array_values(array_filter($required, function ($file) use ($root) { return !is_file($root . "/" . $file); }));'
-  + ' if ($missing) { $result = is_file($root . "/.ssdev-initialized") ? "incomplete" : "pending"; $exitCode = 1; }'
-  + '} finally { if (is_resource($lock)) { flock($lock, LOCK_UN); fclose($lock); } }'
-  + 'echo $result; exit($exitCode);';
+const READINESS_PROBE_SOURCE = inlinePhpSource([
+  path.join(__dirname, '..', 'php', 'src', 'ReadinessProbe.php'),
+  path.join(__dirname, '..', 'php', 'bin', 'readiness-probe.php'),
+]);
 
 async function provisioningState(container, options) {
   if (!container) return 'pending';
   let output;
   try {
-    output = await docker(['exec', container[0], 'php', '-r', PROVISIONING_PROBE], options);
+    output = await docker([
+      'exec', container[0], 'php', '-r', READINESS_PROBE_SOURCE, 'provisioning',
+    ], options);
   } catch (error) {
     if (error.code === 'ETIMEDOUT') return 'pending';
     const result = probeResult(error.stdout);
@@ -320,7 +304,7 @@ async function inspectEnvironment(args = {}, options = {}) {
       checks.web = reachable ? 'ready' : 'unavailable';
     } else {
       checks.web = await probeDocker([
-        'exec', host[0], 'php', '-r', httpProbe(targetPort(hostAddresses, 80)),
+        'exec', host[0], 'php', '-r', READINESS_PROBE_SOURCE, 'http', String(targetPort(hostAddresses, 80)),
       ], dockerOptions);
     }
     if (deadlineExceeded(dockerOptions)) {
@@ -330,7 +314,7 @@ async function inspectEnvironment(args = {}, options = {}) {
     if (databaseRunning) {
       databaseAddresses = await publishedAddresses(instance, 'database', database, directory, dockerOptions);
       checks.database = await probeDocker([
-        'exec', host[0], 'php', '-r', databaseProbe(targetPort(databaseAddresses, 3306, 3306)),
+        'exec', host[0], 'php', '-r', READINESS_PROBE_SOURCE, 'database', String(targetPort(databaseAddresses, 3306, 3306)),
       ], dockerOptions);
       if (deadlineExceeded(dockerOptions)) {
         checks.database = 'pending';
@@ -445,7 +429,4 @@ module.exports = {
   healthState,
   probeHttp,
   remainingTimeout,
-  httpProbe,
-  databaseProbe,
-  PROVISIONING_PROBE,
 };

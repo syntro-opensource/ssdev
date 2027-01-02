@@ -90,3 +90,33 @@ See
 commands, exact build-specific image overrides, supported platforms, and the
 public visibility steps. The authoritative PHP build matrix is
 [`docker/php-versions.json`](../../docker/php-versions.json), not a CLI allowlist.
+
+## Repository PHP checks
+
+The repository's own container utilities live under `php/src` (`Ssdev\` classes)
+and `php/bin` (entry points), with tests under `php/tests`. They use the `test`
+PHP version in [`docker/php-versions.json`](../../docker/php-versions.json)
+(currently 8.2), which must be one of `versions`.
+
+Run PHPUnit, PHPCS, PHPCBF, and PHP lint locally with:
+
+```sh
+npm run phpunit
+npm run phpcs
+npm run phpcbf
+npm run phplint
+```
+
+Each npm script uses `docker/php-tool.sh` to start the matching host image as the
+invoking user, with writable `HOME` and `COMPOSER_HOME` directories so the
+bind-mounted checkout and generated files keep host ownership on Linux and
+macOS. The host image includes the `pcntl` extension required by the container
+proxy tests. `npm run phplint` lints every PHP file under `php/` and skips
+Composer dependency installation. After a local `composer install`, use
+`composer test`, `composer phpcs`, or `composer phpcbf` directly, for example
+`composer test -- --filter ModuleConfigTest` for a focused PHPUnit run.
+
+In CI, `.github/workflows/linter.yml` prepares and validates the matrix, exports
+the configured test PHP version, and runs PHP lint, PHPUnit (with `pcntl`), and
+PHPCS jobs against that version via `shivammathur/setup-php@v2`. PHPUnit and
+PHPCS install dependencies from `composer.lock` before running.

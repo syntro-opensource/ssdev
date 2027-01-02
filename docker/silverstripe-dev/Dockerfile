@@ -26,6 +26,7 @@ RUN set -eux; \
         exif \
         gmp \
         mbstring \
+        pcntl \
         opcache; \
     \
     # docker-php-ext-configure opcache --enable-opcache; \

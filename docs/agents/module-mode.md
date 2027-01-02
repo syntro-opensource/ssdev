@@ -2,16 +2,16 @@
 
 ## Provisioning entry points
 
-`commands/moduleProvisioning.js` is a no-op outside module mode. In module mode it validates configuration and invokes `commands/moduleProvisioning.php` through the host container with an `ensure` or `update` action.
+`commands/moduleProvisioning.js` is a no-op outside module mode. In module mode it validates configuration and invokes `Ssdev\ModuleProvisioning` from `php/src/ModuleProvisioning.php` through the host container with an `ensure` or `update` action.
 
 - `serve` and `run` request `ensure` before using the instance.
 - The host `update-module-deps` command requests `update`; normal startup does not update dependencies.
 - `agent <name>` requests `ensure`, prepares the module volume for the non-root agent, and starts an `agent` Compose service depending on `host`.
-- Inside a module-mode agent, `ssdev update-module-deps` delegates to `ssdev-update-module-deps`, which requests the same `update` action using the mounted module checkout and `module_data` volume. The proxy refuses project mode; the updater refuses outside module-mode agents and does not require host Docker access. It re-reads `package.json` for every update, applies explicit CLI overrides, supports a missing `package.json`, and requires an initialized instance.
+- Inside a module-mode agent, `ssdev update-module-deps` delegates to `ssdev-update-module-deps`, a PHP executable backed by `Ssdev\ModuleDependencyUpdater`. It resolves configuration through `Ssdev\ModuleConfig`, builds the same `update` payload, and invokes `Ssdev\ModuleProvisioning::provision()` in-process using the mounted module checkout and `module_data` volume. The proxy refuses project mode; the updater refuses outside module-mode agents, rejects arguments, and does not require host Docker access. It re-reads `package.json` for every update, applies explicit CLI overrides, supports a missing `package.json`, and requires an initialized instance.
 - Fresh initialization runs Composer in a named `project` child of a temporary directory inside the managed volume, then moves all files, including dotfiles, into the root. The active `.ssdev-provision.lock` is never removed or replaced, and Composer never receives a non-empty target.
 - Host and agent provisioning share the `.ssdev-provision.lock` `flock()` around initialization, updates, and permission preparation. The lock is released in `finally` or by process termination and is never held for the whole agent session.
-- The agent receives read-only mounts of the current PHP provisioner, configuration helper, and updater. This keeps provisioning compatible with the installed ssdev version instead of relying on a mutable image tag.
-- The `ssdev` proxy itself is baked into the shared agent base image at `/usr/local/bin/ssdev`; it is not live bind-mounted like those provisioning helpers. Proxy changes therefore require rebuilding and republishing the base and derived agent images. The updater still uses the live-mounted implementation.
+- The agent base image bakes the structured PHP container utility tree under `/opt/ssdev/php` and exposes the updater as `/usr/local/bin/ssdev-update-module-deps`, symlinked to `/opt/ssdev/php/bin/module-dependency-updater.php`. Module-mode agent services live-mount the host `php/` tree read-only over `/opt/ssdev/php`, replacing the earlier individual mounts (see [ADR-0001](../adr/0001-php-only-container-utilities.md)); this keeps container utilities compatible with the installed ssdev version instead of relying on a mutable image tag. Project-mode agents use the baked tree.
+- The `ssdev` proxy is baked into the shared agent base image at `/opt/ssdev/php/bin/container-proxy.php` and exposed through `/usr/local/bin/ssdev`. Module-mode agents live-mount the host `php/` tree read-only over it, so proxy changes follow the installed ssdev version there; project-mode agents use the baked tree and require rebuilding and republishing the base and derived agent images for proxy changes. See [ADR-0001](../adr/0001-php-only-container-utilities.md) for the PHP-only decision, `pcntl_exec` requirement, and inline-versus-mounted delivery trade-off.
 - The proxy accepts no additional `update-module-deps` arguments. Configuration comes from the module manifest and the environment captured at agent launch; host CLI options are not parsed by the proxy.
 - `exec`, `print`, `pull`, `build`, and `down` do not provision the module instance.
 
@@ -31,4 +31,4 @@ Vendor Plugin resolves the path-repository symlink before deriving the public pa
 
 `module-app` must be a non-empty relative path to a strict subdirectory of the module checkout. ssdev maintains the managed `/var/www/html/dev-app` link; it does not replace unrelated conflicts or run Silverstripe database builds automatically.
 
-Relevant tests are `commands/moduleProvisioning.test.js`, `commands/unpublishedPorts.test.js`, and the module-mode cases in `cli.test.js`.
+Relevant tests are `php/tests/ModuleProvisioningTest.php`, `php/tests/ModuleDependencyUpdaterTest.php`, `commands/moduleProvisioning.test.js`, `commands/unpublishedPorts.test.js`, and the module-mode cases in `cli.test.js`.
