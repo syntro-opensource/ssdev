@@ -38,7 +38,7 @@ final class AgentEntrypoint
      *
      * @param list<string>         $arguments   Command arguments without the script name.
      * @param array<string,string> $environment Process environment values.
-     * @param array<string,string> $options     Internal instruction root and mountpoint overrides.
+     * @param array<string,string> $options     Internal instruction root, fallback home, and mountpoint overrides.
      * @return int Process exit status.
      */
     public static function run(array $arguments, array $environment, array $options = []): int
@@ -86,7 +86,7 @@ final class AgentEntrypoint
         $homeFallback = false;
         $home = $environment['HOME'] ?? '';
         if ($home === '' || $home[0] !== '/' || !is_dir($home) || !is_writable($home)) {
-            $uid = function_exists('posix_geteuid') ? posix_geteuid() : null;
+            $uid = self::effectiveUid();
             if ($uid === 1000 && is_dir('/home/agent') && is_writable('/home/agent')) {
                 $home = '/home/agent';
             } else {
@@ -132,6 +132,7 @@ final class AgentEntrypoint
                 $instructionsRoot = $options['instructionsRoot'] ?? self::DEFAULT_INSTRUCTIONS_ROOT;
                 try {
                     if (!self::prepareContext($agent, $mode, $nativeDir, $instructionsRoot)) {
+                        self::writeError('could not prepare native instructions');
                         return 1;
                     }
                 } catch (Throwable $error) {
@@ -149,6 +150,30 @@ final class AgentEntrypoint
             $environment['HOME'] = $home;
         }
         return self::execCommand($arguments, $environment);
+    }
+
+    /**
+     * Return the effective user id when POSIX functions are unavailable.
+     *
+     * @return int|null Effective uid, or null when it cannot be determined.
+     */
+    private static function effectiveUid(): ?int
+    {
+        if (function_exists('posix_geteuid')) {
+            return posix_geteuid();
+        }
+        $pipes = [];
+        $process = @proc_open(
+            ['id', '-u'],
+            [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+            $pipes
+        );
+        if (!is_resource($process)) {
+            return null;
+        }
+        $output = trim((string) stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        return proc_close($process) === 0 && ctype_digit($output) ? (int) $output : null;
     }
 
     /**
@@ -332,7 +357,7 @@ final class AgentEntrypoint
             return ['path' => $command, 'status' => 0];
         }
         $permissionDenied = false;
-        $searchPath = $environment['PATH'] ?? '';
+        $searchPath = $environment['PATH'] ?? '/usr/local/bin:/usr/bin:/bin';
         foreach (explode(PATH_SEPARATOR, $searchPath) as $directory) {
             $candidate = ($directory === '' ? '.' : $directory) . '/' . $command;
             if (!file_exists($candidate)) {

@@ -235,6 +235,9 @@ test ! -e /usr/local/bin/ssdev-agent-config-copy.js
 test -f /opt/ssdev/php/src/AgentEntrypoint.php
 test -f /opt/ssdev/php/src/AgentConfigCopy.php
 test -x /opt/ssdev/php/bin/agent-entrypoint.php
+php -l /opt/ssdev/php/src/AgentEntrypoint.php >/dev/null
+php -l /opt/ssdev/php/src/AgentConfigCopy.php >/dev/null
+php -l /opt/ssdev/php/bin/agent-entrypoint.php >/dev/null
 test ! -e /usr/local/bin/ssdev.js
 SSDEV_MODE=project ssdev --help | grep -F 'current agent container' >/dev/null
 test -x /usr/local/bin/ssdev-update-module-deps

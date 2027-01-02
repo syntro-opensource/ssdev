@@ -489,6 +489,17 @@ final class AgentConfigCopyTest extends TestCase
     }
 
     /**
+     * Verify overlong paths are reported as ENAMETOOLONG rather than missing.
+     *
+     * @return void
+     */
+    public function testReportsOverlongPathsAsENAMETOOLONG(): void
+    {
+        self::assertSame('ENAMETOOLONG', AgentConfigCopy::statErrorCode('/' . str_repeat('a', 256)));
+        self::assertSame('ENAMETOOLONG', AgentConfigCopy::statErrorCode('/' . str_repeat('a/', 2049) . 'b'));
+    }
+
+    /**
      * Verify unknown agents, relative paths, symlinked sources, and roots are rejected.
      *
      * @return void

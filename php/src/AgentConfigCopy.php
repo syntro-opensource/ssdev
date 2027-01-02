@@ -136,6 +136,15 @@ final class AgentConfigCopy
      */
     public static function statErrorCode(string $path): string
     {
+        if (strlen($path) > 4096) {
+            return 'ENAMETOOLONG';
+        }
+        foreach (explode('/', $path) as $component) {
+            if (strlen($component) > 255) {
+                return 'ENAMETOOLONG';
+            }
+        }
+        // shortcut: ELOOP is approximated as ENOENT; upgrade if loop paths must report access errors.
         $current = $path;
         while (true) {
             $parent = dirname($current);

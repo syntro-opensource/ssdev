@@ -310,6 +310,28 @@ final class AgentEntrypointTest extends TestCase
     }
 
     /**
+     * Verify target execution still resolves commands when PATH is unset.
+     *
+     * @return void
+     */
+    public function testExecutesTargetWhenPathIsUnset(): void
+    {
+        $fixture = $this->fixture();
+
+        $result = $this->runBridge(
+            $fixture,
+            ['sh', '-c', 'printf executed'],
+            [
+                'PATH' => null,
+                'SSDEV_MODE' => 'unknown',
+            ]
+        );
+
+        self::assertSame(0, $result['status'], $result['stderr']);
+        self::assertSame('executed', $result['stdout']);
+    }
+
+    /**
      * Verify missing agent and command errors preserve their messages and status.
      *
      * @return void
@@ -513,6 +535,7 @@ final class AgentEntrypointTest extends TestCase
 
         self::assertSame(1, $result['status']);
         self::assertStringContainsString('cannot read pi project instructions', $result['stderr']);
+        self::assertStringContainsString('could not prepare native instructions', $result['stderr']);
         self::assertFileDoesNotExist($marker);
     }
 
@@ -744,11 +767,11 @@ final class AgentEntrypointTest extends TestCase
     }
 
     /**
-     * Verify the baked shell shim is thin and the JavaScript helper is removed.
+     * Verify the baked shell shim is thin and the JavaScript utility is removed.
      *
      * @return void
      */
-    public function testBakedEntrypointIsThinShellShimAndJavaScriptHelperIsRemoved(): void
+    public function testBakedEntrypointIsThinShellShimAndJavaScriptUtilityIsRemoved(): void
     {
         $root = __DIR__ . '/../..';
         $shim = (string) file_get_contents($root . '/docker/agents/agent-entrypoint.sh');
