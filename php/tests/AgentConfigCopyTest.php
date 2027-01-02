@@ -4,6 +4,8 @@ namespace Ssdev\Tests;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
+use RuntimeException;
 use Ssdev\AgentConfigCopy;
 
 /**
@@ -344,6 +346,110 @@ final class AgentConfigCopyTest extends TestCase
     }
 
     /**
+     * Verify a failed unsupported symlink removal throws a meaningful exception.
+     *
+     * @return void
+     */
+    public function testThrowsWhenUnsupportedSymlinkCannotBeRemoved(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root can unlink in read-only directories');
+        }
+        $f = $this->fixture();
+        $directory = $f['directory'] . '/read-only';
+        mkdir($directory);
+        file_put_contents($f['directory'] . '/outside', 'outside');
+        symlink('../outside', $directory . '/bad');
+        chmod($directory, 0555);
+        try {
+            $method = new ReflectionMethod(AgentConfigCopy::class, 'validateLinks');
+            try {
+                $method->invoke(null, $directory, $directory);
+                self::fail('expected removal failure');
+            } catch (RuntimeException $error) {
+                self::assertStringContainsString(
+                    'could not remove unsupported symlink bad',
+                    $error->getMessage()
+                );
+            }
+            self::assertTrue(is_link($directory . '/bad'));
+        } finally {
+            @chmod($directory, 0755);
+        }
+    }
+
+    /**
+     * Verify a failed unsupported special file removal throws a meaningful exception.
+     *
+     * @return void
+     */
+    public function testThrowsWhenUnsupportedFileCannotBeRemoved(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root can unlink in read-only directories');
+        }
+        $f = $this->fixture();
+        $directory = $f['directory'] . '/read-only';
+        mkdir($directory);
+        $fifo = $directory . '/fifo';
+        if (function_exists('posix_mkfifo')) {
+            self::assertTrue(posix_mkfifo($fifo, 0600));
+        } else {
+            $this->runProcess(['mkfifo', $fifo], getenv() ?: []);
+        }
+        chmod($directory, 0555);
+        try {
+            $method = new ReflectionMethod(AgentConfigCopy::class, 'validateLinks');
+            try {
+                $method->invoke(null, $directory, $directory);
+                self::fail('expected removal failure');
+            } catch (RuntimeException $error) {
+                self::assertStringContainsString(
+                    'could not remove unsupported file fifo',
+                    $error->getMessage()
+                );
+            }
+            self::assertFileExists($fifo);
+        } finally {
+            @chmod($directory, 0755);
+        }
+    }
+
+    /**
+     * Verify removal failure discards the staging copy and leaves the destination untouched.
+     *
+     * @return void
+     */
+    public function testDiscardsStagingAndKeepsDestinationWhenRemovalFails(): void
+    {
+        $f = $this->fixture();
+        $destination = realpath($f['home']) . '/' . AgentConfigCopy::NATIVE_DIRECTORIES['pi'];
+        mkdir($destination, 0777, true);
+        file_put_contents($destination . '/keep', 'persistent');
+        file_put_contents($f['source'] . '/marker', 'new');
+        file_put_contents($f['directory'] . '/outside', 'outside');
+        symlink('../outside', $f['source'] . '/bad');
+        $options = $f['options'];
+        $options['unlink'] = static fn (string $path): bool => false;
+
+        try {
+            AgentConfigCopy::copyUserConfig('pi', $f['source'], $f['home'], $options);
+            self::fail('expected removal failure');
+        } catch (RuntimeException $error) {
+            self::assertStringContainsString(
+                'could not remove unsupported symlink bad',
+                $error->getMessage()
+            );
+        }
+
+        self::assertSame('persistent', file_get_contents($destination . '/keep'));
+        self::assertSame('new', file_get_contents($f['source'] . '/marker'));
+        foreach (scandir(dirname($destination)) ?: [] as $entry) {
+            self::assertStringNotContainsString('.ssdev-config-new-', $entry);
+        }
+    }
+
+    /**
      * Verify an empty selected directory is accepted.
      *
      * @return void
@@ -486,6 +592,63 @@ final class AgentConfigCopyTest extends TestCase
         self::assertSame($standard, $result['destination']);
         self::assertSame('opencode', file_get_contents($standard . '/marker'));
         self::assertFileDoesNotExist($xdg);
+    }
+
+    /**
+     * Verify a cyclic symlink in a parent directory is reported as ELOOP.
+     *
+     * @return void
+     */
+    public function testReportsCyclicParentSymlinkAsELOOP(): void
+    {
+        $f = $this->fixture();
+        $loop = $f['directory'] . '/loop';
+        self::assertTrue(symlink($loop, $loop));
+
+        self::assertSame('ELOOP', AgentConfigCopy::statErrorCode($loop . '/config'));
+    }
+
+    /**
+     * Verify a genuinely missing directory is reported as ENOENT.
+     *
+     * @return void
+     */
+    public function testReportsGenuinelyMissingDirectoryAsENOENT(): void
+    {
+        $f = $this->fixture();
+        $missing = $f['directory'] . '/missing/config';
+
+        self::assertSame('ENOENT', AgentConfigCopy::statErrorCode($missing));
+
+        $missingFixture = $f;
+        $missingFixture['source'] = $missing;
+        $result = $this->copy($missingFixture);
+        self::assertSame(1, $result['status']);
+        self::assertStringContainsString(
+            'cannot access selected configuration ' . $missing . ': ENOENT',
+            (string) $result['error']
+        );
+    }
+
+    /**
+     * Verify an inaccessible parent directory is reported as EACCES.
+     *
+     * @return void
+     */
+    public function testReportsInaccessibleParentAsEACCES(): void
+    {
+        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+            self::markTestSkipped('root can traverse unreadable directories');
+        }
+        $f = $this->fixture();
+        $unreadable = $f['directory'] . '/unreadable';
+        mkdir($unreadable);
+        chmod($unreadable, 0000);
+        try {
+            self::assertSame('EACCES', AgentConfigCopy::statErrorCode($unreadable . '/config'));
+        } finally {
+            @chmod($unreadable, 0700);
+        }
     }
 
     /**

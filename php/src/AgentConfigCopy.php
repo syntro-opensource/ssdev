@@ -27,7 +27,7 @@ final class AgentConfigCopy
      * @param string               $agent   pi, copilot, or opencode.
      * @param string               $source  Staged read-only source directory.
      * @param string               $home    Writable container home directory.
-     * @param array<string, mixed> $options Optional environment, working directory, and mountpoint command.
+     * @param array<string, mixed> $options Optional environment, working directory, mountpoint, and unlink callback.
      * @return string Installed native destination.
      */
     public static function copyUserConfig(string $agent, string $source, string $home, array $options = []): string
@@ -49,6 +49,10 @@ final class AgentConfigCopy
         $mountpoint = $options['mountpoint'] ?? '/usr/bin/mountpoint';
         if (!is_string($mountpoint) || $mountpoint === '') {
             $mountpoint = '/usr/bin/mountpoint';
+        }
+        $unlink = $options['unlink'] ?? null;
+        if (!is_callable($unlink)) {
+            $unlink = static fn (string $path): bool => @unlink($path);
         }
 
         $sourceStat = @lstat($source);
@@ -119,7 +123,7 @@ final class AgentConfigCopy
                 );
             }
             self::makeWritable($staging);
-            self::validateLinks($staging);
+            self::validateLinks($staging, '', $unlink);
             self::assertNoSymlinkComponents($destination, $homeRoot);
             self::installCopy($staging, $destination, $mountpoint);
         } finally {
@@ -132,7 +136,7 @@ final class AgentConfigCopy
      * Report the POSIX-style error code for a failed path inspection.
      *
      * @param string $path Path that could not be inspected.
-     * @return string Error code such as ENOENT, ENOTDIR, or EACCES.
+     * @return string Error code such as ENOENT, ENOTDIR, EACCES, ELOOP, ENAMETOOLONG, or EIO.
      */
     public static function statErrorCode(string $path): string
     {
@@ -144,25 +148,85 @@ final class AgentConfigCopy
                 return 'ENAMETOOLONG';
             }
         }
-        // shortcut: ELOOP is approximated as ENOENT; upgrade if loop paths must report access errors.
-        $current = $path;
-        while (true) {
-            $parent = dirname($current);
-            if ($parent === $current) {
-                return 'ENOENT';
-            }
-            if (!@file_exists($parent)) {
-                $current = $parent;
+        $absolute = self::isAbsolute($path)
+            ? $path
+            : rtrim(getcwd() ?: '/', '/') . '/' . $path;
+        $pending = array_values(array_filter(
+            explode('/', $absolute),
+            static fn (string $component): bool => $component !== ''
+        ));
+        $current = '/';
+        $currentStat = @lstat($current);
+        if ($currentStat === false || !self::isDirectoryStat($currentStat)) {
+            return 'EIO';
+        }
+        $depth = 0;
+        $lastStat = null;
+        while ($pending !== []) {
+            $component = array_shift($pending);
+            if ($component === '.' || $component === '') {
                 continue;
             }
-            if (!is_dir($parent)) {
+            if ($component === '..') {
+                if (!self::isDirectoryStat($currentStat)) {
+                    return 'ENOTDIR';
+                }
+                $current = dirname($current);
+                $currentStat = @lstat($current);
+                if ($currentStat === false) {
+                    return 'EIO';
+                }
+                continue;
+            }
+            if (!self::isDirectoryStat($currentStat)) {
                 return 'ENOTDIR';
             }
-            if (!is_executable($parent)) {
+            if (!is_executable($current)) {
                 return 'EACCES';
             }
-            return 'ENOENT';
+            $candidate = self::joinPath($current, $component);
+            $stat = @lstat($candidate);
+            if ($stat === false) {
+                $entries = @scandir($current);
+                if ($entries === false) {
+                    return 'EACCES';
+                }
+                if (in_array($component, $entries, true)) {
+                    return 'EIO';
+                }
+                return 'ENOENT';
+            }
+            if (self::isSymbolicLink($stat)) {
+                $target = @readlink($candidate);
+                if ($target === false) {
+                    return 'EIO';
+                }
+                $depth++;
+                if ($depth > 40) {
+                    return 'ELOOP';
+                }
+                if (self::isAbsolute($target)) {
+                    $current = '/';
+                    $currentStat = @lstat($current);
+                    if ($currentStat === false) {
+                        return 'EIO';
+                    }
+                }
+                $targetComponents = array_values(array_filter(
+                    explode('/', $target),
+                    static fn (string $part): bool => $part !== ''
+                ));
+                $pending = array_merge($targetComponents, $pending);
+                continue;
+            }
+            $current = $candidate;
+            $currentStat = $stat;
+            $lastStat = $stat;
         }
+        if (str_ends_with($path, '/') && $lastStat !== null && !self::isDirectoryStat($lastStat)) {
+            return 'ENOTDIR';
+        }
+        return 'ENOENT';
     }
 
     /**
@@ -246,14 +310,18 @@ final class AgentConfigCopy
     /**
      * Remove unsupported links and special files from a copied tree.
      *
-     * @param string $directory Directory to inspect.
-     * @param string $root      Original configuration root.
+     * @param string                      $directory Directory to inspect.
+     * @param string                      $root      Original configuration root.
+     * @param callable(string): bool|null $unlink    Entry removal callback.
      * @return void
      */
-    private static function validateLinks(string $directory, string $root = ''): void
+    private static function validateLinks(string $directory, string $root = '', ?callable $unlink = null): void
     {
         if ($root === '') {
             $root = $directory;
+        }
+        if ($unlink === null) {
+            $unlink = static fn (string $path): bool => @unlink($path);
         }
         $entries = @scandir($directory);
         if ($entries === false) {
@@ -272,21 +340,27 @@ final class AgentConfigCopy
                 try {
                     self::resolveLink($item, $root);
                 } catch (Throwable $error) {
+                    $relative = self::relativePath($root, $item);
                     fwrite(
                         STDERR,
                         'ssdev: skipping unsupported symlink '
-                        . self::relativePath($root, $item) . ': ' . $error->getMessage() . "\n"
+                        . $relative . ': ' . $error->getMessage() . "\n"
                     );
-                    @unlink($item);
+                    if (!$unlink($item)) {
+                        throw new RuntimeException('could not remove unsupported symlink ' . $relative);
+                    }
                 }
             } elseif (self::isDirectoryStat($stat)) {
-                self::validateLinks($item, $root);
+                self::validateLinks($item, $root, $unlink);
             } elseif (!self::isRegularFileStat($stat)) {
+                $relative = self::relativePath($root, $item);
                 fwrite(
                     STDERR,
-                    'ssdev: skipping unsupported file ' . self::relativePath($root, $item) . "\n"
+                    'ssdev: skipping unsupported file ' . $relative . "\n"
                 );
-                @unlink($item);
+                if (!$unlink($item)) {
+                    throw new RuntimeException('could not remove unsupported file ' . $relative);
+                }
             }
         }
     }

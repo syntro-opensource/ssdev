@@ -5,6 +5,7 @@ namespace Ssdev\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Ssdev\AgentConfigCopy;
+use Ssdev\AgentEntrypoint;
 
 /**
  * Verifies the agent entrypoint logic, instruction injection, and target execution.
@@ -513,6 +514,72 @@ final class AgentEntrypointTest extends TestCase
         self::assertSame(0, $result['status'], $result['stderr']);
         self::assertFileDoesNotExist(dirname($native) . '/old');
         self::assertSame("project only\n", file_get_contents($native));
+    }
+
+    /**
+     * Verify a cyclic symlink in the staging parent aborts startup instead of skipping config.
+     *
+     * @return void
+     */
+    public function testRejectsCyclicParentSymlinkAndDoesNotStart(): void
+    {
+        $fixture = $this->fixture();
+        $loop = $fixture['directory'] . '/loop';
+        self::assertTrue(symlink($loop, $loop));
+        $marker = $fixture['directory'] . '/executed';
+        $command = $fixture['bin'] . '/marker';
+        $this->writeExecutable($command, "#!/bin/sh\nprintf executed > " . escapeshellarg($marker) . "\n");
+
+        $result = $this->runBridge(
+            $fixture,
+            [$command],
+            [
+                'SSDEV_MODE' => null,
+                'SSDEV_USER_CONFIG_DIR' => $loop . '/config',
+            ]
+        );
+
+        self::assertSame(1, $result['status']);
+        self::assertStringContainsString('cannot access ' . $loop . '/config: ELOOP', $result['stderr']);
+        self::assertFileDoesNotExist($marker);
+    }
+
+    /**
+     * Verify removal failure discards staging, keeps native config, and stops startup.
+     *
+     * @return void
+     */
+    public function testStopsWhenUnsupportedEntryCannotBeRemoved(): void
+    {
+        $fixture = $this->fixture();
+        $destination = realpath($fixture['home']) . '/' . AgentConfigCopy::NATIVE_DIRECTORIES['pi'];
+        mkdir($destination, 0777, true);
+        file_put_contents($destination . '/keep', 'persistent');
+        file_put_contents($fixture['directory'] . '/outside', 'outside');
+        symlink('../outside', $fixture['source'] . '/bad');
+        $marker = $fixture['directory'] . '/executed';
+        $command = $fixture['bin'] . '/marker';
+        $this->writeExecutable($command, "#!/bin/sh\nprintf executed > " . escapeshellarg($marker) . "\n");
+        $environment = $fixture['env'];
+        unset($environment['SSDEV_MODE']);
+
+        $status = AgentEntrypoint::run(
+            [$command],
+            $environment,
+            [
+                'instructionsRoot' => $fixture['instructions'],
+                'mountpoint' => $fixture['mountpoint'],
+                'fallbackHome' => $fixture['fallback'],
+                'unlink' => static fn (string $path): bool => false,
+            ]
+        );
+
+        self::assertSame(1, $status);
+        self::assertSame('persistent', file_get_contents($destination . '/keep'));
+        self::assertFileDoesNotExist($marker);
+        foreach (scandir(dirname($destination)) ?: [] as $entry) {
+            self::assertStringNotContainsString('.ssdev-config-new-', $entry);
+        }
     }
 
     /**

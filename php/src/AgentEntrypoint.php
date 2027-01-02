@@ -38,7 +38,7 @@ final class AgentEntrypoint
      *
      * @param list<string>         $arguments   Command arguments without the script name.
      * @param array<string,string> $environment Process environment values.
-     * @param array<string,string> $options     Internal instruction root, fallback home, and mountpoint overrides.
+     * @param array<string, mixed> $options     Internal instruction root, fallback home, mountpoint, and unlink overrides.
      * @return int Process exit status.
      */
     public static function run(array $arguments, array $environment, array $options = []): int
@@ -117,6 +117,9 @@ final class AgentEntrypoint
             ];
             if (isset($options['mountpoint'])) {
                 $copyOptions['mountpoint'] = $options['mountpoint'];
+            }
+            if (isset($options['unlink'])) {
+                $copyOptions['unlink'] = $options['unlink'];
             }
             try {
                 $nativeDir = AgentConfigCopy::copyUserConfig($agent, $sourceDir, $home, $copyOptions);
