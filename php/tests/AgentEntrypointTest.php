@@ -5,7 +5,6 @@ namespace Ssdev\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Ssdev\AgentConfigCopy;
-use Ssdev\AgentEntrypoint;
 
 /**
  * Verifies the agent entrypoint logic, instruction injection, and target execution.
@@ -560,21 +559,16 @@ final class AgentEntrypointTest extends TestCase
         $marker = $fixture['directory'] . '/executed';
         $command = $fixture['bin'] . '/marker';
         $this->writeExecutable($command, "#!/bin/sh\nprintf executed > " . escapeshellarg($marker) . "\n");
-        $environment = $fixture['env'];
-        unset($environment['SSDEV_MODE']);
 
-        $status = AgentEntrypoint::run(
+        $result = $this->runBridge(
+            $fixture,
             [$command],
-            $environment,
-            [
-                'instructionsRoot' => $fixture['instructions'],
-                'mountpoint' => $fixture['mountpoint'],
-                'fallbackHome' => $fixture['fallback'],
-                'unlink' => static fn (string $path): bool => false,
-            ]
+            ['SSDEV_MODE' => null],
+            ['failUnlink' => true]
         );
 
-        self::assertSame(1, $status);
+        self::assertSame(1, $result['status'], $result['stderr']);
+        self::assertStringContainsString('could not remove unsupported symlink bad', $result['stderr']);
         self::assertSame('persistent', file_get_contents($destination . '/keep'));
         self::assertFileDoesNotExist($marker);
         foreach (scandir(dirname($destination)) ?: [] as $entry) {

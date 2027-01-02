@@ -226,7 +226,7 @@ final class AgentConfigCopy
         if (str_ends_with($path, '/') && $lastStat !== null && !self::isDirectoryStat($lastStat)) {
             return 'ENOTDIR';
         }
-        return 'ENOENT';
+        return 'EIO';
     }
 
     /**

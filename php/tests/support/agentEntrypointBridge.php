@@ -13,8 +13,13 @@ use Ssdev\AgentEntrypoint;
 
 $input = stream_get_contents(STDIN);
 $request = json_decode($input === false ? '' : $input, true, 512, JSON_THROW_ON_ERROR);
+$options = $request['options'] ?? [];
+if (!empty($options['failUnlink'])) {
+    unset($options['failUnlink']);
+    $options['unlink'] = static fn (string $path): bool => false;
+}
 exit(AgentEntrypoint::run(
     $request['arguments'] ?? [],
     $request['environment'] ?? [],
-    $request['options'] ?? []
+    $options
 ));

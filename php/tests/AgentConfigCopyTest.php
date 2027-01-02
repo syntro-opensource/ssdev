@@ -631,6 +631,18 @@ final class AgentConfigCopyTest extends TestCase
     }
 
     /**
+     * Verify ambiguous resolution failures fall back to EIO instead of ENOENT.
+     *
+     * @return void
+     */
+    public function testReportsAmbiguousResolutionFailureAsEIO(): void
+    {
+        $f = $this->fixture();
+
+        self::assertSame('EIO', AgentConfigCopy::statErrorCode($f['source']));
+    }
+
+    /**
      * Verify an inaccessible parent directory is reported as EACCES.
      *
      * @return void
